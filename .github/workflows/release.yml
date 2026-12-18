@@ -22,8 +22,11 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Verify preinstalled Android SDK
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME}"
+          test -d "${ANDROID_HOME}"
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
 
       - name: Set up Gradle 8.10.2
         uses: gradle/actions/setup-gradle@v4
@@ -111,7 +114,14 @@ jobs:
           $ffmpeg = Get-ChildItem "ffmpeg-extract" -Recurse -Filter "ffmpeg.exe" | Where-Object { $_.FullName -match "bin\\ffmpeg\.exe$" } | Select-Object -First 1
           if (-not $ffmpeg) { throw "ffmpeg.exe not found in archive" }
           Copy-Item $ffmpeg.FullName "desktop/resources/bin/ffmpeg.exe" -Force
-          Invoke-WebRequest -Uri "https://get.videolan.org/vlc/last/win64/vlc-3.0.24-win64.zip" -OutFile "vlc.zip"
+          $vlcBase = "https://download.videolan.org/pub/videolan/vlc/last/win64/"
+          $vlcZipName = "vlc-3.0.24-win64.zip"
+          try {
+            $idx = (Invoke-WebRequest -Uri $vlcBase -UseBasicParsing).Content
+            if ($idx -match '(vlc-[0-9.]+-win64\.zip)') { $vlcZipName = $Matches[1] }
+          } catch {}
+          Write-Host "Downloading VLC: $vlcBase$vlcZipName"
+          curl.exe -fsSL "$vlcBase$vlcZipName" -o "vlc.zip"
           Expand-Archive -Path "vlc.zip" -DestinationPath "vlc-extract" -Force
           $vlcRoot = Get-ChildItem "vlc-extract" -Directory | Select-Object -First 1
           if (-not $vlcRoot) { throw "VLC archive root not found" }
