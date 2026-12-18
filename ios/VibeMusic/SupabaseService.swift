@@ -125,7 +125,8 @@ final class SupabaseService {
         prefer: String?,
         contentType: String?
     ) async throws -> Any? {
-        guard let url = URL(string: baseURL() + path) else {
+        let base = try baseURL()
+        guard let url = URL(string: base + path) else {
             throw vmError("Некорректный URL запроса")
         }
         var req = URLRequest(url: url)
