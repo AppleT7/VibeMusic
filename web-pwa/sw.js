@@ -1,0 +1,105 @@
+/* VibeMusic PWA Service Worker — app shell offline cache + safe runtime caching. */
+const VERSION = 'vibemusic-pwa-v1.0.0';
+const SHELL_ASSETS = [
+  './',
+  './index.html',
+  './styles.css',
+  './app.js',
+  './js/util.js',
+  './js/supa.js',
+  './js/music.js',
+  './js/views.js',
+  './js/modals.js',
+  './js/app.js',
+  './manifest.webmanifest',
+  './icons/favicon-32.png',
+  './icons/apple-touch-icon.png',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png'
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(VERSION)
+      .then((cache) => cache.addAll(SHELL_ASSETS.map((url) => new Request(url, { cache: 'reload' }))))
+      .catch((err) => console.warn('[SW] shell pre-cache partial', err))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'SKIP_WAITING') self.skipWaiting();
+  if (event.data === 'CACHE_VERSION') event.source && event.source.postMessage({ version: VERSION });
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+
+  // Never cache Supabase auth/API/storage responses.
+  if (url.hostname.endsWith('.supabase.co')) return;
+
+  // Navigation: network first with offline fallback to cached app shell.
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req)
+        .then((resp) => {
+          const copy = resp.clone();
+          caches.open(VERSION).then((cache) => cache.put('./index.html', copy)).catch(() => {});
+          return resp;
+        })
+        .catch(() => caches.match('./index.html').then((r) => r || caches.match('./')))
+    );
+    return;
+  }
+
+  const sameOrigin = url.origin === self.location.origin;
+
+  // App assets: cache first, update in background.
+  if (sameOrigin) {
+    event.respondWith(
+      caches.match(req).then((cached) => {
+        const network = fetch(req)
+          .then((resp) => {
+            if (resp && resp.ok) {
+              const copy = resp.clone();
+              caches.open(VERSION).then((cache) => cache.put(req, copy)).catch(() => {});
+            }
+            return resp;
+          })
+          .catch(() => cached);
+        return cached || network;
+      })
+    );
+    return;
+  }
+
+  // Remote images/audio: stale-while-revalidate for artwork, network for audio range requests.
+  if (req.headers.has('range')) return;
+  if (req.destination === 'image' || /mzstatic|itunes|apple/i.test(url.hostname)) {
+    event.respondWith(
+      caches.match(req).then((cached) => {
+        const network = fetch(req)
+          .then((resp) => {
+            if (resp && resp.ok && resp.type !== 'opaque') {
+              const copy = resp.clone();
+              caches.open(VERSION + '-media').then((cache) => cache.put(req, copy)).catch(() => {});
+            }
+            return resp;
+          })
+          .catch(() => cached);
+        return cached || network;
+      })
+    );
+  }
+});

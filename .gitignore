@@ -1,0 +1,25 @@
+# Local & Secret configuration (NEVER commit your private API keys or keystore!)
+local.properties
+*.jks
+*.keystore
+*.apk
+signing.properties
+
+# Gradle & Kotlin build caches
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+
+# IDE files
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Desktop bundled runtimes are downloaded at CI/build time (never commit binaries)
+desktop/resources/bin/*
+!desktop/resources/bin/.gitkeep
+desktop/resources/vlc/
+desktop/resources/ffmpeg/

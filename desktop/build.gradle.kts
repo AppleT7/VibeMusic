@@ -1,0 +1,219 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.Properties
+
+plugins {
+    kotlin("jvm") version "2.0.21"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.0.21"
+    id("org.jetbrains.kotlin.plugin.serialization") version "2.0.21"
+    id("org.jetbrains.compose") version "1.7.3"
+}
+
+group = "com.vibemusic"
+version = "1.0.0"
+
+val appVersion = "1.0.0"
+
+kotlin {
+    jvmToolchain(21)
+}
+
+val rootLocal = Properties().apply {
+    val f = rootProject.file("../local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val bundledSupabaseUrl = (rootLocal.getProperty("supabase.url") ?: "").trim()
+val bundledSupabaseKey = (rootLocal.getProperty("supabase.anonKey") ?: "").trim()
+
+val generatedConfigDir = layout.buildDirectory.dir("generated/vibeconfig")
+val generateDesktopConfig by tasks.registering {
+    val out = generatedConfigDir.map { it.file("vibemusic-desktop.properties") }
+    outputs.file(out)
+    val url = bundledSupabaseUrl
+    val key = bundledSupabaseKey
+    val version = appVersion
+    doLast {
+        val file = out.get().asFile
+        file.parentFile.mkdirs()
+        file.writeText(
+            buildString {
+                appendLine("# Generated at build time. Never committed.")
+                appendLine("supabase.url=$url")
+                appendLine("supabase.anonKey=$key")
+                appendLine("app.version=$version")
+            }
+        )
+    }
+}
+
+sourceSets {
+    main {
+        resources.srcDir(generatedConfigDir)
+    }
+}
+
+tasks.named("processResources") {
+    dependsOn(generateDesktopConfig)
+}
+
+dependencies {
+    implementation(compose.desktop.currentOs)
+    implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Full-format playback + 10-band equalizer on Windows/Linux through libVLC.
+    implementation("uk.co.caprica:vlcj:4.8.3")
+    // Tag & duration reader for the local library.
+    implementation("net.jthink:jaudiotagger:3.0.1")
+    // Pure-Java MP3 fallback if VLC is not installed.
+    implementation("com.googlecode.soundlibs:jlayer:1.0.1.4")
+}
+
+compose.desktop {
+    application {
+        mainClass = "com.vibemusic.desktop.MainKt"
+
+        jvmArgs += listOf(
+            "-Dfile.encoding=UTF-8",
+            "-Dapple.awt.application.name=VibeMusic"
+        )
+
+        nativeDistributions {
+            appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
+            targetFormats(
+                TargetFormat.Msi,
+                TargetFormat.Exe,
+                TargetFormat.Deb,
+                TargetFormat.AppImage
+            )
+            packageName = "VibeMusic"
+            packageVersion = appVersion
+            description = "VibeMusic — free music player with cloud accounts, charts, yt-dlp and HUD themes"
+            copyright = "© 2026 VibeMusic"
+            vendor = "VibeMusic"
+            modules("java.sql", "java.naming", "jdk.unsupported", "java.management", "java.instrument")
+
+            windows {
+                iconFile.set(project.file("src/main/resources/vibemusic.ico"))
+                menuGroup = "VibeMusic"
+                upgradeUuid = "9f1c4f2e-6a87-4c1f-b4f1-6c1d6f7a2b10"
+                dirChooser = true
+                perUserInstall = true
+                shortcut = true
+            }
+
+            linux {
+                iconFile.set(project.file("src/main/resources/vibemusic.png"))
+                packageName = "vibemusic"
+                debMaintainer = "support@vibemusic.local"
+                menuGroup = "AudioVideo"
+                appCategory = "AudioVideo"
+                shortcut = true
+            }
+        }
+    }
+}
+
+// Wraps the Compose/jpackage app-image into a real distributable .AppImage file.
+// Compose's `packageAppImage` target produces an app-image directory; AppImageTool
+// turns it into the single-file executable expected in GitHub Releases.
+tasks.register("packageAppImageFile") {
+    group = "compose desktop"
+    description = "Builds a single-file .AppImage from the Compose desktop app-image"
+    dependsOn("packageAppImage")
+    doLast {
+        val mainDir = layout.buildDirectory.dir("compose/binaries/main").get().asFile
+        val sourceAppDir = File(mainDir, "app/VibeMusic")
+        check(sourceAppDir.isDirectory) { "App image not found at $sourceAppDir (run packageAppImage first)" }
+
+        val outDir = File(mainDir, "appimage")
+        outDir.mkdirs()
+        val appDir = File(outDir, "VibeMusic.AppDir")
+        appDir.deleteRecursively()
+        val sourcePath = sourceAppDir.toPath()
+        Files.walk(sourcePath).use { paths ->
+            paths.forEach { src ->
+                val dst = appDir.toPath().resolve(sourcePath.relativize(src))
+                if (Files.isDirectory(src)) {
+                    Files.createDirectories(dst)
+                } else {
+                    Files.createDirectories(dst.parent)
+                    Files.copy(src, dst, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES)
+                }
+            }
+        }
+        val launcher = File(appDir, "bin/VibeMusic")
+        check(launcher.isFile) { "Launcher missing in app image: $launcher" }
+        launcher.setExecutable(true, false)
+
+        val appRun = File(appDir, "AppRun")
+        appRun.writeText(
+            "#!/bin/sh\n" +
+                "HERE=\"\$(dirname \"\$(readlink -f \"\$0\")\")\"\n" +
+                "exec \"\$HERE/bin/VibeMusic\" \"\$@\"\n"
+        )
+        appRun.setExecutable(true)
+
+        File(appDir, "vibemusic.desktop").writeText(
+            """
+            [Desktop Entry]
+            Type=Application
+            Name=VibeMusic
+            Comment=VibeMusic — free music player with cloud accounts, charts, yt-dlp and HUD themes
+            Exec=VibeMusic %U
+            Icon=vibemusic
+            Terminal=false
+            Categories=AudioVideo;Audio;Player;
+            StartupWMClass=VibeMusic
+            """.trimIndent() + "\n"
+        )
+
+        val iconSource = project.file("src/main/resources/vibemusic.png")
+        iconSource.copyTo(File(appDir, "vibemusic.png"), overwrite = true)
+        val hicolor = File(appDir, "usr/share/icons/hicolor/256x256/apps")
+        hicolor.mkdirs()
+        iconSource.copyTo(File(hicolor, "vibemusic.png"), overwrite = true)
+
+        val tool = File(layout.buildDirectory.dir("tools").get().asFile, "appimagetool-x86_64.AppImage")
+        if (!tool.isFile) {
+            tool.parentFile.mkdirs()
+            val url = URI(
+                "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage"
+            ).toURL()
+            url.openStream().use { input ->
+                tool.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+        tool.setExecutable(true)
+
+        val outputFile = File(outDir, "VibeMusic-${appVersion}-x86_64.AppImage")
+        if (outputFile.exists()) outputFile.delete()
+        val process = ProcessBuilder(
+            tool.absolutePath, "--no-appstream", appDir.absolutePath, outputFile.absolutePath
+        )
+            .directory(projectDir)
+            .inheritIO()
+            .also {
+                it.environment()["ARCH"] = "x86_64"
+                it.environment()["APPIMAGE_EXTRACT_AND_RUN"] = "1"
+            }
+            .start()
+        val code = process.waitFor()
+        check(code == 0) { "appimagetool exited with code $code" }
+        if (!outputFile.isFile) error("AppImage was not created at $outputFile")
+        logger.lifecycle("AppImage: ${outputFile.absolutePath}")
+    }
+}
+
+// Local end-to-end smoke checks for the desktop core (scanner, VLC, charts, yt-dlp, VM2).
+tasks.register<JavaExec>("smokeTest") {
+    group = "verification"
+    description = "Runs headless desktop core smoke checks"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.vibemusic.desktop.SmokeTestKt")
+    workingDir = projectDir
+}

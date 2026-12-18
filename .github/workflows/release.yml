@@ -1,0 +1,271 @@
+name: Build & Release VibeMusic
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Write local.properties from GitHub Secrets
+        run: |
+          {
+            echo "sdk.dir=${ANDROID_HOME}"
+            if [ -n "${{ secrets.SUPABASE_URL }}" ]; then
+              echo "supabase.url=${{ secrets.SUPABASE_URL }}"
+            fi
+            if [ -n "${{ secrets.SUPABASE_ANON_KEY }}" ]; then
+              echo "supabase.anonKey=${{ secrets.SUPABASE_ANON_KEY }}"
+            fi
+            if [ -n "${{ secrets.GOOGLE_WEB_CLIENT_ID }}" ]; then
+              echo "google.webClientId=${{ secrets.GOOGLE_WEB_CLIENT_ID }}"
+            fi
+          } > local.properties
+
+      - name: Build Signed Release or Debug Android APK
+        run: |
+          if [ -n "${{ secrets.SIGNING_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.SIGNING_KEYSTORE_BASE64 }}" | base64 -d > vibemusic-release.jks
+            export SIGNING_KEYSTORE_PATH="vibemusic-release.jks"
+            export SIGNING_STORE_PASSWORD="${{ secrets.SIGNING_STORE_PASSWORD }}"
+            export SIGNING_KEY_ALIAS="${{ secrets.SIGNING_KEY_ALIAS }}"
+            export SIGNING_KEY_PASSWORD="${{ secrets.SIGNING_KEY_PASSWORD }}"
+            gradle assembleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk VibeMusic-Android.apk
+          else
+            gradle assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk VibeMusic-Android.apk
+          fi
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VibeMusic-Android-APK
+          path: VibeMusic-Android.apk
+
+      - name: Publish GitHub Release on Tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: VibeMusic-Android.apk
+          generate_release_notes: true
+
+  build-windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Write local.properties from GitHub Secrets
+        shell: pwsh
+        run: |
+          $lines = @()
+          if ("${{ secrets.SUPABASE_URL }}" -ne "") { $lines += "supabase.url=${{ secrets.SUPABASE_URL }}" }
+          if ("${{ secrets.SUPABASE_ANON_KEY }}" -ne "") { $lines += "supabase.anonKey=${{ secrets.SUPABASE_ANON_KEY }}" }
+          $lines | Set-Content -Path local.properties -Encoding utf8
+
+      - name: Bundle yt-dlp, ffmpeg and VLC runtime for Windows
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path desktop/resources/bin, desktop/resources/vlc/win64 | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile "desktop/resources/bin/yt-dlp.exe"
+          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile "ffmpeg.zip"
+          Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg-extract" -Force
+          $ffmpeg = Get-ChildItem "ffmpeg-extract" -Recurse -Filter "ffmpeg.exe" | Where-Object { $_.FullName -match "bin\\ffmpeg\.exe$" } | Select-Object -First 1
+          if (-not $ffmpeg) { throw "ffmpeg.exe not found in archive" }
+          Copy-Item $ffmpeg.FullName "desktop/resources/bin/ffmpeg.exe" -Force
+          Invoke-WebRequest -Uri "https://get.videolan.org/vlc/last/win64/vlc-3.0.24-win64.zip" -OutFile "vlc.zip"
+          Expand-Archive -Path "vlc.zip" -DestinationPath "vlc-extract" -Force
+          $vlcRoot = Get-ChildItem "vlc-extract" -Directory | Select-Object -First 1
+          if (-not $vlcRoot) { throw "VLC archive root not found" }
+          Copy-Item "$($vlcRoot.FullName)\*" "desktop/resources/vlc/win64" -Recurse -Force
+
+      - name: Build MSI and EXE installers
+        shell: pwsh
+        run: |
+          $wix = "C:\Program Files (x86)\WiX Toolset v3.11\bin"
+          if (Test-Path $wix) { $env:PATH = "$wix;$env:PATH" }
+          Set-Location desktop
+          gradle packageMsi packageExe --no-daemon
+
+      - name: Collect installers
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Get-ChildItem "desktop/build/compose/binaries/main/msi" -Filter "*.msi" -File | Copy-Item -Destination dist
+          Get-ChildItem "desktop/build/compose/binaries/main/exe" -Filter "*.exe" -File | Copy-Item -Destination dist
+          Get-ChildItem dist | Select-Object Name, Length
+
+      - name: Upload Windows installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: VibeMusic-Windows
+          path: dist/*
+
+      - name: Publish Windows installers on Tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.msi
+            dist/*.exe
+
+  build-linux:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Write local.properties from GitHub Secrets
+        run: |
+          {
+            if [ -n "${{ secrets.SUPABASE_URL }}" ]; then echo "supabase.url=${{ secrets.SUPABASE_URL }}"; fi
+            if [ -n "${{ secrets.SUPABASE_ANON_KEY }}" ]; then echo "supabase.anonKey=${{ secrets.SUPABASE_ANON_KEY }}"; fi
+          } > local.properties
+
+      - name: Install Linux packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fakeroot dpkg-dev binutils libfuse2 squashfs-tools
+
+      - name: Build .deb and .AppImage
+        working-directory: desktop
+        run: gradle packageDeb packageAppImageFile --no-daemon
+
+      - name: Collect Linux packages
+        run: |
+          mkdir -p dist
+          find desktop/build/compose/binaries/main -name '*.deb' -exec cp {} dist/ \;
+          find desktop/build/compose/binaries/main -name '*.AppImage' -exec cp {} dist/ \;
+          ls -la dist
+
+      - name: Upload Linux packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: VibeMusic-Linux
+          path: dist/*
+
+      - name: Publish Linux packages on Tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.deb
+            dist/*.AppImage
+
+  build-ios:
+    runs-on: macos-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build iOS app (unsigned)
+        working-directory: ios
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          xcodebuild \
+            -project VibeMusic.xcodeproj \
+            -scheme VibeMusic \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            SUPABASE_URL="$SUPABASE_URL" \
+            SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          APP_PATH="ios/build/Build/Products/Release-iphoneos/VibeMusic.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "VibeMusic.app not found at $APP_PATH"
+            find ios/build -name "*.app" -maxdepth 6
+            exit 1
+          fi
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/VibeMusic.app
+          rm -f VibeMusic-iOS-unsigned.ipa
+          zip -qry VibeMusic-iOS-unsigned.ipa Payload
+          rm -rf Payload
+          ls -lh VibeMusic-iOS-unsigned.ipa
+
+      - name: Upload iOS unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: VibeMusic-iOS-unsigned
+          path: VibeMusic-iOS-unsigned.ipa
+
+      - name: Publish iOS IPA on Tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            VibeMusic-iOS-unsigned.ipa
+            ios/SIDELOAD_IOS.md

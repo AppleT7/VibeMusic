@@ -1,0 +1,84 @@
+package com.vibemusic.desktop.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import com.vibemusic.desktop.core.VibePalette
+
+@Composable
+fun VibeDesktopTheme(pal: VibePalette, content: @Composable () -> Unit) {
+    val scheme = darkColorScheme(
+        primary = pal.accentColor,
+        onPrimary = Color.Black,
+        secondary = pal.accentColor,
+        onSecondary = Color.Black,
+        background = pal.bgColor,
+        onBackground = pal.textColor,
+        surface = pal.surfaceColor,
+        onSurface = pal.textColor,
+        surfaceVariant = pal.cardColor,
+        onSurfaceVariant = pal.textColor.copy(alpha = 0.72f),
+        outline = Color.White.copy(alpha = 0.16f),
+        error = Color(0xFFF87171)
+    )
+    val density = LocalDensity.current
+    val scaledDensity = Density(density.density, pal.fontScale.coerceIn(0.85f, 1.25f))
+    MaterialTheme(colorScheme = scheme, typography = Typography()) {
+        CompositionLocalProvider(LocalDensity provides scaledDensity) {
+            content()
+        }
+    }
+}
+
+@Composable
+fun DesktopRoot(controller: AppController) {
+    val pal = controller.palette
+    val title = when (controller.currentScreen) {
+        "home" -> "Главная"
+        "charts" -> "Чарты мира и РФ"
+        "search" -> "Поиск и загрузка через yt-dlp"
+        "library" -> "Локальная библиотека"
+        "community" -> "Выложенные здесь • анти-фейк проверка"
+        "social" -> "Друзья и чат"
+        "account" -> "Аккаунт VibeMusic"
+        "custom" -> "Кастомизация и HUD-темы"
+        "settings" -> "Настройки"
+        else -> "VibeMusic"
+    }
+    Box(modifier = Modifier.fillMaxSize().background(pal.bgColor)) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            Sidebar(controller, pal)
+            Column(modifier = Modifier.weight(1f)) {
+                TopBar(controller, pal, title)
+                Box(modifier = Modifier.weight(1f)) {
+                    when (controller.currentScreen) {
+                        "home" -> HomeScreen(controller, pal)
+                        "charts" -> ChartsScreen(controller, pal)
+                        "search" -> SearchScreen(controller, pal)
+                        "library" -> LibraryScreen(controller, pal)
+                        "community" -> CommunityScreen(controller, pal)
+                        "social" -> SocialScreen(controller, pal)
+                        "account" -> AccountScreen(controller, pal)
+                        "custom" -> CustomizationScreen(controller, pal)
+                        "settings" -> SettingsScreen(controller, pal)
+                        else -> HomeScreen(controller, pal)
+                    }
+                }
+                NowPlayingBar(controller, pal)
+            }
+        }
+        ToastHost(controller, pal)
+        BusyOverlay(controller, pal)
+    }
+}

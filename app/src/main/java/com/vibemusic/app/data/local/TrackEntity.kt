@@ -1,0 +1,35 @@
+package com.vibemusic.app.data.local
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+enum class TrackSource {
+    LOCAL,
+    DOWNLOADED
+}
+
+@Entity(tableName = "tracks")
+data class TrackEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0,
+    val title: String,
+    val artist: String,
+    val album: String = "",
+    val durationMs: Long = 0L,
+    val uri: String,
+    val filePath: String = "",
+    val artworkUri: String? = null,
+    val source: TrackSource = TrackSource.LOCAL,
+    val remoteId: String? = null,
+    val isFavorite: Boolean = false,
+    val playCount: Int = 0,
+    val addedAt: Long = System.currentTimeMillis(),
+    val lastPlayedAt: Long = 0L,
+    val lyrics: String? = null,
+    val moodTags: String = "",
+    val waveformJson: String? = null,
+    val lyricsOffsetMs: Long = 0L,
+    val dislikedInWave: Boolean = false,
+    val totalListenMs: Long = 0L,
+    val skipCount: Int = 0
+)

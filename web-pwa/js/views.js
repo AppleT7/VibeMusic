@@ -1,0 +1,885 @@
+/* VibeMusic PWA — HTML views (rendered from VM.state / VM.player / VM.profile). */
+(() => {
+  'use strict';
+  const VM = window.VM;
+  const esc = VM.esc;
+  const icon = VM.icon;
+
+  const views = (VM.views = {});
+
+  function activeProfile() { return VM.profile || null; }
+
+  function avatarHtml(entity, cls = 'friend-avatar') {
+    if (!entity) return `<div class="${cls}">${icon('user')}</div>`;
+    const url = entity.avatarUrl || '';
+    if (/^https?:/i.test(url)) return `<div class="${cls}"><img src="${esc(url)}" alt="" loading="lazy"></div>`;
+    const name = (entity.displayName || entity.username || 'V').trim();
+    return `<div class="${cls}">${esc(name.slice(0, 1).toUpperCase())}</div>`;
+  }
+  views.avatarHtml = avatarHtml;
+
+  function artworkHtml(url, cls = 'artwork') {
+    if (/^https?:/i.test(url || '')) return `<div class="${cls}"><img src="${esc(url)}" alt="" loading="lazy"></div>`;
+    return `<div class="${cls}">${icon('music')}</div>`;
+  }
+
+  function isCurrent(trackId) {
+    return !!(VM.player.current && VM.player.current.id === trackId);
+  }
+  function isPlayingCurrent(trackId) {
+    return isCurrent(trackId) && VM.player.playing;
+  }
+
+  function trackRow(t, opts) {
+    const cur = isCurrent(t.id);
+    const playing = isPlayingCurrent(t.id);
+    const shareBtn = opts.shareAction
+      ? `<button class="icon-btn" type="button" data-action="${opts.shareAction}" ${opts.shareAttrs || ''} aria-label="Поделиться">${icon('share')}</button>`
+      : '';
+    return `<div class="track-row ${cur ? 'playing' : ''}">
+      ${opts.rank != null ? `<div class="track-rank">${opts.rank}</div>` : ''}
+      ${artworkHtml(t.artworkUrl, 'artwork')}
+      <div class="track-meta">
+        <div class="track-title">${esc(t.title)}</div>
+        <div class="track-artist">${esc(t.artist)}${t.album ? ' • ' + esc(t.album) : ''}</div>
+        ${opts.sub ? `<div class="track-sub">${esc(opts.sub)}</div>` : ''}
+      </div>
+      <div class="track-actions">
+        ${shareBtn}
+        <button class="play-mini" type="button" data-action="${opts.playAction}" ${opts.playAttrs || ''} aria-label="${cur && playing ? 'Пауза' : 'Слушать'}">
+          ${cur && playing ? icon('pause') : icon('play')}
+        </button>
+      </div>
+    </div>`;
+  }
+
+  // ---------- Home ----------
+  views.home = () => {
+    const s = VM.state;
+    const logged = VM.isLoggedIn();
+    const chartItems = s.charts.items.slice(0, 5);
+    const commItems = s.community.items.slice(0, 3);
+    const chartList = s.charts.loading && !chartItems.length
+      ? '<div class="spinner"></div>'
+      : (s.charts.error && !chartItems.length
+        ? `<div class="alert error">${esc(s.charts.error)} <button class="link-btn" data-action="refresh-charts">Повторить</button></div>`
+        : (chartItems.length
+          ? `<div class="track-list">${chartItems.map((t, i) => trackRow(t, {
+              rank: t.rank || (i + 1), playAction: 'play-chart', playAttrs: `data-index="${i}"`,
+            })).join('')}</div>`
+          : '<div class="empty"><div class="big">🎧</div><div>Чарты загружаются при подключении к сети</div></div>'));
+    const commList = s.community.loading && !commItems.length
+      ? '<div class="spinner"></div>'
+      : (commItems.length
+        ? commItems.map((t) => `<div class="track-row">
+            ${artworkHtml(t.coverUrl, 'artwork')}
+            <div class="track-meta">
+              <div class="track-title">${esc(t.title)}</div>
+              <div class="track-artist">${esc(t.artist)}${t.artistVerified ? ' • ✔ подтверждён' : ''}</div>
+              <div class="track-sub">${esc(t.genre || 'Общий чарт')}</div>
+            </div>
+            <div class="track-actions">
+              <button class="play-mini" type="button" data-action="play-community" data-id="${esc(t.id)}" aria-label="Слушать">${isPlayingCurrent('community:' + t.id) ? icon('pause') : icon('play')}</button>
+            </div>
+          </div>`).join('')
+        : '<p class="note">Пока нет одобренных треков — станьте первым автором общего чарта.</p>');
+
+    return `
+      <div class="stack">
+        <section class="hero">
+          <h1>Музыка на своей волне</h1>
+          <p>VibeMusic — бесплатный плеер: чарты мира и РФ, общий чарт независимых авторов, друзья и чат, 2FA-аккаунт с ID <b>VM-XXXXXX</b> и HUD-темы <b>VM2:</b>. Устанавливается на iPhone и Android как приложение.</p>
+          <div class="hero-actions">
+            <button class="btn primary" type="button" data-action="nav" data-route="charts">${icon('charts')} Чарты</button>
+            <button class="btn" type="button" data-action="nav" data-route="search">${icon('search')} Поиск</button>
+            <button class="btn" type="button" data-action="nav" data-route="community">${icon('music')} Общий чарт</button>
+            <button class="btn" type="button" data-action="nav" data-route="themes">${icon('palette')} Темы VM2</button>
+          </div>
+        </section>
+
+        ${!logged ? `<section class="card" style="border-color: color-mix(in srgb, var(--accent) 35%, transparent)">
+          <div class="row wrap">
+            <div class="grow">
+              <h3>Аккаунт VibeMusic</h3>
+              <p class="note" style="margin-top:4px">Вход по Email + паролю с обязательным кодом 2FA на почту. Ваш публичный ID <b>${esc(s.offlineId)}</b> (офлайн).</p>
+            </div>
+            <button class="btn primary small" type="button" data-action="open-auth" data-mode="login">Войти</button>
+            <button class="btn small" type="button" data-action="open-auth" data-mode="register">Регистрация</button>
+          </div>
+        </section>` : ''}
+
+        <div class="home-grid">
+          <div class="stack">
+            <section>
+              <div class="section-head">
+                <h2>${icon('charts')} В тренде ${s.charts.region !== 'Мир' ? '• ' + esc(s.charts.region) : ''}</h2>
+                <div class="row">
+                  ${chartItems.length ? `<button class="btn small primary" type="button" data-action="play-chart-all">${icon('play')} Слушать всё</button>` : ''}
+                  <button class="btn small ghost" type="button" data-action="nav" data-route="charts">Все 50</button>
+                </div>
+              </div>
+              ${chartList}
+            </section>
+
+            <section>
+              <div class="section-head">
+                <h2>${icon('music')} Выложенные здесь</h2>
+                <button class="btn small ghost" type="button" data-action="nav" data-route="community">Открыть</button>
+              </div>
+              <div class="track-list">${commList}</div>
+            </section>
+          </div>
+
+          <div class="stack">
+            <section class="card">
+              <div class="section-head" style="margin-bottom:6px">
+                <h3>${icon('install')} Установить приложение</h3>
+                <span class="badge">PWA</span>
+              </div>
+              <p class="note">На iPhone: Safari → «Поделиться» → «На экран “Домой”». На Android: меню браузера → «Установить приложение». Работает в полноэкранном режиме и управляет плеером с экрана блокировки (Media Session).</p>
+              <div class="row" style="margin-top:10px">
+                <button class="btn primary small" type="button" data-action="install">${icon('install')} Установить</button>
+                <button class="btn small" type="button" data-action="open-install-help">Инструкция</button>
+              </div>
+            </section>
+
+            <section class="card">
+              <h3>${icon('users')} ${icon('friends')} Друзья и чат</h3>
+              <p class="note" style="margin-top:6px">Находите друзей по <b>VM-XXXXXX</b>, @логину или визитке <b>VMU:</b>. Делитесь треками и темами VM2 в один клик прямо в чате.</p>
+              <button class="btn small block" style="margin-top:10px" type="button" data-action="nav" data-route="social">${logged ? 'Открыть друзей' : 'Войти и найти друзей'}</button>
+            </section>
+
+            <section class="card">
+              <h3>${icon('telegram')} Поддержка</h3>
+              <p class="note" style="margin-top:6px">Вопросы, баги, идеи и обновления — в Telegram.</p>
+              <button class="btn small block" style="margin-top:10px" type="button" data-action="open-telegram">@VAYRO012</button>
+            </section>
+          </div>
+        </div>
+      </div>`;
+  };
+
+  // ---------- Charts ----------
+  views.charts = () => {
+    const s = VM.state.charts;
+    const rows = s.items.map((t, i) => trackRow(t, {
+      rank: t.rank || (i + 1), playAction: 'play-chart', playAttrs: `data-index="${i}"`,
+      shareAction: 'share-chart', shareAttrs: `data-index="${i}"`,
+      sub: t.source + (t.isPreview ? ' • превью 30 сек' : ''),
+    })).join('');
+    return `
+      <div class="stack">
+        <div class="section-head">
+          <div>
+            <h1>Чарты</h1>
+            <p class="note" style="margin-top:3px">Топ-50 iTunes / Apple Music. Превью 30 секунд, полные треки — в «Общем чарте».</p>
+          </div>
+        </div>
+        <div class="chips">
+          ${VM.REGIONS.map((r) => `<button class="chip ${s.region === r.label ? 'active' : ''}" type="button" data-action="chart-region" data-region="${esc(r.label)}">${esc(r.label)}</button>`).join('')}
+        </div>
+        <div class="row wrap">
+          <button class="btn primary small" type="button" data-action="play-chart-all">${icon('play')} Слушать весь чарт</button>
+          <button class="btn small" type="button" data-action="refresh-charts">${icon('refresh')} Обновить</button>
+          <span class="badge">${esc(s.region)} • ${s.items.length} треков</span>
+        </div>
+        ${s.loading && !s.items.length ? '<div class="spinner"></div>' : ''}
+        ${s.error ? `<div class="alert error">${esc(s.error)} <button class="link-btn" type="button" data-action="refresh-charts">Повторить</button></div>` : ''}
+        ${!s.loading && !s.error && !s.items.length ? '<div class="empty"><div class="big">📊</div><div>Чарт пуст</div></div>' : ''}
+        ${rows ? `<div class="track-list">${rows}</div>` : ''}
+      </div>`;
+  };
+
+  // ---------- Search ----------
+  views.searchResults = () => {
+    const s = VM.state.search;
+    if (s.loading) return '<div class="spinner"></div>';
+    if (s.error) return `<div class="alert error">${esc(s.error)}</div>`;
+    if (!s.searched) {
+      return `<div class="empty"><div class="big">🔎</div><div>Введите название трека или имя артиста.<br><span class="tiny">Поиск идёт через iTunes, доступны 30-секундные превью.</span></div></div>`;
+    }
+    if (!s.items.length) return '<div class="empty"><div class="big">🎵</div><div>Ничего не найдено. Попробуйте другой запрос.</div></div>';
+    const rows = s.items.map((t, i) => trackRow(t, {
+      playAction: 'play-search', playAttrs: `data-index="${i}"`,
+      shareAction: 'share-search', shareAttrs: `data-index="${i}"`,
+      sub: t.source + (t.album ? ' • ' + t.album : ''),
+    })).join('');
+    return `
+      <div class="section-head">
+        <h2>Найдено: ${s.items.length}</h2>
+        <button class="btn small primary" type="button" data-action="play-search-all">${icon('play')} Слушать всё</button>
+      </div>
+      <div class="track-list">${rows}</div>`;
+  };
+
+  views.search = () => {
+    const s = VM.state.search;
+    return `
+      <div class="stack">
+        <h1>Поиск</h1>
+        <form class="row" data-form="search-form" autocomplete="off">
+          <input class="input" id="search-input" name="q" type="search" enterkeyhint="search"
+            value="${esc(s.query)}" placeholder="Трек, артист, альбом…" aria-label="Поиск музыки">
+          <button class="btn primary" type="submit" aria-label="Найти">${icon('search')}</button>
+        </form>
+        <p class="note">Онлайн-поиск iTunes: 30-секундные превью. Поделиться треком с другом можно кнопкой справа.</p>
+        <div id="search-results">${views.searchResults()}</div>
+      </div>`;
+  };
+
+  // ---------- Community ----------
+  views.community = () => {
+    const s = VM.state.community;
+    const logged = VM.isLoggedIn();
+    const myId = VM.session ? VM.session.userId : '';
+    const items = s.items.map((t) => {
+      const trackId = 'community:' + t.id;
+      const playing = isPlayingCurrent(trackId);
+      const mine = logged && t.uploaderId === myId;
+      return `<article class="card" style="display:flex;flex-direction:column;gap:10px">
+        <div class="row" style="align-items:flex-start">
+          ${artworkHtml(t.coverUrl, 'artwork lg')}
+          <div class="grow">
+            <div class="row wrap" style="gap:6px">
+              <h3 style="flex:1;min-width:140px">${esc(t.title)}</h3>
+              ${t.artistVerified ? '<span class="badge">✔ Подтверждён</span>' : ''}
+              <span class="badge blue">${esc(t.genre || 'Независимый')}</span>
+            </div>
+            <div class="track-artist" style="font-size:0.82rem;margin-top:3px">${esc(t.artist)}</div>
+            <div class="track-sub">Автор: ${esc(t.uploaderPublicId || 'VibeMusic')}${t.uploaderPublicId ? ' • ' + esc(t.uploaderPublicId) : ''}${t.durationMs ? ' • ' + VM.fmtDuration(t.durationMs) : ''}</div>
+          </div>
+          <button class="play-mini" type="button" data-action="play-community" data-id="${esc(t.id)}" aria-label="Слушать">${playing ? icon('pause') : icon('play')}</button>
+        </div>
+        ${t.description ? `<p class="note" style="color:color-mix(in srgb, var(--text) 82%, transparent)">${esc(t.description)}</p>` : ''}
+        <div class="row wrap" style="gap:6px">
+          ${t.socialLink ? `<button class="btn small" type="button" data-action="open-link" data-url="${esc(t.socialLink)}">${icon('link')} Соцсеть автора</button>` : ''}
+          <button class="btn small" type="button" data-action="share-community" data-id="${esc(t.id)}">${icon('share')} Поделиться</button>
+          ${logged && !mine ? `<button class="btn small danger" type="button" data-action="report-community" data-id="${esc(t.id)}">${icon('info')} Пожаловаться</button>` : ''}
+          <span class="tiny muted" style="margin-left:auto">▶ ${esc(t.plays)} • ♥ ${esc(t.likes)}</span>
+        </div>
+      </article>`;
+    }).join('');
+
+    return `
+      <div class="stack">
+        <div class="section-head">
+          <div>
+            <h1>Выложенные здесь</h1>
+            <p class="note" style="margin-top:3px">Общий чарт независимых авторов VibeMusic: полные треки, защита от фейков и жалобы.</p>
+          </div>
+        </div>
+        <div class="row wrap">
+          <button class="btn primary small" type="button" data-action="open-publish">${icon('upload')} Выложить трек</button>
+          <button class="btn small" type="button" data-action="refresh-community">${icon('refresh')} Обновить</button>
+          ${!logged ? '<span class="badge warn">Войдите, чтобы выложить трек</span>' : ''}
+        </div>
+        <div class="alert info">Авторство проверяется автоматически: имена популярных артистов защищены, а при 3 жалобах трек скрывается на модерацию. Новые публикации попадают на проверку.</div>
+        ${s.loading && !s.items.length ? '<div class="spinner"></div>' : ''}
+        ${s.error ? `<div class="alert error">${esc(s.error)} <button class="link-btn" type="button" data-action="refresh-community">Повторить</button></div>` : ''}
+        ${!s.loading && !s.error && !s.items.length ? `<div class="empty"><div class="big">🎼</div><div>Пока нет одобренных треков.<br>Выложите свой трек — он появится после модерации.</div><button class="btn primary small" type="button" data-action="open-publish">Выложить трек</button></div>` : ''}
+        ${items ? `<div class="stack">${items}</div>` : ''}
+      </div>`;
+  };
+
+  // ---------- Social ----------
+  function findRelation(peerId) {
+    const item = (VM.state.social.items || []).find((x) => x.peer.id === peerId);
+    return item ? item.status : null;
+  }
+  views.peopleResults = () => {
+    const s = VM.state.social;
+    if (s.searching) return '<div class="spinner"></div>';
+    if (s.error) return `<div class="alert error">${esc(s.error)}</div>`;
+    if (!s.searched) return '';
+    if (!s.results.length) return '<p class="note">Пользователи не найдены. Проверьте ID или логин.</p>';
+    return `<div class="stack" style="gap:7px">${s.results.map((p) => {
+      const rel = findRelation(p.id);
+      let btn = `<button class="btn small primary" type="button" data-action="add-friend" data-id="${esc(p.id)}">${icon('plus')} Добавить</button>`;
+      if (rel === 'ACCEPTED') btn = `<button class="btn small" type="button" data-action="open-chat" data-id="${esc(p.id)}">${icon('friends')} Чат</button>`;
+      else if (rel === 'OUTGOING') btn = '<button class="btn small" type="button" disabled>Запрос отправлен</button>';
+      else if (rel === 'INCOMING') btn = `<button class="btn small primary" type="button" data-action="accept-friend" data-id="${esc(p.id)}">${icon('check')} Принять</button>`;
+      return `<div class="friend-row">
+        ${avatarHtml(p)}
+        <div class="grow">
+          <div class="track-title">${esc(p.displayName)}${p.verifiedArtistName ? ' <span class="badge">✔ ' + esc(p.verifiedArtistName) + '</span>' : ''}</div>
+          <div class="track-artist">@${esc(p.username)}${p.publicId ? ' • ' + esc(p.publicId) : ''}</div>
+        </div>
+        ${btn}
+      </div>`;
+    }).join('')}</div>`;
+  };
+
+  views.social = () => {
+    const s = VM.state.social;
+    const logged = VM.isLoggedIn();
+    if (!logged) {
+      return `<div class="stack">
+        <section class="hero">
+          <h1>Друзья и чат</h1>
+          <p>Войдите в аккаунт VibeMusic, чтобы находить друзей по ID <b>VM-XXXXXX</b>, @логину или визитке <b>VMU:</b>, делиться треками и HUD-темами <b>VM2:</b> в чате.</p>
+          <div class="hero-actions">
+            <button class="btn primary" type="button" data-action="open-auth" data-mode="login">Войти</button>
+            <button class="btn" type="button" data-action="open-auth" data-mode="register">Регистрация</button>
+          </div>
+        </section>
+        <section class="card">
+          <h3>Как это работает</h3>
+          <ul class="note" style="margin:8px 0 0;padding-left:18px;line-height:1.7">
+            <li>Вход по email и паролю с обязательным кодом 2FA на почту.</li>
+            <li>У каждого профиля есть уникальный публичный ID вида <b>VM-XXXXXX</b>.</li>
+            <li>В чате можно отправить текст, трек (с кнопкой «Слушать») и тему (с кнопкой «Применить в 1 клик»).</li>
+          </ul>
+        </section>
+      </div>`;
+    }
+    const p = activeProfile();
+    const incoming = s.items.filter((x) => x.status === 'INCOMING');
+    const outgoing = s.items.filter((x) => x.status === 'OUTGOING');
+    const friends = s.items.filter((x) => x.status === 'ACCEPTED');
+
+    const friendRow = (item, incomingRow) => `<div class="friend-row">
+      ${avatarHtml(item.peer)}
+      <div class="grow">
+        <div class="track-title">${esc(item.peer.displayName)}${item.peer.verifiedArtistName ? ' <span class="badge">✔ ' + esc(item.peer.verifiedArtistName) + '</span>' : ''}</div>
+        <div class="track-artist">@${esc(item.peer.username)} • ${esc(item.peer.publicId || 'VM-...')}</div>
+        ${item.peer.nowPlayingTitle ? `<div class="track-sub">▶ ${esc(item.peer.nowPlayingTitle)}${item.peer.nowPlayingArtist ? ' — ' + esc(item.peer.nowPlayingArtist) : ''}</div>` : ''}
+      </div>
+      ${incomingRow
+        ? `<button class="btn small primary" type="button" data-action="accept-friend" data-id="${esc(item.peer.id)}">${icon('check')}</button>
+           <button class="btn small danger" type="button" data-action="remove-friend" data-id="${esc(item.peer.id)}" aria-label="Отклонить">${icon('close')}</button>`
+        : `<button class="btn small primary" type="button" data-action="open-chat" data-id="${esc(item.peer.id)}">${icon('send')} Чат</button>
+           <button class="icon-btn" type="button" data-action="remove-friend" data-id="${esc(item.peer.id)}" aria-label="Удалить друга">${icon('trash')}</button>`}
+    </div>`;
+
+    return `<div class="stack">
+      <div class="card" style="display:flex;gap:12px;align-items:center">
+        ${avatarHtml(p)}
+        <div class="grow">
+          <div class="row wrap" style="gap:6px">
+            <h3>${esc(p.displayName)}</h3>
+            ${p.role === 'verified_artist' ? `<span class="badge">✔ ${esc(p.verifiedArtistName || 'Артист')}</span>` : ''}
+          </div>
+          <div class="track-artist">@${esc(p.username)} • <b>${esc(p.publicId || 'VM-...')}</b></div>
+        </div>
+        <div class="row" style="gap:4px">
+          <button class="icon-btn" type="button" data-action="copy-text" data-text="${esc(p.publicId || '')}" aria-label="Копировать ID">${icon('copy')}</button>
+          <button class="icon-btn" type="button" data-action="copy-vmu" aria-label="Копировать визитку VMU">${icon('share')}</button>
+          <button class="icon-btn" type="button" data-action="refresh-social" aria-label="Обновить">${icon('refresh')}</button>
+        </div>
+      </div>
+
+      <section class="card">
+        <h3>Найти друзей</h3>
+        <p class="note" style="margin:5px 0 9px">Поиск по ID <b>VM-XXXXXX</b>, @логину, имени или вставьте визитку <b>VMU:</b></p>
+        <form class="row" data-form="people-search" autocomplete="off">
+          <input class="input" name="q" type="search" value="${esc(s.query)}" placeholder="VM-XXXXXX, @username или VMU:…" aria-label="Найти пользователя">
+          <button class="btn primary" type="submit">${icon('search')}</button>
+        </form>
+        <div id="people-results" style="margin-top:10px">${views.peopleResults()}</div>
+      </section>
+
+      ${incoming.length ? `<section>
+        <div class="section-head"><h2>Входящие заявки <span class="badge">${incoming.length}</span></h2></div>
+        <div class="stack" style="gap:7px">${incoming.map((x) => friendRow(x, true)).join('')}</div>
+      </section>` : ''}
+
+      ${outgoing.length ? `<section>
+        <div class="section-head"><h2>Исходящие заявки</h2></div>
+        <div class="stack" style="gap:7px">${outgoing.map((x) => friendRow(x, false)).join('')}</div>
+      </section>` : ''}
+
+      <section>
+        <div class="section-head">
+          <h2>Мои друзья ${friends.length ? `<span class="badge">${friends.length}</span>` : ''}</h2>
+          <span class="tiny muted">Ваш ID: ${esc(p.publicId || '—')}</span>
+        </div>
+        ${s.loading && !s.items.length ? '<div class="spinner"></div>' : ''}
+        ${s.error && !s.items.length ? `<div class="alert error">${esc(s.error)}</div>` : ''}
+        ${friends.length ? `<div class="stack" style="gap:7px">${friends.map((x) => friendRow(x, false)).join('')}</div>`
+          : '<div class="empty"><div class="big">👥</div><div>Друзей пока нет. Найдите друга по его ID <b>VM-XXXXXX</b> выше.</div></div>'}
+      </section>
+    </div>`;
+  };
+
+  // ---------- Chat ----------
+  views.chatMessages = () => {
+    const s = VM.state.social;
+    if (s.chatLoading && !s.messages.length) return '<div class="spinner"></div>';
+    if (s.chatError && !s.messages.length) return `<div class="alert error">${esc(s.chatError)}</div>`;
+    if (!s.messages.length) return '<div class="empty" style="border:0"><div class="big">💬</div><div>Сообщений пока нет. Напишите первым!</div></div>';
+    const peerName = s.activePeer ? s.activePeer.displayName : 'Собеседник';
+    return s.messages.map((m) => {
+      const who = m.isMine ? 'Вы' : esc(peerName);
+      let content = '';
+      if (m.type === 'THEME') {
+        const code = m.payloadJson || '';
+        const preview = code.length > 120 ? code.slice(0, 120) + '…' : code;
+        content = `<div class="track-sub" style="font-weight:800;font-size:0.82rem">🎨 Тема VibeMusic (VM2)</div>
+          <div class="tiny muted" style="word-break:break-all">${esc(preview)}</div>
+          <div class="card-actions">
+            <button class="btn small primary" type="button" data-action="chat-apply-theme" data-id="${esc(m.id)}">Применить тему в 1 клик</button>
+            <button class="btn small" type="button" data-action="chat-copy" data-id="${esc(m.id)}">Копировать VM2</button>
+          </div>`;
+      } else if (m.type === 'TRACK') {
+        let p = {};
+        try { p = JSON.parse(m.payloadJson || '{}') || {}; } catch (_) {}
+        const title = p.title || m.body || 'Трек';
+        const artist = p.artist || '';
+        const source = p.source || '';
+        const playable = !!(p.stream || p.url);
+        content = `<div class="track-sub" style="font-weight:800;font-size:0.82rem">🎵 Трек из VibeMusic</div>
+          <div style="font-weight:700">${esc(title)}</div>
+          <div class="tiny muted">${esc(artist)}${source ? ' • ' + esc(source) : ''}</div>
+          <div class="card-actions">
+            ${playable ? `<button class="btn small primary" type="button" data-action="chat-play-track" data-id="${esc(m.id)}">▶ Слушать</button>` : ''}
+            <button class="btn small" type="button" data-action="chat-copy" data-id="${esc(m.id)}">Копировать</button>
+          </div>`;
+      } else {
+        content = `<div style="white-space:pre-wrap">${esc(m.body)}</div>`;
+      }
+      return `<div class="bubble-row ${m.isMine ? 'mine' : ''}">
+        <div class="bubble"><div class="who">${who}</div>${content}</div>
+      </div>`;
+    }).join('');
+  };
+
+  views.chat = () => {
+    const s = VM.state.social;
+    const peer = s.activePeer;
+    if (!peer) return '<div class="empty"><div class="big">💬</div><div>Выберите друга в разделе «Друзья»</div><button class="btn primary small" data-action="nav" data-route="social">К друзьям</button></div>';
+    return `<div class="stack" style="gap:10px">
+      <div class="row" style="gap:8px">
+        <button class="icon-btn" type="button" data-action="leave-chat" aria-label="Назад">${icon('arrowleft')}</button>
+        ${avatarHtml(peer)}
+        <div class="grow">
+          <div class="track-title">${esc(peer.displayName)}</div>
+          <div class="track-artist">@${esc(peer.username)} • ${esc(peer.publicId || '')}</div>
+        </div>
+      </div>
+      <div class="row wrap" style="gap:6px">
+        <button class="btn small" type="button" data-action="chat-share-track">${icon('music')} Поделиться треком</button>
+        <button class="btn small" type="button" data-action="chat-share-theme">${icon('palette')} Поделиться темой VM2</button>
+      </div>
+      ${peer.nowPlayingTitle ? `<div class="tiny muted">Сейчас слушает: ${esc(peer.nowPlayingTitle)}${peer.nowPlayingArtist ? ' — ' + esc(peer.nowPlayingArtist) : ''}</div>` : ''}
+      <div class="chat-box" id="chat-box">${views.chatMessages()}</div>
+      <form class="chat-compose" data-form="chat-send" autocomplete="off">
+        <input class="input" id="chat-input" name="message" maxlength="1000" placeholder="Сообщение…" aria-label="Сообщение" enterkeyhint="send">
+        <button class="btn primary" type="submit" aria-label="Отправить">${icon('send')}</button>
+      </form>
+      <p class="note">Сообщения обновляются автоматически. Тема применяется в 1 клик и сохраняется в оформлении.</p>
+    </div>`;
+  };
+
+  // ---------- Themes ----------
+  function detectHudPreset(theme) {
+    const cur = JSON.stringify(theme.hudLayouts || {});
+    for (const [key, preset] of Object.entries(VM.HUD_PRESETS)) {
+      if (JSON.stringify(preset.layouts) === cur) return key;
+    }
+    return 'custom';
+  }
+
+  views.themes = () => {
+    const t = VM.state.theme;
+    const presetCards = Object.entries(VM.PRESETS).map(([key, p]) => {
+      const active = t.preset === key && !t.modified ? 'active' : (t.preset === key ? 'active' : '');
+      return `<button class="preset-card ${active}" type="button" data-action="preset-apply" data-preset="${key}"
+        style="background: ${VM.argbToCss(p.bg)}; color: ${VM.argbToCss(p.text)}; border-color: ${active ? VM.argbToCss(p.accent) : ''}">
+        <div class="preset-dot" style="background:${VM.argbToCss(p.accent)}"></div>
+        <div class="preset-name">${esc(p.label)}</div>
+        <div class="preset-sub">${esc(p.sub)}</div>
+        <div class="row" style="gap:4px;margin-top:auto">
+          <span style="width:14px;height:14px;border-radius:5px;background:${VM.argbToCss(p.card)};display:inline-block"></span>
+          <span style="width:14px;height:14px;border-radius:50%;background:${VM.argbToCss(p.surface)};display:inline-block"></span>
+        </div>
+      </button>`;
+    }).join('');
+
+    const colorField = (key, label) => `<label class="color-line">
+      <input type="color" value="${VM.argbToCss(t[key])}" data-theme-color="${key}" aria-label="${label}">
+      <span style="min-width:110px">${label}</span>
+      <span class="tiny muted">${VM.argbToCss(t[key]).toUpperCase()}</span>
+    </label>`;
+
+    const rangeField = (key, label, min, max, step, fmt) => `<div class="field">
+      <label>${label}: <span data-range-out="${key}">${fmt(t[key])}</span></label>
+      <input type="range" min="${min}" max="${max}" step="${step}" value="${t[key]}" data-theme-range="${key}">
+    </div>`;
+
+    const hudKey = detectHudPreset(t);
+    const hudOptions = Object.entries(VM.HUD_PRESETS).map(([k, p]) =>
+      `<option value="${k}" ${hudKey === k ? 'selected' : ''}>${esc(p.name)}</option>`).join('') +
+      (hudKey === 'custom' ? '<option value="custom" selected>Своя раскладка (из VM2)</option>' : '');
+
+    const vm2 = VM.exportVm2(t);
+    const layoutOptions = [['CLASSIC', 'Классический'], ['FULLSCREEN', 'На весь экран'], ['VINYL', 'Винил'], ['MINIMAL', 'Минимализм'], ['CUSTOM_HUD', 'Свой HUD']];
+    const visOptions = [['OFF', 'Выкл'], ['BARS', 'Полосы'], ['WAVE', 'Волна'], ['RING', 'Кольцо']];
+    const seekOptions = [['WAVEFORM', 'Волна'], ['SLIDER', 'Классика'], ['NEON', 'Неон']];
+    const selectField = (key, label, options) => `<div class="field">
+      <label>${label}</label>
+      <select class="select" data-theme-select="${key}">
+        ${options.map(([v, l]) => `<option value="${v}" ${t[key] === v ? 'selected' : ''}>${l}</option>`).join('')}
+      </select>
+    </div>`;
+
+    return `<div class="stack">
+      <div>
+        <h1>Оформление и темы</h1>
+        <p class="note" style="margin-top:4px">5 оболочек, цвета, форма и совместимость тем <b>VM2:</b> с Android, Desktop и iOS (включая HUD-раскладки).</p>
+      </div>
+
+      <section>
+        <div class="section-head"><h2>Оболочки</h2><span class="badge">${Object.keys(VM.PRESETS).length} пресетов</span></div>
+        <div class="preset-row">${presetCards}</div>
+      </section>
+
+      <div class="home-grid">
+        <div class="stack">
+          <section class="card">
+            <h3>Цвета</h3>
+            <div class="stack" style="gap:9px;margin-top:10px">
+              ${colorField('accent', 'Акцент')}
+              ${colorField('bg', 'Фон')}
+              ${colorField('surface', 'Поверхность')}
+              ${colorField('card', 'Карточки')}
+              ${colorField('text', 'Текст')}
+            </div>
+          </section>
+
+          <section class="card">
+            <h3>Форма и масштаб</h3>
+            <div class="stack" style="gap:8px;margin-top:10px">
+              ${rangeField('radius', 'Скругление кнопок', 0, 28, 1, (v) => v + 'px')}
+              ${rangeField('cardRadius', 'Скругление карточек', 0, 28, 1, (v) => v + 'px')}
+              ${rangeField('fontScale', 'Размер шрифта', 0.8, 1.35, 0.05, (v) => Math.round(v * 100) + '%')}
+              ${rangeField('buttonScale', 'Размер кнопок плеера', 0.75, 1.35, 0.05, (v) => Math.round(v * 100) + '%')}
+            </div>
+          </section>
+        </div>
+
+        <div class="stack">
+          <section class="card">
+            <h3>Плеер и HUD</h3>
+            <div class="stack" style="gap:8px;margin-top:10px">
+              ${selectField('playerLayout', 'Раскладка плеера', layoutOptions)}
+              ${selectField('visualizer', 'Визуализатор', visOptions)}
+              ${selectField('seekbar', 'Стиль перемотки', seekOptions)}
+              <div class="field">
+                <label>HUD-пресет (для CUSTOM_HUD и VM2)</label>
+                <select class="select" data-hud-preset>
+                  ${hudOptions}
+                </select>
+              </div>
+              <button class="btn small block" type="button" data-action="open-player">${icon('play')} Открыть плеер (превью)</button>
+            </div>
+          </section>
+
+          <section class="card">
+            <h3>Экспорт VM2</h3>
+            <textarea class="textarea mono" id="vm2-out" readonly rows="4" style="margin-top:9px">${esc(vm2)}</textarea>
+            <p class="note" style="margin-top:6px">${t.hudLayouts && Object.keys(t.hudLayouts).length ? 'Включено HUD-элементов: ' + Object.keys(t.hudLayouts).length : 'HUD-раскладки не заданы (классика)'}${t.playerLayout === 'CUSTOM_HUD' ? ' • раскладка CUSTOM_HUD' : ''}</p>
+            <div class="row wrap" style="margin-top:9px">
+              <button class="btn primary small" type="button" data-action="theme-export-copy">${icon('copy')} Копировать VM2</button>
+              <button class="btn small" type="button" data-action="theme-share-modal">${icon('send')} Отправить другу</button>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <section class="card">
+        <h3>Импорт темы</h3>
+        <form class="stack" data-form="theme-import" style="margin-top:9px">
+          <textarea class="textarea mono" name="code" rows="3" placeholder="Вставьте VM2:… / VM1:… или JSON темы" required></textarea>
+          <div class="row wrap">
+            <button class="btn primary small" type="submit">${icon('check')} Применить тему</button>
+            <button class="btn small" type="button" data-action="theme-reset">${icon('refresh')} Сбросить оформление</button>
+          </div>
+        </form>
+      </section>
+    </div>`;
+  };
+
+  // ---------- More ----------
+  views.more = () => {
+    const logged = VM.isLoggedIn();
+    const p = logged ? activeProfile() : null;
+    const online = VM.state.online;
+    const profileCard = logged && p
+      ? `<section class="card">
+          <div class="row">
+            ${avatarHtml(p)}
+            <div class="grow">
+              <div class="row wrap" style="gap:6px">
+                <h3>${esc(p.displayName)}</h3>
+                ${p.role === 'verified_artist' ? `<span class="badge">✔ ${esc(p.verifiedArtistName || 'Подтверждённый артист')}</span>` : ''}
+                ${p.role === 'admin' || p.role === 'moderator' ? `<span class="badge warn">${esc(p.role)}</span>` : ''}
+              </div>
+              <div class="track-artist">@${esc(p.username)} • ${esc(p.email || '')}</div>
+              <div class="track-sub">${p.shareListening ? 'Трансляция «сейчас играет» включена' : 'Трансляция «сейчас играет» выключена'}</div>
+            </div>
+          </div>
+          <div class="row wrap" style="margin-top:12px">
+            <span class="badge" style="font-size:0.8rem">ID: ${esc(p.publicId || 'VM-...')}</span>
+            <button class="btn small" type="button" data-action="copy-text" data-text="${esc(p.publicId || '')}">${icon('copy')} Копировать ID</button>
+            <button class="btn small" type="button" data-action="copy-vmu">${icon('share')} Визитка VMU</button>
+          </div>
+          ${p.bio ? `<p class="note" style="margin-top:9px">${esc(p.bio)}</p>` : ''}
+          <div class="row wrap" style="margin-top:12px">
+            <button class="btn small primary" type="button" data-action="open-edit-profile">${icon('edit')} Редактировать профиль</button>
+            <button class="btn small" type="button" data-action="logout">${icon('logout')} Выйти</button>
+          </div>
+        </section>`
+      : `<section class="card">
+          <div class="row">
+            <div class="friend-avatar">${icon('user')}</div>
+            <div class="grow">
+              <h3>Гость</h3>
+              <div class="track-artist">Офлайн-режим плеера</div>
+              <div class="track-sub">Локальный ID: ${esc(VM.state.offlineId)}</div>
+            </div>
+          </div>
+          <p class="note" style="margin-top:10px">Войдите, чтобы получить облачный профиль с ID <b>VM-XXXXXX</b>, друзьями, чатом и публикацией треков. Вход защищён обязательным кодом 2FA на почту.</p>
+          <div class="row wrap" style="margin-top:11px">
+            <button class="btn small primary" type="button" data-action="open-auth" data-mode="login">Войти</button>
+            <button class="btn small" type="button" data-action="open-auth" data-mode="register">Регистрация</button>
+            <button class="btn small ghost" type="button" data-action="copy-text" data-text="${esc(VM.state.offlineId)}">${icon('copy')} Копировать ID</button>
+          </div>
+        </section>`;
+
+    const tile = (iconName, title, sub, action, attrs = '') =>
+      `<button class="more-tile" type="button" data-action="${action}" ${attrs}>
+        <span class="ico">${icon(iconName)}</span>
+        <strong>${title}</strong><span>${sub}</span>
+      </button>`;
+
+    return `<div class="stack">
+      <h1>Ещё</h1>
+      ${profileCard}
+
+      <section>
+        <div class="section-head"><h2>Разделы</h2></div>
+        <div class="more-grid">
+          ${tile('palette', 'Оформление и темы', '5 оболочек, цвета и VM2', 'nav', 'data-route="themes"')}
+          ${tile('music', 'Общий чарт', 'Треки независимых авторов', 'nav', 'data-route="community"')}
+          ${tile('friends', 'Друзья и чат', 'VM-XXXXXX, VMU, треки и темы', 'nav', 'data-route="social"')}
+          ${tile('install', 'Установить PWA', 'На iPhone и Android', 'install')}
+          ${tile('telegram', 'Поддержка', '@VAYRO012 в Telegram', 'open-telegram')}
+          ${tile('settings', 'Подключение Supabase', 'URL и publishable key', 'open-connection')}
+          ${tile('info', 'О приложении', 'VibeMusic PWA v' + VM.APP_VERSION, 'open-about')}
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="row between">
+          <h3>${icon('install')} PWA-статус</h3>
+          <span class="badge ${online ? '' : 'warn'}">${online ? 'Онлайн' : 'Офлайн'}</span>
+        </div>
+        <div class="kv"><span>Режим</span><span>${window.matchMedia('(display-mode: standalone)').matches ? 'Установлено (standalone)' : 'Браузер'}</span></div>
+        <div class="kv"><span>Supabase</span><span>${VM.isConfigured() ? 'Настроен' : 'Не настроен'}</span></div>
+        <div class="kv"><span>Аккаунт</span><span>${logged ? 'Вход выполнен' : 'Гость'}</span></div>
+        <div class="kv"><span>Сервис-воркер</span><span>${('serviceWorker' in navigator) && navigator.serviceWorker.controller ? 'Активен (офлайн-кэш)' : 'Регистрация…'}</span></div>
+        <p class="note" style="margin-top:10px">iPhone: Safari → «Поделиться» → «На экран “Домой”» — приложение откроется на весь экран без сертификатов и переустановок.</p>
+      </section>
+
+      ${logged ? `<section class="card" style="border-color: color-mix(in srgb, #f87171 35%, transparent)">
+        <h3 style="color:#f87171">Удаление аккаунта</h3>
+        <p class="note" style="margin:6px 0 10px">Безвозвратно удаляет профиль, друзей, сообщения и треки через защищённую RPC-функцию <code>delete_my_account()</code>.</p>
+        <button class="btn small danger" type="button" data-action="delete-account">${icon('trash')} Удалить аккаунт</button>
+      </section>` : ''}
+
+      <section class="card" style="text-align:center">
+        <p class="note">VibeMusic PWA v${VM.APP_VERSION} • Поддержка: <button class="link-btn" type="button" data-action="open-telegram">t.me/VAYRO012</button></p>
+      </section>
+    </div>`;
+  };
+
+  // ---------- Player ----------
+  function vizHtml(visualizer, playing) {
+    if (visualizer === 'OFF') return '';
+    const bars = [];
+    const count = 24;
+    for (let i = 0; i < count; i++) {
+      const delay = (-(i * 0.07)).toFixed(2);
+      const dur = (0.65 + ((i * 13) % 7) * 0.09).toFixed(2);
+      bars.push(`<span style="animation-delay:${delay}s;animation-duration:${dur}s;height:${22 + ((i * 29) % 72)}%"></span>`);
+    }
+    return `<div class="viz ${playing ? '' : 'paused'} ${visualizer === 'WAVE' ? 'wave' : ''}" aria-hidden="true">${bars.join('')}</div>`;
+  }
+
+  function favoriteIds() {
+    return VM.lsGet('vm.favorites', []) || [];
+  }
+
+  function playerStandard(cur) {
+    const p = VM.player;
+    const art = /^https?:/i.test(cur.artworkUrl || '')
+      ? `<img src="${esc(cur.artworkUrl)}" alt="" crossorigin="anonymous">` : icon('music');
+    const repeatLabel = p.repeat === 'one' ? '<span style="position:absolute;font-size:9px;font-weight:900;transform:translate(9px,8px)">1</span>' : '';
+    const fav = favoriteIds().includes(cur.id);
+    return `<div class="player-overlay">
+      <div class="player-head">
+        <button class="icon-btn" type="button" data-action="close-player" aria-label="Свернуть">${icon('arrowleft')}</button>
+        <div class="tiny muted" style="font-weight:800;letter-spacing:.09em;text-transform:uppercase">Сейчас играет</div>
+        <button class="icon-btn" type="button" data-action="player-share" aria-label="Поделиться">${icon('share')}</button>
+      </div>
+      <div class="player-stage">
+        <div class="player-art-wrap"><div class="player-art">${art}</div></div>
+        ${vizHtml(VM.state.theme.visualizer, p.playing)}
+        <div class="player-title">${esc(cur.title)}</div>
+        <div class="player-artist">${esc(cur.artist)}${cur.album ? ' • ' + esc(cur.album) : ''}${cur.source ? ' • ' + esc(cur.source) : ''}</div>
+        <div class="player-progress">
+          <input type="range" class="js-seek" min="0" max="100" step="0.1" value="0" data-player-seek aria-label="Позиция">
+          <div class="player-times"><span class="js-time-cur">0:00</span><span class="js-time-dur">0:00</span></div>
+        </div>
+        <div class="player-controls">
+          <button class="icon-btn ${p.shuffle ? 'accent' : ''}" type="button" data-action="player-shuffle" aria-label="Перемешать">${icon('shuffle')}</button>
+          <button class="icon-btn" type="button" data-action="player-prev" aria-label="Предыдущий">${icon('prev')}</button>
+          <button class="play-btn" type="button" data-action="player-toggle" aria-label="Играть/пауза">${p.playing ? icon('pause') : icon('play')}</button>
+          <button class="icon-btn" type="button" data-action="player-next" aria-label="Следующий">${icon('next')}</button>
+          <button class="icon-btn ${p.repeat !== 'off' ? 'accent' : ''}" type="button" data-action="player-repeat" aria-label="Повтор" style="position:relative">${icon('repeat')}${repeatLabel}</button>
+        </div>
+        <div class="player-extra">
+          <div class="volume-wrap">${icon('volume')}<input type="range" min="0" max="1" step="0.01" value="${p.volume}" data-player-volume aria-label="Громкость"></div>
+          <div class="row wrap" style="gap:6px">
+            <button class="btn small" type="button" data-action="player-favorite">${icon('heart')} ${fav ? 'В избранном' : 'В избранное'}</button>
+            <button class="btn small" type="button" data-action="player-speed">${esc(String(p.speed))}×</button>
+            <button class="btn small" type="button" data-action="player-timer">${VM.state.sleepMinutes ? 'Сон ' + VM.state.sleepMinutes + 'м' : 'Таймер сна'}</button>
+          </div>
+        </div>
+        <p class="note" style="text-align:center;margin-top:12px">${cur.isPreview ? 'Демо-превью 30 секунд из iTunes. Полные треки — в «Общем чарте VibeMusic».' : 'Полный трек из общего чарта VibeMusic'} • В очереди: ${p.queue.length} • Media Session активен</p>
+      </div>
+    </div>`;
+  }
+
+  function playerHud(cur) {
+    const p = VM.player;
+    const t = VM.state.theme;
+    const layout = {};
+    for (const id of VM.HUD_ELEMENT_IDS) {
+      const def = VM.HUD_DEFAULTS[id] || { x: 0.5, y: 0.5, scale: 1, alpha: 1, visible: true };
+      const custom = (t.hudLayouts || {})[id] || {};
+      layout[id] = {
+        x: VM.clamp(Number(custom.x != null ? custom.x : def.x), 0, 1),
+        y: VM.clamp(Number(custom.y != null ? custom.y : def.y), 0, 1),
+        scale: VM.clamp(Number(custom.scale != null ? custom.scale : def.scale), 0.3, 2.5),
+        alpha: VM.clamp(Number(custom.alpha != null ? custom.alpha : def.alpha), 0.1, 1),
+        visible: custom.visible !== undefined ? custom.visible !== false : def.visible !== false,
+      };
+    }
+    const wrap = (id, inner) => {
+      const l = layout[id];
+      if (!l || !l.visible) return '';
+      return `<div class="hud-item" data-hud="${id}" style="left:${(l.x * 100).toFixed(2)}%;top:${(l.y * 100).toFixed(2)}%;transform:translate(-50%,-50%) scale(${l.scale.toFixed(3)});opacity:${l.alpha.toFixed(2)}">${inner}</div>`;
+    };
+    const art = /^https?:/i.test(cur.artworkUrl || '')
+      ? `<img src="${esc(cur.artworkUrl)}" alt="" crossorigin="anonymous">` : icon('music');
+    const fav = favoriteIds().includes(cur.id);
+    const pieces = [];
+    pieces.push(wrap('VISUALIZER_RING', '<div class="hud-ring" aria-hidden="true"></div>'));
+    pieces.push(wrap('ARTWORK', `<div class="player-art hud-art">${art}</div>`));
+    pieces.push(wrap('TITLE_ARTIST', `<div class="hud-title-wrap"><div class="player-title">${esc(cur.title)}</div><div class="player-artist">${esc(cur.artist)}</div></div>`));
+    pieces.push(wrap('FAVORITE_BTN', `<button class="icon-btn hud-round ${fav ? 'accent' : ''}" type="button" data-action="player-favorite" aria-label="В избранное">${icon('heart')}</button>`));
+    pieces.push(wrap('OUTPUT_BTN', `<button class="icon-btn hud-round" type="button" data-action="player-toast" data-msg="Вывод звука: системный (Media Session)" aria-label="Вывод">${icon('volume')}</button>`));
+    pieces.push(wrap('SEEKBAR', `<div class="hud-seek"><input type="range" class="js-seek" min="0" max="100" step="0.1" value="0" data-player-seek aria-label="Позиция"><div class="player-times"><span class="js-time-cur">0:00</span><span class="js-time-dur">0:00</span></div></div>`));
+    pieces.push(wrap('SHUFFLE_BTN', `<button class="icon-btn hud-round ${p.shuffle ? 'accent' : ''}" type="button" data-action="player-shuffle" aria-label="Перемешать">${icon('shuffle')}</button>`));
+    pieces.push(wrap('PREV_BTN', `<button class="icon-btn hud-round" type="button" data-action="player-prev" aria-label="Предыдущий">${icon('prev')}</button>`));
+    pieces.push(wrap('PLAY_PAUSE', `<button class="play-btn hud-play" type="button" data-action="player-toggle" aria-label="Играть/пауза">${p.playing ? icon('pause') : icon('play')}</button>`));
+    pieces.push(wrap('NEXT_BTN', `<button class="icon-btn hud-round" type="button" data-action="player-next" aria-label="Следующий">${icon('next')}</button>`));
+    pieces.push(wrap('REPEAT_BTN', `<button class="icon-btn hud-round ${p.repeat !== 'off' ? 'accent' : ''}" type="button" data-action="player-repeat" aria-label="Повтор">${icon('repeat')}</button>`));
+    pieces.push(wrap('LYRICS_PILL', `<button class="chip active" type="button" data-action="player-toast" data-msg="Караоке-текст доступен в Android-версии">Текст песни</button>`));
+    pieces.push(wrap('EQ_BTN', `<button class="chip" type="button" data-action="player-toast" data-msg="10-полосный эквалайзер доступен в Android/Desktop версии">EQ</button>`));
+    pieces.push(wrap('SPEED_BTN', `<button class="chip active" type="button" data-action="player-speed">${esc(String(p.speed))}×</button>`));
+    pieces.push(wrap('TIMER_BTN', `<button class="chip" type="button" data-action="player-timer">${VM.state.sleepMinutes ? 'Сон ' + VM.state.sleepMinutes + 'м' : 'Таймер сна'}</button>`));
+    pieces.push(wrap('SHARE_BTN', `<button class="icon-btn hud-round" type="button" data-action="player-share" aria-label="Поделиться">${icon('share')}</button>`));
+    return `<div class="player-overlay hud-mode">
+      <div class="hud-top">
+        <button class="icon-btn" type="button" data-action="close-player" aria-label="Свернуть">${icon('arrowleft')}</button>
+        <span class="tiny muted" style="font-weight:800;letter-spacing:.09em;text-transform:uppercase">Свой HUD • ${esc(cur.title)}</span>
+        <span class="badge">CUSTOM_HUD</span>
+      </div>
+      <div class="hud-layer">${pieces.join('')}</div>
+    </div>`;
+  }
+
+  views.player = () => {
+    const cur = VM.player.current;
+    if (!cur) {
+      return `<div class="stack">
+        <div class="empty"><div class="big">🎧</div><div>Сейчас ничего не играет.<br>Выберите трек в чартах, поиске или общем чарте.</div>
+          <div class="row wrap" style="justify-content:center"><button class="btn primary small" data-action="nav" data-route="charts">Чарты</button><button class="btn small" data-action="nav" data-route="search">Поиск</button></div>
+        </div>
+      </div>`;
+    }
+    return VM.state.theme.playerLayout === 'CUSTOM_HUD' ? playerHud(cur) : playerStandard(cur);
+  };
+
+  // ---------- Persistent chrome ----------
+  views.topbar = () => {
+    const logged = VM.isLoggedIn();
+    const p = logged ? activeProfile() : null;
+    const sub = !VM.state.online ? 'Офлайн-режим • PWA'
+      : (logged && p ? `${p.displayName} • ${p.publicId || 'VM-...'}` : 'Гость • PWA-плеер');
+    const av = p && p.avatarUrl ? `<img src="${esc(p.avatarUrl)}" alt="">` : (p ? esc((p.displayName || 'V').slice(0, 1).toUpperCase()) : 'G');
+    return `<div class="brand">
+        <button class="brand-logo" type="button" data-action="nav" data-route="home" aria-label="VibeMusic">V</button>
+        <div class="grow">
+          <div class="brand-name">VibeMusic</div>
+          <div class="brand-sub">${esc(sub)}</div>
+        </div>
+      </div>
+      <div class="top-actions">
+        ${VM.state.installPrompt ? `<button class="icon-btn accent" type="button" data-action="install" aria-label="Установить приложение">${icon('install')}</button>` : ''}
+        <button class="avatar-btn" type="button" data-action="top-account" aria-label="Аккаунт">${av}</button>
+      </div>`;
+  };
+
+  views.miniPlayer = () => {
+    const p = VM.player;
+    const cur = p.current;
+    if (!cur) return '';
+    const art = /^https?:/i.test(cur.artworkUrl || '') ? `<img src="${esc(cur.artworkUrl)}" alt="">` : icon('music');
+    return `<div class="mini-progress"><div class="mini-progress-fill js-mini-progress"></div></div>
+      <div class="mini-inner">
+        <button class="mini-artwork" type="button" data-action="open-player" aria-label="Открыть плеер">${art}</button>
+        <button class="mini-meta" type="button" data-action="open-player" style="text-align:left;background:none">
+          <div class="mini-title">${esc(cur.title)}</div>
+          <div class="mini-artist">${esc(cur.artist)}${p.loading ? ' • загрузка…' : ''}</div>
+        </button>
+        <button class="icon-btn" type="button" data-action="player-prev" aria-label="Предыдущий">${icon('prev')}</button>
+        <button class="play-btn small" type="button" data-action="player-toggle" aria-label="Играть/пауза">${p.playing ? icon('pause') : icon('play')}</button>
+        <button class="icon-btn" type="button" data-action="player-next" aria-label="Следующий">${icon('next')}</button>
+        <button class="icon-btn" type="button" data-action="open-player" aria-label="Развернуть">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg>
+        </button>
+      </div>`;
+  };
+
+  views.bottomNav = () => {
+    const route = VM.state.route === 'chat' ? 'social' : VM.state.route;
+    const items = [
+      ['home', 'home', 'Главная'],
+      ['charts', 'charts', 'Чарты'],
+      ['search', 'search', 'Поиск'],
+      ['social', 'friends', 'Друзья'],
+      ['more', 'more', 'Ещё'],
+    ];
+    return items.map(([r, ic, label]) => `<button class="nav-item ${route === r ? 'active' : ''}" type="button" data-action="nav" data-route="${r}">
+      ${icon(ic)}<span>${label}</span>
+    </button>`).join('');
+  };
+
+  views.routeView = () => {
+    switch (VM.state.route) {
+      case 'charts': return views.charts();
+      case 'search': return views.search();
+      case 'community': return views.community();
+      case 'social': return views.social();
+      case 'chat': return views.chat();
+      case 'themes': return views.themes();
+      case 'more': return views.more();
+      case 'player': return views.player();
+      case 'home':
+      default: return views.home();
+    }
+  };
+})();

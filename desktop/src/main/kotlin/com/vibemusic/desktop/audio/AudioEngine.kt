@@ -1,0 +1,280 @@
+package com.vibemusic.desktop.audio
+
+import com.vibemusic.desktop.core.AppBuildInfo
+import com.vibemusic.desktop.core.AudioState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import uk.co.caprica.vlcj.binding.lib.LibC
+import uk.co.caprica.vlcj.factory.MediaPlayerFactory
+import uk.co.caprica.vlcj.factory.discovery.NativeDiscovery
+import uk.co.caprica.vlcj.factory.discovery.strategy.NativeDiscoveryStrategy
+import uk.co.caprica.vlcj.player.base.Equalizer
+import uk.co.caprica.vlcj.player.base.MediaPlayer
+import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
+import java.io.File
+
+/**
+ * Desktop audio engine backed by libVLC (vlcj).
+ * Gives cross-format playback (MP3/M4A/FLAC/streams) and a real 10-band equalizer.
+ * On Windows CI the VLC runtime is bundled into the app resources; on Linux the system VLC is used.
+ */
+class DesktopAudioEngine {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val _state = MutableStateFlow(AudioState())
+    val state: StateFlow<AudioState> = _state.asStateFlow()
+
+    private var factory: MediaPlayerFactory? = null
+    private var player: MediaPlayer? = null
+    private var equalizer: Equalizer? = null
+    private var gains: FloatArray = FloatArray(10)
+    private var preamp: Float = 0f
+    private var volume: Int = 80
+    private var rate: Float = 1f
+
+    private var trackFinishedListener: (() -> Unit)? = null
+
+    val isAvailable: Boolean get() = player != null
+
+    init {
+        initVlc()
+        pollLoop()
+    }
+
+    private fun findBundledVlcDir(): File? {
+        val candidates = buildList {
+            AppBuildInfo.appResourcesDir?.let { res ->
+                add(File(res, "vlc/win64"))
+                add(File(res, "vlc/linux"))
+                add(File(res, "vlc"))
+            }
+            add(File("resources/vlc/win64"))
+            add(File("resources/vlc/linux"))
+        }
+        return candidates.firstOrNull { dir ->
+            listOf("libvlc.dll", "libvlc.so", "libvlc.so.5", "libvlc.dylib").any { File(dir, it).exists() }
+        }
+    }
+
+    private fun discoverVlc(bundledDir: File?): Boolean {
+        if (bundledDir != null) {
+            val strategy = object : NativeDiscoveryStrategy {
+                override fun supported(): Boolean = true
+                override fun discover(): String = bundledDir.absolutePath
+                override fun onFound(path: String): Boolean = true
+                override fun onSetPluginPath(path: String): Boolean {
+                    val plugins = File(path, "plugins")
+                    return runCatching {
+                        LibC.INSTANCE._putenv("VLC_PLUGIN_PATH=${plugins.absolutePath}") == 0
+                    }.getOrDefault(false)
+                }
+            }
+            if (runCatching { NativeDiscovery(strategy).discover() }.getOrDefault(false)) return true
+        }
+        return runCatching { NativeDiscovery().discover() }.getOrDefault(false)
+    }
+
+    private fun initVlc() {
+        runCatching {
+            val bundledVlc = findBundledVlcDir()
+            discoverVlc(bundledVlc)
+            val vlcArgs = mutableListOf("--no-video", "--quiet", "--no-metadata-network-access")
+            if (bundledVlc != null) {
+                val plugins = File(bundledVlc, "plugins")
+                if (plugins.isDirectory) vlcArgs += "--plugin-path=${plugins.absolutePath}"
+            }
+            val f = MediaPlayerFactory(*vlcArgs.toTypedArray())
+            val p = f.mediaPlayers().newMediaPlayer()
+            factory = f
+            player = p
+            equalizer = runCatching { f.equalizer().newEqualizer() }.getOrNull()
+            p.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
+                override fun playing(mediaPlayer: MediaPlayer) {
+                    _state.update { it.copy(isPlaying = true, error = null) }
+                }
+
+                override fun paused(mediaPlayer: MediaPlayer) {
+                    _state.update { it.copy(isPlaying = false) }
+                }
+
+                override fun stopped(mediaPlayer: MediaPlayer) {
+                    _state.update { it.copy(isPlaying = false) }
+                }
+
+                override fun finished(mediaPlayer: MediaPlayer) {
+                    _state.update { it.copy(isPlaying = false) }
+                    trackFinishedListener?.invoke()
+                }
+
+                override fun lengthChanged(mediaPlayer: MediaPlayer, newLength: Long) {
+                    _state.update { it.copy(durationMs = newLength.coerceAtLeast(0L)) }
+                }
+
+                override fun timeChanged(mediaPlayer: MediaPlayer, newTime: Long) {
+                    _state.update { it.copy(positionMs = newTime.coerceAtLeast(0L)) }
+                }
+
+                override fun error(mediaPlayer: MediaPlayer) {
+                    _state.update {
+                        it.copy(isPlaying = false, error = "Не удалось воспроизвести трек (проверьте ссылку/файл)")
+                    }
+                }
+            })
+            applyEqualizer()
+            p.audio().setVolume(volume)
+            _state.update { it.copy(engine = "VLC", volume = volume) }
+        }.onFailure {
+            factory = null
+            player = null
+            _state.update {
+                it.copy(
+                    engine = "VLC не найден",
+                    error = "libVLC не найден. Установите VLC или используйте сборку с встроенным VLC."
+                )
+            }
+        }
+    }
+
+    fun setOnTrackFinished(listener: (() -> Unit)?) {
+        trackFinishedListener = listener
+    }
+
+    fun play(uri: String, title: String, artist: String, artworkUrl: String? = null, durationHintMs: Long = 0L) {
+        val p = player
+        if (p == null) {
+            _state.update { it.copy(error = "Аудиодвижок VLC недоступен", isPlaying = false) }
+            return
+        }
+        val mrl = if (uri.startsWith("http://") || uri.startsWith("https://") || uri.startsWith("file:")) uri
+        else File(uri).absolutePath
+        _state.update {
+            it.copy(
+                currentUri = mrl,
+                currentTitle = title,
+                currentArtist = artist,
+                currentArtwork = artworkUrl,
+                isPlaying = false,
+                positionMs = 0L,
+                durationMs = durationHintMs,
+                error = null
+            )
+        }
+        runCatching {
+            p.media().play(mrl)
+            p.audio().setVolume(volume)
+            p.controls().setRate(rate)
+            applyEqualizer()
+        }.onFailure { err ->
+            _state.update { it.copy(error = "Ошибка запуска: ${err.message?.take(140)}", isPlaying = false) }
+        }
+    }
+
+    fun togglePlayPause() {
+        val p = player ?: return
+        if (_state.value.currentUri == null) return
+        runCatching {
+            if (p.status().isPlaying()) {
+                p.controls().setPause(true)
+                _state.update { it.copy(isPlaying = false) }
+            } else {
+                p.controls().setPause(false)
+                if (_state.value.positionMs == 0L && p.status().time() == 0L) {
+                    p.controls().play()
+                }
+                _state.update { it.copy(isPlaying = true) }
+            }
+        }
+    }
+
+    fun pause() {
+        val p = player ?: return
+        runCatching { p.controls().setPause(true) }
+        _state.update { it.copy(isPlaying = false) }
+    }
+
+    fun stop() {
+        val p = player ?: return
+        runCatching { p.controls().stop() }
+        _state.update { it.copy(isPlaying = false, positionMs = 0L) }
+    }
+
+    fun seekTo(positionMs: Long) {
+        val p = player ?: return
+        runCatching { p.controls().setTime(positionMs.coerceAtLeast(0L)) }
+        _state.update { it.copy(positionMs = positionMs.coerceAtLeast(0L)) }
+    }
+
+    fun setVolume(value: Int) {
+        volume = value.coerceIn(0, 100)
+        runCatching { player?.audio()?.setVolume(volume) }
+        _state.update { it.copy(volume = volume) }
+    }
+
+    fun setRate(value: Float) {
+        rate = value.coerceIn(0.5f, 2.0f)
+        runCatching { player?.controls()?.setRate(rate) }
+        _state.update { it.copy(rate = rate) }
+    }
+
+    fun setEqualizer(bands: List<Float>, preampDb: Float = 0f, enabled: Boolean = true) {
+        gains = FloatArray(10) { i -> if (enabled) (bands.getOrNull(i) ?: 0f).coerceIn(-12f, 12f) else 0f }
+        preamp = if (enabled) preampDb.coerceIn(-12f, 12f) else 0f
+        applyEqualizer()
+    }
+
+    private fun applyEqualizer() {
+        val p = player ?: return
+        val eq = equalizer ?: return
+        runCatching {
+            eq.setPreamp(preamp)
+            val bandCount = minOf(10, eq.bandCount())
+            for (i in 0 until minOf(bandCount, gains.size)) {
+                eq.setAmp(i, gains[i])
+            }
+            p.audio().setEqualizer(eq)
+        }
+    }
+
+    private fun pollLoop() {
+        scope.launch {
+            while (isActive) {
+                val p = player
+                if (p != null && _state.value.currentUri != null) {
+                    runCatching {
+                        val playing = p.status().isPlaying()
+                        val time = p.status().time().coerceAtLeast(0L)
+                        val length = p.status().length().coerceAtLeast(0L)
+                        _state.update { s ->
+                            if (s.isPlaying == playing && s.positionMs == time &&
+                                (length <= 0L || s.durationMs == length)
+                            ) s
+                            else s.copy(
+                                isPlaying = playing,
+                                positionMs = time,
+                                durationMs = if (length > 0L) length else s.durationMs
+                            )
+                        }
+                    }
+                }
+                delay(400)
+            }
+        }
+    }
+
+    fun release() {
+        runCatching { player?.controls()?.stop() }
+        runCatching { player?.release() }
+        runCatching { factory?.release() }
+        player = null
+        factory = null
+        scope.cancel()
+    }
+}

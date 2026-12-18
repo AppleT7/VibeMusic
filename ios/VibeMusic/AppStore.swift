@@ -1,0 +1,654 @@
+import Combine
+import Foundation
+import UIKit
+
+struct VMToast: Identifiable, Equatable {
+    let id = UUID()
+    let message: String
+    let isError: Bool
+}
+
+enum AuthStep: Equatable {
+    case login
+    case register
+    case otp(email: String, mode: String)
+}
+
+@MainActor
+final class AppStore: ObservableObject {
+    let api: SupabaseService
+    let player: PlayerService
+
+    // Account
+    @Published var isLoggedIn: Bool = false
+    @Published var profile: VMProfile? = nil
+    @Published var offlineId: String = OfflineIdentity.current
+    @Published var authStep: AuthStep? = nil
+    @Published var authError: String = ""
+    @Published var authBusy: Bool = false
+    private var pendingUsername: String = ""
+    private var pendingDisplayName: String = ""
+
+    // Theme & preferences
+    @Published var theme: VMTheme = VMTheme.fromPreset("VIBEMUSIC")
+    @Published var favorites: Set<String> = []
+    @Published var toast: VMToast? = nil
+
+    // Charts
+    @Published var chartRegion: String = "Мир"
+    @Published var chartItems: [VMTrack] = []
+    @Published var chartsLoading: Bool = false
+    @Published var chartsError: String = ""
+
+    // Search
+    @Published var searchQuery: String = ""
+    @Published var searchItems: [VMTrack] = []
+    @Published var searchLoading: Bool = false
+    @Published var searchError: String = ""
+    @Published var searchPerformed: Bool = false
+    private var searchSeq = 0
+
+    // Community
+    @Published var communityItems: [CommunityTrack] = []
+    @Published var communityLoading: Bool = false
+    @Published var communityError: String = ""
+    @Published var communityLoaded: Bool = false
+
+    // Social
+    @Published var friends: [FriendEdge] = []
+    @Published var friendsLoading: Bool = false
+    @Published var friendsError: String = ""
+    @Published var friendsLoaded: Bool = false
+    @Published var peopleQuery: String = ""
+    @Published var peopleResults: [VMProfile] = []
+    @Published var peopleSearching: Bool = false
+    @Published var peopleSearched: Bool = false
+    @Published var peopleError: String = ""
+    @Published var activePeer: VMProfile? = nil
+    @Published var messages: [ChatMessage] = []
+    @Published var messagesLoading: Bool = false
+    @Published var messagesError: String = ""
+    private var chatTimer: Timer? = nil
+    private var messagesSignature: String = ""
+
+    init() {
+        let api = SupabaseService.shared
+        let player = PlayerService()
+        self.api = api
+        self.player = player
+        if let saved = UserDefaults.standard.string(forKey: "vm.theme"),
+           let t = try? VMTheme.importVm(saved) {
+            theme = t
+        }
+        if let favs = UserDefaults.standard.stringArray(forKey: "vm.favorites") {
+            favorites = Set(favs)
+        }
+        isLoggedIn = api.isLoggedIn
+        profile = api.cachedProfile
+        player.onTrackChanged = { [weak self] track in
+            guard let self = self, let track = track else { return }
+            Task { @MainActor in
+                await self.api.syncNowPlaying(title: track.title, artist: track.artist)
+            }
+        }
+        if isLoggedIn {
+            Task { await restoreAuth() }
+        }
+    }
+
+    // MARK: Toast
+
+    func showToast(_ message: String, isError: Bool = false) {
+        let item = VMToast(message: message, isError: isError)
+        toast = item
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 3_200_000_000)
+            if self?.toast?.id == item.id { self?.toast = nil }
+        }
+    }
+
+    // MARK: Auth
+
+    func showAuth(_ step: AuthStep) {
+        authError = ""
+        authStep = step
+    }
+
+    func closeAuth() {
+        authStep = nil
+        authError = ""
+    }
+
+    func restoreAuth() async {
+        guard api.isLoggedIn else {
+            isLoggedIn = false
+            return
+        }
+        isLoggedIn = true
+        do {
+            if let p = try await api.restoreProfile() {
+                profile = p
+                isLoggedIn = true
+            }
+        } catch {
+            if profile == nil {
+                api.clearSession()
+                isLoggedIn = false
+            }
+        }
+    }
+
+    func login(email: String, password: String) async {
+        authBusy = true
+        authError = ""
+        defer { authBusy = false }
+        do {
+            try await api.login(email: email, password: password)
+            let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+            authStep = .otp(email: cleanEmail, mode: "login")
+            showToast("Код подтверждения отправлен на \(cleanEmail)")
+        } catch {
+            authError = error.localizedDescription
+        }
+    }
+
+    func register(email: String, password: String, username: String, displayName: String) async {
+        authBusy = true
+        authError = ""
+        defer { authBusy = false }
+        do {
+            let needsOtp = try await api.signUp(email: email, password: password, username: username, displayName: displayName)
+            let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+            pendingUsername = username
+            pendingDisplayName = displayName
+            if needsOtp {
+                authStep = .otp(email: cleanEmail, mode: "signup")
+                showToast("Код подтверждения отправлен на \(cleanEmail)")
+            } else {
+                completeLogin()
+            }
+        } catch {
+            authError = error.localizedDescription
+        }
+    }
+
+    func verifyOtp(email: String, code: String, mode: String) async {
+        authBusy = true
+        authError = ""
+        defer { authBusy = false }
+        do {
+            let p = try await api.verifyOtp(
+                email: email, code: code, mode: mode,
+                username: mode == "signup" ? pendingUsername : "",
+                displayName: mode == "signup" ? pendingDisplayName : ""
+            )
+            profile = p
+            completeLogin()
+        } catch {
+            authError = error.localizedDescription
+        }
+    }
+
+    func resendOtp(email: String, isSignup: Bool) async {
+        do {
+            try await api.resendOtp(email: email, isSignup: isSignup)
+            showToast("Код отправлен повторно на \(email)")
+        } catch {
+            authError = error.localizedDescription
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
+    private func completeLogin() {
+        isLoggedIn = api.isLoggedIn
+        authStep = nil
+        authError = ""
+        pendingUsername = ""
+        pendingDisplayName = ""
+        resetSocial()
+        showToast("Добро пожаловать, \(profile?.displayName ?? "")! ID: \(profile?.publicId ?? "VM-...")")
+        Task { await loadFriends() }
+    }
+
+    func logout() async {
+        await api.logout()
+        isLoggedIn = false
+        profile = nil
+        resetSocial()
+        showToast("Вы вышли из аккаунта")
+    }
+
+    func deleteAccount() async {
+        do {
+            try await api.deleteAccount()
+            isLoggedIn = false
+            profile = nil
+            resetSocial()
+            showToast("Аккаунт удалён")
+        } catch {
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
+    func updateProfile(username: String, displayName: String, bio: String, shareListening: Bool, avatarData: Data?, avatarExt: String) async throws {
+        if let data = avatarData, !data.isEmpty {
+            profile = try await api.uploadAvatar(data: data, ext: avatarExt)
+        }
+        let p = try await api.updateProfile(
+            username: username, displayName: displayName, bio: bio, shareListening: shareListening
+        )
+        profile = p
+        showToast("Профиль сохранён")
+    }
+
+    func vmuCard() -> String {
+        var obj: [String: Any] = ["v": 2]
+        if let p = profile, isLoggedIn {
+            obj["id"] = p.id
+            obj["publicId"] = p.publicId
+            obj["username"] = p.username
+            obj["displayName"] = p.displayName
+            obj["bio"] = p.bio
+            if !p.avatarUrl.isEmpty { obj["avatarUrl"] = p.avatarUrl }
+        } else {
+            obj["id"] = "local_guest"
+            obj["publicId"] = offlineId
+            obj["username"] = "vibemusic_guest"
+            obj["displayName"] = "Гость VibeMusic"
+            obj["bio"] = ""
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: obj),
+              let json = String(data: data, encoding: .utf8) else { return "" }
+        return "VMU:" + vmBase64Encode(json)
+    }
+
+    func copyToPasteboard(_ text: String, label: String = "Скопировано") {
+        UIPasteboard.general.string = text
+        showToast(label)
+    }
+
+    func saveConnection(url: String, key: String) async throws {
+        let cleanUrl = url.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let cleanKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleanUrl.hasPrefix("http://") || cleanUrl.hasPrefix("https://") else { throw vmError("URL должен начинаться с https://") }
+        guard cleanKey.count >= 20 else { throw vmError("Ключ слишком короткий") }
+        AppConfig.saveConnection(url: cleanUrl, key: cleanKey)
+        api.clearSession()
+        isLoggedIn = false
+        profile = nil
+        resetSocial()
+        try await api.testConnection()
+        showToast("Подключение к Supabase работает")
+    }
+
+    // MARK: Charts & search
+
+    func loadCharts(region: String? = nil) async {
+        if let region = region { chartRegion = region }
+        let requested = chartRegion
+        chartsLoading = true
+        chartsError = ""
+        do {
+            let items = try await ITunesAPI.fetchChart(regionLabel: requested)
+            guard requested == chartRegion else { return }
+            chartItems = items
+            chartsLoading = false
+        } catch {
+            guard requested == chartRegion else { return }
+            chartsLoading = false
+            chartsError = error.localizedDescription.isEmpty ? "Не удалось загрузить чарт" : error.localizedDescription
+        }
+    }
+
+    func runSearch() async {
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        searchSeq += 1
+        let seq = searchSeq
+        if q.isEmpty {
+            searchItems = []
+            searchError = ""
+            searchLoading = false
+            searchPerformed = false
+            return
+        }
+        searchPerformed = true
+        searchLoading = true
+        searchError = ""
+        do {
+            let items = try await ITunesAPI.search(term: q)
+            guard seq == searchSeq else { return }
+            searchItems = items
+            searchLoading = false
+        } catch {
+            guard seq == searchSeq else { return }
+            searchItems = []
+            searchLoading = false
+            searchError = error.localizedDescription
+        }
+    }
+
+    func playTracks(_ tracks: [VMTrack], at index: Int = 0) {
+        guard !tracks.isEmpty else { return }
+        let idx = min(max(0, index), tracks.count - 1)
+        if let cur = player.current, cur.id == tracks[idx].id {
+            player.togglePlay()
+            return
+        }
+        player.playQueue(tracks, startAt: idx)
+    }
+
+    func isCurrent(_ trackId: String) -> Bool {
+        player.current?.id == trackId
+    }
+
+    func toggleFavorite() {
+        guard let cur = player.current else { return }
+        if favorites.contains(cur.id) {
+            favorites.remove(cur.id)
+            showToast("Удалено из избранного")
+        } else {
+            favorites.insert(cur.id)
+            showToast("Добавлено в избранное")
+        }
+        UserDefaults.standard.set(Array(favorites), forKey: "vm.favorites")
+    }
+
+    // MARK: Community
+
+    func loadCommunity() async {
+        communityLoading = true
+        communityError = ""
+        do {
+            communityItems = try await api.fetchCommunity()
+            communityLoaded = true
+            communityLoading = false
+        } catch {
+            communityLoading = false
+            communityLoaded = true
+            communityError = error.localizedDescription
+        }
+    }
+
+    func playCommunity(at index: Int) {
+        let tracks = communityItems.map { $0.asTrack() }
+        guard index >= 0, index < tracks.count else { return }
+        playTracks(tracks, at: index)
+    }
+
+    func publishCommunity(
+        title: String, artist: String, genre: String, description: String, socialLink: String,
+        audioData: Data, audioExt: String, audioMime: String,
+        coverData: Data?, coverExt: String, coverMime: String, durationMs: Double
+    ) async throws {
+        try await api.publishTrack(
+            title: title, artist: artist, genre: genre, description: description, socialLink: socialLink,
+            audioData: audioData, audioExt: audioExt, audioMime: audioMime,
+            coverData: coverData, coverExt: coverExt, coverMime: coverMime, durationMs: durationMs
+        )
+        showToast("Трек отправлен на модерацию")
+        await loadCommunity()
+    }
+
+    func reportCommunity(trackId: String, reason: String) async throws {
+        try await api.reportTrack(trackId: trackId, reason: reason)
+        showToast("Жалоба отправлена")
+    }
+
+    // MARK: Social / friends / chat
+
+    private func resetSocial() {
+        chatTimer?.invalidate()
+        chatTimer = nil
+        friends = []
+        friendsLoading = false
+        friendsError = ""
+        friendsLoaded = false
+        peopleResults = []
+        peopleSearched = false
+        peopleError = ""
+        activePeer = nil
+        messages = []
+        messagesLoading = false
+        messagesError = ""
+        messagesSignature = ""
+    }
+
+    func loadFriends() async {
+        guard isLoggedIn else {
+            friends = []
+            return
+        }
+        friendsLoading = friends.isEmpty
+        friendsError = ""
+        do {
+            friends = try await api.fetchFriends()
+            friendsLoaded = true
+            friendsLoading = false
+        } catch {
+            friendsLoading = false
+            friendsLoaded = true
+            friendsError = error.localizedDescription
+        }
+    }
+
+    func searchPeople() async {
+        guard isLoggedIn else {
+            showAuth(.login)
+            return
+        }
+        let q = peopleQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        peopleSearched = true
+        peopleError = ""
+        peopleSearching = true
+        do {
+            peopleResults = try await api.searchPeople(q)
+            peopleSearching = false
+        } catch {
+            peopleResults = []
+            peopleSearching = false
+            peopleError = error.localizedDescription
+        }
+    }
+
+    func addFriend(_ peerId: String) async {
+        do {
+            try await api.sendFriendRequest(peerId: peerId)
+            showToast("Заявка в друзья отправлена")
+            await loadFriends()
+        } catch {
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
+    func acceptFriend(_ peerId: String) async {
+        do {
+            try await api.acceptFriendRequest(peerId: peerId)
+            showToast("Теперь вы друзья!")
+            await loadFriends()
+        } catch {
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
+    func removeFriend(_ peerId: String) async {
+        do {
+            try await api.removeFriend(peerId: peerId)
+            showToast("Удалено из друзей")
+            await loadFriends()
+        } catch {
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
+    func status(for peerId: String) -> FriendStatus? {
+        friends.first(where: { $0.peer.id == peerId })?.status
+    }
+
+    func openChat(with peer: VMProfile) {
+        activePeer = peer
+        messages = []
+        messagesSignature = ""
+        messagesError = ""
+        messagesLoading = true
+        chatTimer?.invalidate()
+        Task { await loadMessages(silent: false) }
+        chatTimer = Timer.scheduledTimer(withTimeInterval: 4.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                await self?.loadMessages(silent: true)
+            }
+        }
+    }
+
+    func leaveChat() {
+        chatTimer?.invalidate()
+        chatTimer = nil
+        activePeer = nil
+        messages = []
+        messagesSignature = ""
+    }
+
+    func loadMessages(silent: Bool) async {
+        guard let peer = activePeer, isLoggedIn else { return }
+        if !silent { messagesLoading = messages.isEmpty }
+        do {
+            let msgs = try await api.fetchMessages(peerId: peer.id)
+            guard activePeer?.id == peer.id else { return }
+            let last = msgs.last
+            let sig = "\(msgs.count)|\(last?.id ?? "")|\(last?.body.count ?? 0)|\(last?.payloadJson.count ?? 0)"
+            messagesLoading = false
+            messagesError = ""
+            if silent && sig == messagesSignature { return }
+            messagesSignature = sig
+            messages = msgs
+        } catch {
+            guard activePeer?.id == peer.id else { return }
+            messagesLoading = false
+            messagesError = error.localizedDescription
+        }
+    }
+
+    func sendChatText(_ text: String) async {
+        guard let peer = activePeer else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        do {
+            try await api.sendMessage(peerId: peer.id, body: trimmed, msgType: "TEXT", payloadJson: "")
+            await loadMessages(silent: false)
+        } catch {
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
+    func shareCurrentTrackToChat() async {
+        guard let peer = activePeer else { return }
+        guard let payload = player.sharePayload() else {
+            showToast("Сейчас ничего не играет — включите трек, чтобы поделиться", isError: true)
+            return
+        }
+        do {
+            try await api.sendMessage(peerId: peer.id, body: payload.body, msgType: "TRACK", payloadJson: payload.json)
+            showToast("Трек отправлен в чат")
+            await loadMessages(silent: false)
+        } catch {
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
+    func shareThemeToChat() async {
+        guard let peer = activePeer else { return }
+        do {
+            try await api.sendMessage(peerId: peer.id, body: "Тема VibeMusic (VM2)", msgType: "THEME", payloadJson: theme.exportVm2())
+            showToast("Тема VM2 отправлена в чат")
+            await loadMessages(silent: false)
+        } catch {
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
+    func sendTrackToFriend(peerId: String, track: VMTrack) async {
+        let obj: [String: Any] = [
+            "title": track.title, "artist": track.artist, "url": track.streamUrl.isEmpty ? track.webpageUrl : track.streamUrl,
+            "stream": track.streamUrl, "artwork": track.artworkUrl, "source": track.source, "page": track.webpageUrl,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: obj),
+              let json = String(data: data, encoding: .utf8) else { return }
+        do {
+            try await api.sendMessage(peerId: peerId, body: track.artist + " — " + track.title, msgType: "TRACK", payloadJson: json)
+            showToast("Трек отправлен в чат")
+            if activePeer?.id == peerId { await loadMessages(silent: false) }
+        } catch {
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
+    func sendThemeToFriend(peerId: String) async {
+        do {
+            try await api.sendMessage(peerId: peerId, body: "Тема VibeMusic (VM2)", msgType: "THEME", payloadJson: theme.exportVm2())
+            showToast("Тема VM2 отправлена в чат")
+            if activePeer?.id == peerId { await loadMessages(silent: false) }
+        } catch {
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
+    // MARK: Themes
+
+    func applyTheme(_ newTheme: VMTheme, notify: Bool = true) {
+        theme = newTheme
+        UserDefaults.standard.set(newTheme.exportVm2(), forKey: "vm.theme")
+        if notify { showToast("Тема применена") }
+    }
+
+    func applyPreset(_ key: String) {
+        var next = VMTheme.fromPreset(key)
+        next.hudLayouts = theme.hudLayouts
+        next.playerLayout = theme.playerLayout
+        applyTheme(next, notify: false)
+        let label = VMTheme.info(forPreset: next.preset)?.label ?? key
+        showToast("Оболочка: \(label)")
+    }
+
+    func applyHudPreset(_ key: String) {
+        guard let preset = VMTheme.hudPresets.first(where: { $0.key == key }) else { return }
+        var next = theme
+        next.hudLayouts = preset.layouts
+        next.playerLayout = "CUSTOM_HUD"
+        applyTheme(next, notify: false)
+        showToast("HUD-раскладка: \(preset.name)")
+    }
+
+    /// Shared player dock actions (LYRICS / SPEED / EQUALIZER / OUTPUT / SLEEP / MORE).
+    func dockAction(_ key: String, onShare: () -> Void) {
+        switch key {
+        case "LYRICS":
+            showToast("Текст песни для «\(player.current?.title ?? "трека")» пока недоступен")
+        case "SPEED":
+            player.cycleSpeed()
+            showToast("Скорость: \(vmSpeedText(player.speed))")
+        case "EQUALIZER":
+            showToast("Эквалайзер доступен в Android и desktop версии")
+        case "OUTPUT":
+            showToast("Вывод звука: наушники / AirPlay через Пункт управления")
+        case "SLEEP":
+            showToast("Таймер сна: запустите таймер в приложении «Часы»")
+        case "MORE":
+            onShare()
+        default:
+            break
+        }
+    }
+
+    func resetTheme() {
+        applyTheme(VMTheme.fromPreset("VIBEMUSIC"), notify: false)
+        showToast("Оформление сброшено к VibeMusic")
+    }
+
+    @discardableResult
+    func applyVm2(_ raw: String) throws -> VMTheme {
+        let t = try VMTheme.importVm(raw)
+        applyTheme(t, notify: false)
+        let extra = t.hudLayouts.isEmpty ? "" : " (HUD-элементов: \(t.hudLayouts.count))"
+        showToast("Тема применена" + extra)
+        return t
+    }
+}

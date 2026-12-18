@@ -1,0 +1,692 @@
+package com.vibemusic.app.data.repository
+
+import android.content.Context
+import android.net.Uri
+import com.vibemusic.app.data.local.AppDatabase
+import com.vibemusic.app.data.local.ChatMessageEntity
+import com.vibemusic.app.data.local.CommunityTrackEntity
+import com.vibemusic.app.data.local.FriendEntity
+import com.vibemusic.app.data.local.TrackEntity
+import com.vibemusic.app.data.prefs.SocialAccountState
+import com.vibemusic.app.data.prefs.SocialPreferences
+import com.vibemusic.app.data.remote.ArtistVerificationGuard
+import com.vibemusic.app.data.remote.CloudAuthSession
+import com.vibemusic.app.data.remote.CloudSignUpResult
+import com.vibemusic.app.data.remote.EmailDomainValidator
+import com.vibemusic.app.data.remote.SupabaseSocialClient
+import com.vibemusic.app.data.remote.TrackVerificationResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+
+class SocialRepository(private val appContext: Context) {
+    private val db = AppDatabase.getInstance(appContext)
+    private val socialDao = db.socialDao()
+    private val communityDao = db.communityTrackDao()
+    private val prefs = SocialPreferences(appContext)
+    private val cloud = SupabaseSocialClient()
+    private val verificationGuard = ArtistVerificationGuard()
+
+    val accountState: StateFlow<SocialAccountState> = prefs.state
+    val friends: Flow<List<FriendEntity>> = socialDao.observeFriends()
+
+    private var lastPublishedNowPlayingUri: String = ""
+
+    companion object {
+        const val SELF_NOTES_ID = "self_notes"
+    }
+
+    fun observeMessages(peerId: String): Flow<List<ChatMessageEntity>> =
+        socialDao.observeMessagesForPeer(peerId)
+
+    fun exportProfileCode(): String = prefs.exportProfileCode()
+
+    suspend fun ensureSelfNotesEntry() {
+        val acc = accountState.value
+        val noteFriend = FriendEntity(
+            id = SELF_NOTES_ID,
+            username = acc.username.ifBlank { "saved" },
+            displayName = "Избранные заметки",
+            bio = "Личный чат для треков, битов и стилей оформления",
+            avatarUrl = acc.avatarUri,
+            status = "SELF_NOTES"
+        )
+        socialDao.upsertFriend(noteFriend)
+    }
+
+    suspend fun configureSupabase(url: String, anonKey: String): Result<String> {
+        val testRes = cloud.testConnection(url, anonKey)
+        if (testRes.isSuccess) {
+            prefs.saveSupabaseConfig(url, anonKey)
+        }
+        return testRes
+    }
+
+    suspend fun createLocalProfile(username: String, displayName: String, bio: String): Result<Unit> = runCatching {
+        prefs.saveLocalAccount(username, displayName, bio)
+        ensureSelfNotesEntry()
+    }
+
+    suspend fun updateProfile(displayName: String, bio: String): Result<Unit> {
+        val acc = accountState.value
+        prefs.updateProfileFields(displayName, bio)
+        ensureSelfNotesEntry()
+        if (!acc.isCloudAccount || !acc.isCloudConfigured) return Result.success(Unit)
+        return withFreshToken { token ->
+            cloud.upsertProfile(
+                url = acc.supabaseUrl,
+                anonKey = acc.supabaseAnonKey,
+                accessToken = token,
+                userId = acc.userId,
+                username = acc.username,
+                displayName = displayName.trim().ifBlank { acc.username },
+                bio = bio.trim(),
+                avatarUrl = acc.avatarUri,
+                shareListening = acc.shareListeningStatus
+            )
+        }
+    }
+
+    suspend fun updateAvatarFromUri(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val acc = accountState.value
+            val dir = File(appContext.filesDir, "avatars").apply { mkdirs() }
+            val bytes = appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: error("Не удалось прочитать изображение")
+            val file = File(dir, "avatar_${System.currentTimeMillis()}.jpg")
+            file.writeBytes(bytes)
+            var finalUrl = file.toURI().toString()
+
+            if (acc.isCloudAccount && acc.isCloudConfigured && acc.userId.isNotBlank()) {
+                val upRes = withFreshToken { token ->
+                    cloud.uploadStorageFile(
+                        url = acc.supabaseUrl,
+                        anonKey = acc.supabaseAnonKey,
+                        accessToken = token,
+                        bucket = "avatars",
+                        objectPath = "${acc.userId}/avatar_${System.currentTimeMillis()}.jpg",
+                        bytes = bytes,
+                        mimeType = "image/jpeg"
+                    )
+                }
+                upRes.onSuccess { publicUrl ->
+                    finalUrl = publicUrl
+                    withFreshToken { token ->
+                        cloud.upsertProfile(
+                            url = acc.supabaseUrl,
+                            anonKey = acc.supabaseAnonKey,
+                            accessToken = token,
+                            userId = acc.userId,
+                            username = acc.username,
+                            displayName = acc.displayName,
+                            bio = acc.bio,
+                            avatarUrl = publicUrl,
+                            shareListening = acc.shareListeningStatus
+                        )
+                    }
+                }
+            }
+            prefs.updateProfileFields(acc.displayName, acc.bio, finalUrl)
+            ensureSelfNotesEntry()
+            finalUrl
+        }
+    }
+
+    suspend fun setShareListeningStatus(enabled: Boolean) {
+        prefs.setShareListeningStatus(enabled)
+        val acc = accountState.value
+        if (acc.isCloudAccount && acc.isCloudConfigured) {
+            withFreshToken { token ->
+                cloud.upsertProfile(
+                    url = acc.supabaseUrl,
+                    anonKey = acc.supabaseAnonKey,
+                    accessToken = token,
+                    userId = acc.userId,
+                    username = acc.username,
+                    displayName = acc.displayName,
+                    bio = acc.bio,
+                    avatarUrl = acc.avatarUri,
+                    shareListening = enabled
+                )
+            }
+        }
+    }
+
+    suspend fun signUpCloud(email: String, password: String, username: String, displayName: String): Result<String?> {
+        val acc = accountState.value
+        if (!acc.isCloudConfigured) return Result.failure(IllegalStateException("Сервер входа пока не настроен"))
+        val emailCheck = EmailDomainValidator.validate(email)
+        if (!emailCheck.isValid) return Result.failure(IllegalArgumentException(emailCheck.errorMessage))
+
+        val cleanUser = SocialPreferences.normalizeUsername(username).ifBlank { email.substringBefore("@") }
+        val res = cloud.signUp(
+            url = acc.supabaseUrl,
+            anonKey = acc.supabaseAnonKey,
+            email = email,
+            password = password,
+            username = cleanUser,
+            displayName = displayName.trim().ifBlank { cleanUser }
+        )
+        return res.map { result ->
+            when (result) {
+                is CloudSignUpResult.ConfirmationRequired -> result.email
+                is CloudSignUpResult.SignedIn -> {
+                    saveAndSyncSession(result.session)
+                    null
+                }
+            }
+        }
+    }
+
+    suspend fun verifyEmailOtp(email: String, code: String, isLogin: Boolean = false): Result<Unit> {
+        val acc = accountState.value
+        if (!acc.isCloudConfigured) return Result.failure(IllegalStateException("Сервер не настроен"))
+        val res = cloud.verifyEmailOtp(acc.supabaseUrl, acc.supabaseAnonKey, email, code, isLogin)
+        return res.map { session -> saveAndSyncSession(session) }
+    }
+
+    suspend fun signInWithGoogleIdToken(idToken: String, nonce: String = ""): Result<Unit> {
+        val acc = accountState.value
+        if (!acc.isCloudConfigured) return Result.failure(IllegalStateException("Сервер не настроен"))
+        val res = cloud.signInWithGoogleIdToken(acc.supabaseUrl, acc.supabaseAnonKey, idToken, nonce)
+        return res.map { session -> saveAndSyncSession(session) }
+    }
+
+    private suspend fun saveAndSyncSession(session: CloudAuthSession) {
+        prefs.saveCloudSession(
+            userId = session.userId,
+            publicId = session.publicId,
+            email = session.email,
+            username = session.username,
+            displayName = session.displayName,
+            bio = session.bio,
+            avatarUrl = session.avatarUrl,
+            role = session.role,
+            verifiedArtistName = session.verifiedArtistName,
+            accessToken = session.accessToken,
+            refreshToken = session.refreshToken,
+            shareListening = session.shareListening
+        )
+        ensureSelfNotesEntry()
+        refreshFriends()
+        syncCloudCommunityTracks()
+    }
+
+    suspend fun resendConfirmationEmail(email: String, isLogin: Boolean = false): Result<Unit> {
+        val acc = accountState.value
+        if (!acc.isCloudConfigured) return Result.failure(IllegalStateException("Сервер не настроен"))
+        return if (isLogin) {
+            cloud.sendLoginOtp(acc.supabaseUrl, acc.supabaseAnonKey, email)
+        } else {
+            cloud.resendConfirmationEmail(acc.supabaseUrl, acc.supabaseAnonKey, email)
+        }
+    }
+
+    suspend fun signInCloud(email: String, password: String): Result<String> {
+        val acc = accountState.value
+        if (!acc.isCloudConfigured) return Result.failure(IllegalStateException("Сервер входа пока не настроен"))
+        return cloud.verifyPasswordAndSendLoginOtp(acc.supabaseUrl, acc.supabaseAnonKey, email, password)
+    }
+
+    suspend fun resolveGoogleOAuthUrl(): Result<String> {
+        val acc = accountState.value
+        if (!acc.isCloudConfigured) {
+            return Result.failure(IllegalStateException("Вход через Google требует подключённый Supabase URL и Key в проекте"))
+        }
+        val enabled = cloud.isGoogleProviderEnabled(acc.supabaseUrl, acc.supabaseAnonKey)
+        if (!enabled) {
+            return Result.failure(IllegalStateException("Вход через Google ещё не включён в панели Supabase (сейчас работает регистрация и вход по почте и паролю)."))
+        }
+        return Result.success(cloud.buildGoogleOAuthUrl(acc.supabaseUrl))
+    }
+
+    suspend fun resolveAppleOAuthUrl(): Result<String> {
+        val acc = accountState.value
+        if (!acc.isCloudConfigured) {
+            return Result.failure(IllegalStateException("Вход через Apple требует подключённый Supabase в проекте"))
+        }
+        val enabled = cloud.isAppleProviderEnabled(acc.supabaseUrl, acc.supabaseAnonKey)
+        if (!enabled) {
+            return Result.failure(IllegalStateException("Вход через Apple ещё не включён в панели Supabase (требуется Apple Services ID). Сейчас работает Google и почта с кодом."))
+        }
+        return Result.success(cloud.buildAppleOAuthUrl(acc.supabaseUrl))
+    }
+
+    suspend fun completeGoogleOAuth(accessToken: String, refreshToken: String): Result<Unit> {
+        val acc = accountState.value
+        if (!acc.isCloudConfigured) return Result.failure(IllegalStateException("Облако не настроено"))
+        val res = cloud.completeOAuthWithTokens(acc.supabaseUrl, acc.supabaseAnonKey, accessToken, refreshToken)
+        return res.map { session ->
+            prefs.saveCloudSession(
+                userId = session.userId,
+                publicId = session.publicId,
+                email = session.email,
+                username = session.username,
+                displayName = session.displayName,
+                bio = session.bio,
+                avatarUrl = session.avatarUrl,
+                role = session.role,
+                verifiedArtistName = session.verifiedArtistName,
+                accessToken = session.accessToken,
+                refreshToken = session.refreshToken,
+                shareListening = session.shareListening
+            )
+            ensureSelfNotesEntry()
+            refreshFriends()
+            syncCloudCommunityTracks()
+        }
+    }
+
+    suspend fun signOut() {
+        prefs.signOut()
+    }
+
+    suspend fun deleteAccount(): Result<Unit> {
+        val acc = accountState.value
+        if (acc.isCloudAccount && acc.isCloudConfigured) {
+            val res = withFreshToken { token ->
+                cloud.deleteAccount(acc.supabaseUrl, acc.supabaseAnonKey, token)
+            }
+            if (res.isFailure) return res
+        }
+        if (acc.userId.isNotBlank()) {
+            communityDao.deleteByUploaderId(acc.userId)
+        }
+        socialDao.clearAllFriends()
+        socialDao.clearAllMessages()
+        prefs.signOut()
+        return Result.success(Unit)
+    }
+
+    suspend fun updateNowPlayingIfEnabled(track: TrackEntity) {
+        val acc = accountState.value
+        if (!acc.isCloudAccount || !acc.isCloudConfigured || !acc.shareListeningStatus) return
+        if (lastPublishedNowPlayingUri == track.uri) return
+        lastPublishedNowPlayingUri = track.uri
+        withFreshToken { token ->
+            runCatching {
+                cloud.updateNowPlaying(
+                    url = acc.supabaseUrl,
+                    anonKey = acc.supabaseAnonKey,
+                    accessToken = token,
+                    userId = acc.userId,
+                    title = track.title,
+                    artist = track.artist
+                )
+            }
+        }
+    }
+
+    suspend fun searchCloudUsers(query: String): Result<List<FriendEntity>> {
+        val acc = accountState.value
+        if (!acc.isCloudAccount || !acc.isCloudConfigured) {
+            return Result.failure(IllegalStateException("Поиск онлайн доступен при входе в облачный аккаунт Supabase"))
+        }
+        return withFreshToken { token ->
+            cloud.searchProfiles(acc.supabaseUrl, acc.supabaseAnonKey, token, query, acc.userId)
+        }
+    }
+
+    suspend fun refreshFriends(): Result<Unit> {
+        ensureSelfNotesEntry()
+        val acc = accountState.value
+        if (!acc.isCloudAccount || !acc.isCloudConfigured) return Result.success(Unit)
+        val res = withFreshToken { token ->
+            cloud.fetchFriends(acc.supabaseUrl, acc.supabaseAnonKey, token, acc.userId)
+        }
+        res.onSuccess { remoteFriends ->
+            val remoteIds = remoteFriends.map { it.id }.toSet()
+            val localFriends = socialDao.getFriendsOnce()
+            localFriends
+                .filter { it.id != SELF_NOTES_ID && it.id !in remoteIds && !it.id.startsWith("local_") }
+                .forEach { socialDao.deleteFriend(it.id) }
+            socialDao.upsertFriends(remoteFriends)
+        }
+        return res.map { Unit }
+    }
+
+    suspend fun verifyTrackPublish(artist: String, title: String): TrackVerificationResult {
+        val existing = communityDao.getAllOnce()
+        return verificationGuard.verifyPublish(
+            artistRaw = artist,
+            titleRaw = title,
+            account = accountState.value,
+            existingCommunityTracks = existing
+        )
+    }
+
+    suspend fun addFriendByCode(rawCode: String): Result<FriendEntity> {
+        val trimmed = rawCode.trim()
+        if (trimmed.contains("VMU:")) {
+            val parsed = prefs.parseProfileCode(trimmed).getOrElse { return Result.failure(it) }
+            val acc = accountState.value
+            if (acc.isCloudAccount && acc.isCloudConfigured && !parsed.id.startsWith("local_")) {
+                sendCloudFriendRequest(parsed)
+            } else {
+                socialDao.upsertFriend(parsed)
+            }
+            return Result.success(parsed)
+        }
+        val matches = searchCloudUsers(trimmed).getOrElse { return Result.failure(it) }
+        val target = matches.firstOrNull()
+            ?: return Result.failure(IllegalStateException("Пользователь с ID/ником «$trimmed» не найден в облаке"))
+        sendCloudFriendRequest(target).getOrElse { return Result.failure(it) }
+        return Result.success(target)
+    }
+
+    suspend fun sendCloudFriendRequest(target: FriendEntity): Result<Unit> {
+        val acc = accountState.value
+        if (!acc.isCloudAccount || !acc.isCloudConfigured) {
+            socialDao.upsertFriend(target.copy(status = "ACCEPTED"))
+            return Result.success(Unit)
+        }
+        val res = withFreshToken { token ->
+            cloud.sendFriendRequest(acc.supabaseUrl, acc.supabaseAnonKey, token, acc.userId, target.id)
+        }
+        res.onSuccess {
+            socialDao.upsertFriend(target.copy(status = "PENDING_OUT"))
+        }
+        return res
+    }
+
+    suspend fun acceptFriend(friend: FriendEntity): Result<Unit> {
+        val acc = accountState.value
+        if (!acc.isCloudAccount || !acc.isCloudConfigured || friend.id.startsWith("local_")) {
+            socialDao.upsertFriend(friend.copy(status = "ACCEPTED"))
+            return Result.success(Unit)
+        }
+        val res = withFreshToken { token ->
+            cloud.acceptFriendRequest(acc.supabaseUrl, acc.supabaseAnonKey, token, acc.userId, friend.id)
+        }
+        res.onSuccess {
+            socialDao.upsertFriend(friend.copy(status = "ACCEPTED"))
+        }
+        return res
+    }
+
+    suspend fun removeFriend(friend: FriendEntity): Result<Unit> {
+        if (friend.id == SELF_NOTES_ID) return Result.success(Unit)
+        val acc = accountState.value
+        if (acc.isCloudAccount && acc.isCloudConfigured && !friend.id.startsWith("local_")) {
+            withFreshToken { token ->
+                cloud.removeFriend(acc.supabaseUrl, acc.supabaseAnonKey, token, acc.userId, friend.id)
+            }
+        }
+        socialDao.deleteFriend(friend.id)
+        socialDao.deleteConversation(friend.id)
+        return Result.success(Unit)
+    }
+
+    suspend fun syncMessages(peerId: String): Result<Unit> {
+        if (peerId == SELF_NOTES_ID || peerId.startsWith("local_")) return Result.success(Unit)
+        val acc = accountState.value
+        if (!acc.isCloudAccount || !acc.isCloudConfigured) return Result.success(Unit)
+        val res = withFreshToken { token ->
+            cloud.fetchMessages(acc.supabaseUrl, acc.supabaseAnonKey, token, acc.userId, peerId)
+        }
+        res.onSuccess { remoteMsgs ->
+            for (m in remoteMsgs) {
+                if (m.remoteId.isNotBlank() && socialDao.getMessageByRemoteId(m.remoteId) == null) {
+                    socialDao.insertMessage(m)
+                }
+            }
+        }
+        return res.map { Unit }
+    }
+
+    suspend fun sendTextMessage(peerId: String, text: String): Result<Unit> {
+        val clean = text.trim()
+        if (clean.isBlank()) return Result.success(Unit)
+        return sendStructuredMessage(peerId, clean, "TEXT", "")
+    }
+
+    suspend fun sendTrackMessage(peerId: String, track: TrackEntity, note: String = ""): Result<Unit> {
+        val payload = JSONObject().apply {
+            put("title", track.title)
+            put("artist", track.artist)
+            put("durationMs", track.durationMs)
+            put("artworkUri", track.artworkUri ?: "")
+            put("remoteId", track.remoteId ?: "")
+            put("uri", track.uri)
+        }.toString()
+        val label = note.trim().ifBlank { "${track.artist} — ${track.title}" }
+        return sendStructuredMessage(peerId, label, "TRACK", payload)
+    }
+
+    suspend fun sendThemeMessage(peerId: String, themeName: String, vm2Code: String): Result<Unit> {
+        val payload = JSONObject().apply {
+            put("name", themeName.ifBlank { "Стиль VibeMusic" })
+            put("code", vm2Code)
+        }.toString()
+        val label = themeName.ifBlank { "Мой стиль оформления" }
+        return sendStructuredMessage(peerId, label, "THEME", payload)
+    }
+
+    private suspend fun sendStructuredMessage(
+        peerId: String,
+        body: String,
+        msgType: String,
+        payloadJson: String
+    ): Result<Unit> {
+        val acc = accountState.value
+        val myId = acc.userId.ifBlank { "local_me" }
+        var remoteId = "loc_${UUID.randomUUID().toString().take(10)}"
+
+        if (peerId != SELF_NOTES_ID && !peerId.startsWith("local_") && acc.isCloudAccount && acc.isCloudConfigured) {
+            val res = withFreshToken { token ->
+                cloud.sendMessage(
+                    url = acc.supabaseUrl,
+                    anonKey = acc.supabaseAnonKey,
+                    accessToken = token,
+                    senderId = acc.userId,
+                    receiverId = peerId,
+                    body = body,
+                    msgType = msgType,
+                    payloadJson = payloadJson
+                )
+            }
+            if (res.isFailure) return Result.failure(res.exceptionOrNull() ?: Exception("Не удалось отправить"))
+            res.getOrNull()?.takeIf { it.isNotBlank() }?.let { remoteId = it }
+        }
+
+        socialDao.insertMessage(
+            ChatMessageEntity(
+                remoteId = remoteId,
+                peerId = peerId,
+                senderId = myId,
+                isMine = true,
+                body = body,
+                msgType = msgType,
+                payloadJson = payloadJson,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+        return Result.success(Unit)
+    }
+
+    suspend fun syncCloudCommunityTracks(): Result<Int> {
+        val acc = accountState.value
+        if (!acc.isCloudConfigured) return Result.success(0)
+        val token = acc.accessToken.takeIf { it.isNotBlank() }
+        val res = cloud.fetchCloudCommunityTracks(acc.supabaseUrl, acc.supabaseAnonKey, token)
+        return res.map { list ->
+            var insertedOrUpdated = 0
+            for (remote in list) {
+                val existing = communityDao.getByRemoteId(remote.remoteId)
+                if (existing == null) {
+                    communityDao.insert(remote)
+                    insertedOrUpdated++
+                } else {
+                    communityDao.insert(
+                        existing.copy(
+                            playsCount = maxOf(existing.playsCount, remote.playsCount),
+                            likesCount = remote.likesCount,
+                            moderationStatus = remote.moderationStatus,
+                            isArtistVerified = remote.isArtistVerified,
+                            uploaderPublicId = remote.uploaderPublicId.ifBlank { existing.uploaderPublicId },
+                            reportsCount = maxOf(existing.reportsCount, remote.reportsCount)
+                        )
+                    )
+                }
+            }
+            insertedOrUpdated
+        }
+    }
+
+    suspend fun uploadLocalCommunityTrackToCloud(localEntity: CommunityTrackEntity): Result<CommunityTrackEntity> =
+        withContext(Dispatchers.IO) {
+            val acc = accountState.value
+            if (!acc.isCloudAccount || !acc.isCloudConfigured) return@withContext Result.success(localEntity)
+            val audioFile = File(localEntity.filePath)
+            if (!audioFile.exists()) return@withContext Result.failure(IllegalStateException("Файл не найден"))
+
+            val ext = audioFile.extension.lowercase().ifBlank { "mp3" }
+            val mime = when (ext) {
+                "m4a", "mp4" -> "audio/mp4"
+                "wav" -> "audio/wav"
+                "flac" -> "audio/flac"
+                else -> "audio/mpeg"
+            }
+            val stamp = System.currentTimeMillis()
+            val audioUrl = withFreshToken { token ->
+                cloud.uploadStorageFile(
+                    url = acc.supabaseUrl,
+                    anonKey = acc.supabaseAnonKey,
+                    accessToken = token,
+                    bucket = "community-audio",
+                    objectPath = "${acc.userId}/track_$stamp.$ext",
+                    bytes = audioFile.readBytes(),
+                    mimeType = mime
+                )
+            }.getOrElse { return@withContext Result.failure(it) }
+
+            var coverUrl: String? = null
+            val art = localEntity.artworkUri
+            if (!art.isNullOrBlank() && art.startsWith("file:")) {
+                val cFile = runCatching { File(java.net.URI(art)) }.getOrNull()
+                if (cFile != null && cFile.exists()) {
+                    withFreshToken { token ->
+                        cloud.uploadStorageFile(
+                            url = acc.supabaseUrl,
+                            anonKey = acc.supabaseAnonKey,
+                            accessToken = token,
+                            bucket = "community-covers",
+                            objectPath = "${acc.userId}/cover_$stamp.jpg",
+                            bytes = cFile.readBytes(),
+                            mimeType = "image/jpeg"
+                        )
+                    }.onSuccess { coverUrl = it }
+                }
+            }
+
+            val meta = withFreshToken { token ->
+                cloud.publishCloudCommunityTrack(
+                    url = acc.supabaseUrl,
+                    anonKey = acc.supabaseAnonKey,
+                    accessToken = token,
+                    uploaderId = acc.userId,
+                    title = localEntity.title,
+                    artist = localEntity.artist,
+                    genre = localEntity.genre,
+                    description = localEntity.description,
+                    socialLink = localEntity.socialLink,
+                    durationMs = localEntity.durationMs,
+                    audioUrl = audioUrl,
+                    coverUrl = coverUrl
+                )
+            }.getOrElse { return@withContext Result.failure(it) }
+
+            val updated = localEntity.copy(
+                remoteId = meta.remoteId,
+                artworkUri = coverUrl ?: localEntity.artworkUri,
+                uploaderId = acc.userId,
+                uploaderPublicId = meta.uploaderPublicId.ifBlank { acc.publicId },
+                moderationStatus = meta.moderationStatus,
+                isArtistVerified = meta.isArtistVerified
+            )
+            communityDao.insert(updated)
+            Result.success(updated)
+        }
+
+    suspend fun reportCommunityTrack(track: CommunityTrackEntity, reason: String): Result<Unit> {
+        val acc = accountState.value
+        if (track.remoteId.isNotBlank() && acc.isCloudAccount && acc.isCloudConfigured) {
+            return withFreshToken { token ->
+                cloud.reportCloudCommunityTrack(
+                    url = acc.supabaseUrl,
+                    anonKey = acc.supabaseAnonKey,
+                    accessToken = token,
+                    trackRemoteId = track.remoteId,
+                    reporterId = acc.userId,
+                    reason = reason
+                )
+            }
+        }
+        return Result.success(Unit)
+    }
+
+    suspend fun fetchPendingModerationTracks(): Result<List<CommunityTrackEntity>> {
+        val acc = accountState.value
+        if (!acc.isCloudAccount || !acc.isCloudConfigured || !acc.isModeratorOrAdmin) {
+            return Result.success(emptyList())
+        }
+        return withFreshToken { token ->
+            cloud.fetchCloudCommunityTracks(acc.supabaseUrl, acc.supabaseAnonKey, token, moderationFilter = "pending")
+        }
+    }
+
+    suspend fun moderateCloudTrack(remoteId: String, approve: Boolean, reason: String): Result<Unit> {
+        val acc = accountState.value
+        if (!acc.isCloudAccount || !acc.isCloudConfigured || !acc.isModeratorOrAdmin) {
+            return Result.failure(IllegalStateException("Доступно только модераторам"))
+        }
+        return withFreshToken { token ->
+            cloud.moderateCloudCommunityTrack(acc.supabaseUrl, acc.supabaseAnonKey, token, remoteId, approve, reason)
+        }
+    }
+
+    suspend fun syncCommunityPlays(track: CommunityTrackEntity) {
+        val acc = accountState.value
+        if (track.remoteId.isNotBlank() && acc.isCloudConfigured) {
+            cloud.updateCloudCommunityStats(
+                url = acc.supabaseUrl,
+                anonKey = acc.supabaseAnonKey,
+                accessToken = acc.accessToken.takeIf { it.isNotBlank() },
+                remoteId = track.remoteId,
+                playsCount = track.playsCount + 1
+            )
+        }
+    }
+
+    suspend fun syncCommunityLike(track: CommunityTrackEntity, nextLikesCount: Int) {
+        val acc = accountState.value
+        if (track.remoteId.isNotBlank() && acc.isCloudConfigured) {
+            cloud.updateCloudCommunityStats(
+                url = acc.supabaseUrl,
+                anonKey = acc.supabaseAnonKey,
+                accessToken = acc.accessToken.takeIf { it.isNotBlank() },
+                remoteId = track.remoteId,
+                likesCount = nextLikesCount
+            )
+        }
+    }
+
+    private suspend fun <T> withFreshToken(block: suspend (token: String) -> Result<T>): Result<T> {
+        val acc = accountState.value
+        val first = block(acc.accessToken)
+        val msg = first.exceptionOrNull()?.message.orEmpty()
+        if (first.isFailure && acc.refreshToken.isNotBlank() && (msg.contains("401") || msg.contains("JWT") || msg.contains("expired", true))) {
+            val ref = cloud.refreshSession(acc.supabaseUrl, acc.supabaseAnonKey, acc.refreshToken)
+            if (ref.isSuccess) {
+                val (newAccess, newRefresh) = ref.getOrThrow()
+                prefs.updateTokens(newAccess, newRefresh)
+                return block(newAccess)
+            }
+        }
+        return first
+    }
+}

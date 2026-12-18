@@ -1,0 +1,98 @@
+package com.vibemusic.desktop.net
+
+import com.vibemusic.desktop.core.ChartEntry
+import com.vibemusic.desktop.core.OnlineTrack
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+
+class ChartsClient {
+    private val json = Json { ignoreUnknownKeys = true }
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
+
+    private val regionCodes = mapOf(
+        "Мир" to "us",
+        "РФ" to "ru",
+        "США" to "us",
+        "Великобритания" to "gb",
+        "Германия" to "de",
+        "Казахстан" to "kz"
+    )
+
+    suspend fun fetchCharts(region: String): Result<List<ChartEntry>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val code = regionCodes[region] ?: "us"
+            val url = "https://rss.applemarketingtools.com/api/v2/$code/music/most-played/50/songs.json"
+            val body = get(url)
+            val results = json.parseToJsonElement(body).jsonObject["feed"]
+                ?.jsonObject?.get("results")?.jsonArray ?: error("Пустой ответ чарта")
+            results.mapIndexedNotNull { idx, el ->
+                val o = runCatching { el.jsonObject }.getOrNull() ?: return@mapIndexedNotNull null
+                val name = o["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val artist = o["artistName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val art = o["artworkUrl100"]?.jsonPrimitive?.contentOrNull
+                    ?.replace("100x100", "400x400")
+                if (name.isBlank() || artist.isBlank()) return@mapIndexedNotNull null
+                ChartEntry(
+                    rank = idx + 1,
+                    title = name,
+                    artist = artist,
+                    artworkUrl = art,
+                    source = "Apple Music RSS",
+                    region = region
+                )
+            }
+        }
+    }
+
+    suspend fun searchItunes(query: String): Result<List<OnlineTrack>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val term = URLEncoder.encode(query.trim(), "UTF-8")
+            val url = "https://itunes.apple.com/search?term=$term&media=music&entity=song&limit=25"
+            val body = get(url)
+            val results = json.parseToJsonElement(body).jsonObject["results"]?.jsonArray
+                ?: return@runCatching emptyList()
+            results.mapNotNull { el ->
+                val o = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
+                val preview = o["previewUrl"]?.jsonPrimitive?.contentOrNull
+                OnlineTrack(
+                    id = "itunes:" + (o["trackId"]?.jsonPrimitive?.contentOrNull ?: preview.orEmpty()),
+                    title = o["trackName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    artist = o["artistName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    album = o["collectionName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    artworkUrl = o["artworkUrl100"]?.jsonPrimitive?.contentOrNull?.replace("100x100", "400x400"),
+                    streamUrl = preview,
+                    durationMs = o["trackTimeMillis"]?.jsonPrimitive?.longOrNull ?: 30000L,
+                    source = "iTunes (превью 30с)",
+                    webpageUrl = o["trackViewUrl"]?.jsonPrimitive?.contentOrNull
+                ).takeIf { it.title.isNotBlank() && it.artist.isNotBlank() }
+            }
+        }
+    }
+
+    private fun get(url: String): String {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "VibeMusic/1.0 (desktop)")
+            .get()
+            .build()
+        http.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) error("HTTP ${resp.code}: ${text.take(160)}")
+            return text
+        }
+    }
+}

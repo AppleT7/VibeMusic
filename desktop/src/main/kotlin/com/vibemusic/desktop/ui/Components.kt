@@ -1,0 +1,644 @@
+package com.vibemusic.desktop.ui
+
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.vibemusic.desktop.core.AppBuildInfo
+import com.vibemusic.desktop.core.AudioState
+import com.vibemusic.desktop.core.VibePalette
+import com.vibemusic.desktop.core.VisualizerStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.sin
+
+// ---------- Artwork loader (URL + local file) ----------
+
+object ArtworkCache {
+    private val cache = ConcurrentHashMap<String, ImageBitmap?>()
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .build()
+
+    fun peek(source: String?): ImageBitmap? = if (source == null) null else cache[source]
+
+    suspend fun load(source: String?): ImageBitmap? {
+        if (source.isNullOrBlank()) return null
+        if (cache.containsKey(source)) return cache[source]
+        val bmp = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = if (source.startsWith("http://") || source.startsWith("https://")) {
+                    val req = Request.Builder().url(source).header("User-Agent", "VibeMusic/1.0").build()
+                    http.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use null
+                        resp.body?.bytes()
+                    }
+                } else {
+                    val f = File(source.removePrefix("file://"))
+                    if (f.exists()) f.readBytes() else null
+                } ?: return@runCatching null
+                org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap()
+            }.getOrNull()
+        }
+        if (cache.size > 300) cache.clear()
+        cache[source] = bmp
+        return bmp
+    }
+}
+
+@Composable
+fun Artwork(
+    source: String?,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 10.dp,
+    pal: VibePalette? = null
+) {
+    var bitmap by remember(source) { mutableStateOf<ImageBitmap?>(ArtworkCache.peek(source)) }
+    LaunchedEffect(source) {
+        if (bitmap == null) bitmap = ArtworkCache.load(source)
+    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(cornerRadius))
+            .background((pal?.cardColor ?: Color(0xFF212121))),
+        contentAlignment = Alignment.Center
+    ) {
+        val b = bitmap
+        if (b != null) {
+            Image(
+                bitmap = b,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Text("♪", color = (pal?.accentColor ?: Color(0xFF1ED760)).copy(alpha = 0.85f), fontSize = (size.value * 0.42f).sp)
+        }
+    }
+}
+
+// ---------- Generic UI pieces ----------
+
+@Composable
+fun GlassCard(
+    pal: VibePalette,
+    modifier: Modifier = Modifier,
+    corner: Dp = 16.dp,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(corner))
+            .background(pal.cardColor)
+            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(corner))
+    ) {
+        content()
+    }
+}
+
+@Composable
+fun SectionTitle(text: String, pal: VibePalette, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleMedium,
+        color = pal.textColor,
+        fontWeight = FontWeight.Bold,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun PillBadge(text: String, color: Color, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(color.copy(alpha = 0.16f))
+            .border(1.dp, color.copy(alpha = 0.4f), RoundedCornerShape(50))
+            .padding(horizontal = 9.dp, vertical = 3.dp)
+    ) {
+        Text(text, color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+@Composable
+fun ActionButton(
+    text: String,
+    pal: VibePalette,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    val bg = if (primary) pal.accentColor else pal.surfaceColor
+    val fg = if (primary) Color.Black else pal.textColor
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(pal.radius.dp))
+            .background(if (enabled) bg else bg.copy(alpha = 0.35f))
+            .then(if (!primary) Modifier.border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(pal.radius.dp)) else Modifier)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = if (enabled) fg else fg.copy(alpha = 0.5f),
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+// ---------- Sidebar ----------
+
+private data class NavItem(val id: String, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+
+private val navItems = listOf(
+    NavItem("home", "Главная", Icons.Default.Home),
+    NavItem("charts", "Чарты", Icons.Default.BarChart),
+    NavItem("search", "Поиск и загрузка", Icons.Default.Search),
+    NavItem("library", "Библиотека", Icons.Default.LibraryMusic),
+    NavItem("community", "Выложенные здесь", Icons.Default.Cloud),
+    NavItem("social", "Друзья и чат", Icons.Default.Groups),
+    NavItem("account", "Аккаунт", Icons.Default.AccountCircle),
+    NavItem("custom", "Кастомизация", Icons.Default.Palette),
+    NavItem("settings", "Настройки", Icons.Default.Settings)
+)
+
+@Composable
+fun Sidebar(controller: AppController, pal: VibePalette) {
+    Column(
+        modifier = Modifier
+            .width(216.dp)
+            .fillMaxSize()
+            .background(pal.surfaceColor)
+            .border(1.dp, Color.White.copy(alpha = 0.05f))
+            .padding(vertical = 16.dp, horizontal = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(pal.accentColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("♪", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 20.sp)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text("VibeMusic", color = pal.textColor, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                Text("Desktop ${AppBuildInfo.version}", color = pal.textColor.copy(alpha = 0.5f), fontSize = 10.sp)
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        navItems.forEach { item ->
+            val selected = controller.currentScreen == item.id
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp)
+                    .clip(RoundedCornerShape(pal.radius.dp))
+                    .background(if (selected) pal.accentColor.copy(alpha = 0.16f) else Color.Transparent)
+                    .clickable { controller.navigate(item.id) }
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    item.icon,
+                    contentDescription = item.label,
+                    tint = if (selected) pal.accentColor else pal.textColor.copy(alpha = 0.72f),
+                    modifier = Modifier.size(19.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    item.label,
+                    color = if (selected) pal.accentColor else pal.textColor.copy(alpha = 0.86f),
+                    fontSize = 13.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        val session = controller.session
+        if (session != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(pal.radius.dp))
+                    .background(Color.White.copy(alpha = 0.04f))
+                    .padding(10.dp)
+            ) {
+                Text(session.displayName, color = pal.textColor, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("ID: ${session.publicId.ifBlank { "VM------" }}", color = pal.accentColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { controller.logout() }
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Logout, null, tint = pal.textColor.copy(alpha = 0.65f), modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Выйти", color = pal.textColor.copy(alpha = 0.75f), fontSize = 12.sp)
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(pal.radius.dp))
+                    .background(Color.White.copy(alpha = 0.04f))
+                    .clickable { controller.navigate("account") }
+                    .padding(10.dp)
+            ) {
+                Text("Гостевой режим", color = pal.textColor, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Text("Войти по Email + 2FA", color = pal.accentColor, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+// ---------- Top Bar ----------
+
+@Composable
+fun TopBar(controller: AppController, pal: VibePalette, title: String) {
+    val cfg = controller.prefs.supabaseConfig()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(58.dp)
+            .background(pal.bgColor.copy(alpha = 0.92f))
+            .padding(horizontal = 22.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            title,
+            color = pal.textColor,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(12.dp))
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (cfg.isConfigured) {
+                PillBadge("Supabase подключён", pal.accentColor)
+            } else {
+                PillBadge("Supabase не настроен", Color(0xFFFFB020))
+            }
+            val st = controller.audio.state.value
+            PillBadge(if (st.engine.startsWith("VLC")) st.engine else "Аудио: ${st.engine}", if (st.engine.startsWith("VLC")) Color(0xFF4ADE80) else Color(0xFFF87171))
+            val s = controller.session
+            if (s != null) {
+                PillBadge("${s.publicId} • ${s.role}", Color(0xFF93C5FD))
+            }
+        }
+    }
+}
+
+// ---------- Visualizer ----------
+
+@Composable
+fun MiniVisualizer(pal: VibePalette, audio: AudioState, modifier: Modifier = Modifier) {
+    if (pal.visualizer == VisualizerStyle.OFF) return
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "vis")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 6.28318f * 4f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(4000, easing = androidx.compose.animation.core.LinearEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+        ),
+        label = "visPhase"
+    )
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val p = phase
+        val amp = if (audio.isPlaying) 1f else 0.25f
+        val n = 20
+        when (pal.visualizer) {
+            VisualizerStyle.BARS -> {
+                val w = size.width / (n * 1.5f)
+                for (i in 0 until n) {
+                    val v = (0.25f + 0.75f * abs(sin(p * 1.7f + i * 0.7f))) * amp
+                    val h = size.height * v
+                    drawRoundRect(
+                        color = pal.accentColor.copy(alpha = 0.85f),
+                        topLeft = androidx.compose.ui.geometry.Offset(i * w * 1.5f, size.height - h),
+                        size = androidx.compose.ui.geometry.Size(w, h),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2, w / 2)
+                    )
+                }
+            }
+            VisualizerStyle.WAVE, VisualizerStyle.RING -> {
+                val baseY = size.height * 0.6f
+                var prevX = 0f
+                var prevY = baseY
+                for (i in 0..n) {
+                    val x = size.width * i / n
+                    val y = baseY + sin(p + i * 0.6f) * size.height * 0.28f * amp
+                    drawLine(
+                        color = pal.accentColor,
+                        start = androidx.compose.ui.geometry.Offset(prevX, prevY),
+                        end = androidx.compose.ui.geometry.Offset(x, y),
+                        strokeWidth = 2.5f
+                    )
+                    prevX = x
+                    prevY = y
+                }
+            }
+            else -> Unit
+        }
+    }
+}
+
+// ---------- Now Playing Bar ----------
+
+@Composable
+fun NowPlayingBar(controller: AppController, pal: VibePalette) {
+    val st = controller.audio.state.value
+    val queue = controller.queue
+    val idx = controller.queueIndex
+    val hasTrack = st.currentUri != null || controller.resolvingId != null
+    var dragPos by remember(st.currentUri) { mutableStateOf<Float?>(null) }
+    val duration = st.durationMs.coerceAtLeast(0L)
+    val position = dragPos?.toLong() ?: st.positionMs.coerceAtLeast(0L)
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(96.dp)
+            .background(
+                Brush.horizontalGradient(
+                    listOf(pal.surfaceColor, pal.cardColor.copy(alpha = 0.96f), pal.surfaceColor)
+                )
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.07f))
+    ) {
+        val wide = maxWidth >= 820.dp
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Artwork(
+                    source = st.currentArtwork,
+                    size = if (wide) 54.dp else 46.dp,
+                    pal = pal,
+                    cornerRadius = 10.dp
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = when {
+                            controller.resolvingId != null -> "Загрузка потока…"
+                            st.currentTitle.isNotBlank() -> st.currentTitle
+                            else -> "Ничего не играет"
+                        },
+                        color = pal.textColor,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = st.currentArtist.ifBlank { "Выберите трек в чартах, поиске или библиотеке" },
+                        color = pal.textColor.copy(alpha = 0.65f),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (wide && queue.isNotEmpty() && idx in queue.indices) {
+                        Text(
+                            "Очередь ${idx + 1}/${queue.size} • ${queue[idx].source}",
+                            color = pal.accentColor.copy(alpha = 0.8f),
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                IconButton(onClick = { controller.previous() }, enabled = queue.isNotEmpty()) {
+                    Icon(Icons.Default.SkipPrevious, "Назад", tint = pal.textColor.copy(alpha = if (queue.isEmpty()) 0.3f else 0.9f))
+                }
+                Box(
+                    modifier = Modifier
+                        .size(((if (wide) 52f else 44f) * pal.buttonScale).coerceIn(38f, 68f).dp)
+                        .clip(CircleShape)
+                        .background(if (hasTrack) pal.accentColor else pal.accentColor.copy(alpha = 0.45f))
+                        .clickable(enabled = hasTrack) { controller.togglePlay() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (controller.resolvingId != null) {
+                        CircularProgressIndicator(color = Color.Black, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                    } else {
+                        Icon(
+                            if (st.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            "Play/Pause",
+                            tint = Color.Black,
+                            modifier = Modifier.size(if (wide) 30.dp else 25.dp)
+                        )
+                    }
+                }
+                IconButton(onClick = { controller.next() }, enabled = queue.isNotEmpty()) {
+                    Icon(Icons.Default.SkipNext, "Вперёд", tint = pal.textColor.copy(alpha = if (queue.isEmpty()) 0.3f else 0.9f))
+                }
+                if (wide) {
+                    Spacer(Modifier.width(8.dp))
+                    MiniVisualizer(pal, st, Modifier.size(78.dp, 38.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Icon(Icons.Default.VolumeUp, null, tint = pal.textColor.copy(alpha = 0.75f), modifier = Modifier.size(19.dp))
+                    Slider(
+                        value = st.volume.toFloat(),
+                        onValueChange = { controller.setVolume(it.toInt()) },
+                        valueRange = 0f..100f,
+                        modifier = Modifier.width(96.dp),
+                        colors = SliderDefaults.colors(
+                            thumbColor = pal.accentColor,
+                            activeTrackColor = pal.accentColor,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.15f)
+                        )
+                    )
+                    ActionButton(
+                        text = "${"%.2g".format(st.rate)}x",
+                        pal = pal,
+                        modifier = Modifier.padding(start = 4.dp),
+                        onClick = {
+                            val seq = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+                            val next = seq.firstOrNull { it > st.rate + 0.01f } ?: seq.first()
+                            controller.setRate(next)
+                        }
+                    )
+                }
+                ActionButton(
+                    text = "EQ",
+                    pal = pal,
+                    modifier = Modifier.padding(start = 6.dp),
+                    primary = controller.settings.eqEnabled,
+                    onClick = { controller.navigate("custom") }
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(formatMs(position), color = pal.textColor.copy(alpha = 0.6f), fontSize = 10.sp, modifier = Modifier.width(42.dp))
+                Slider(
+                    value = position.coerceIn(0L, duration.coerceAtLeast(1L)).toFloat(),
+                    onValueChange = { dragPos = it },
+                    onValueChangeFinished = {
+                        dragPos?.let { controller.audio.seekTo(it.toLong()) }
+                        dragPos = null
+                    },
+                    enabled = duration > 0 && st.currentUri != null,
+                    valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
+                    modifier = Modifier.weight(1f).height(22.dp),
+                    colors = SliderDefaults.colors(
+                        thumbColor = pal.accentColor,
+                        activeTrackColor = pal.accentColor,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.12f),
+                        disabledThumbColor = pal.accentColor.copy(alpha = 0.3f),
+                        disabledActiveTrackColor = pal.accentColor.copy(alpha = 0.3f),
+                        disabledInactiveTrackColor = Color.White.copy(alpha = 0.08f)
+                    )
+                )
+                Text(formatMs(duration), color = pal.textColor.copy(alpha = 0.6f), fontSize = 10.sp, modifier = Modifier.width(42.dp))
+            }
+        }
+    }
+}
+
+fun formatMs(ms: Long): String {
+    if (ms <= 0L) return "0:00"
+    val totalSec = ms / 1000
+    val m = totalSec / 60
+    val s = totalSec % 60
+    return "$m:${s.toString().padStart(2, '0')}"
+}
+
+@Composable
+fun ToastHost(controller: AppController, pal: VibePalette) {
+    val msg = controller.toast ?: return
+    Box(modifier = Modifier.fillMaxSize().padding(bottom = 112.dp), contentAlignment = Alignment.BottomCenter) {
+        Surface(
+            color = if (controller.toastError) Color(0xFF7F1D1D) else pal.cardColor,
+            contentColor = pal.textColor,
+            shape = RoundedCornerShape(14.dp),
+            shadowElevation = 12.dp
+        ) {
+            Text(msg, modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+fun BusyOverlay(controller: AppController, pal: VibePalette) {
+    if (!controller.busy) return
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.52f)),
+        contentAlignment = Alignment.Center
+    ) {
+        GlassCard(pal, corner = 18.dp) {
+            Row(
+                modifier = Modifier.padding(horizontal = 26.dp, vertical = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                CircularProgressIndicator(color = pal.accentColor, modifier = Modifier.size(26.dp), strokeWidth = 3.dp)
+                Text(controller.busyLabel.ifBlank { "Подождите…" }, color = pal.textColor, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}

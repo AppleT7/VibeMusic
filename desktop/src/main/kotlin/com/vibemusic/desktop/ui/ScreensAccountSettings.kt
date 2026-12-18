@@ -1,0 +1,687 @@
+package com.vibemusic.desktop.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.vibemusic.desktop.core.AppBuildInfo
+import com.vibemusic.desktop.core.PlayerLayoutStyle
+import com.vibemusic.desktop.core.SeekbarStyle
+import com.vibemusic.desktop.core.ShellPreset
+import com.vibemusic.desktop.core.VibePalette
+import com.vibemusic.desktop.core.VisualizerStyle
+import com.vibemusic.desktop.core.paletteFor
+import kotlinx.coroutines.launch
+import java.awt.Desktop
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
+import java.net.URI
+
+fun copyText(text: String) {
+    runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null) }
+}
+
+fun openUrl(url: String) {
+    runCatching { Desktop.getDesktop().browse(URI(url)) }
+}
+
+val SUPPORT_TELEGRAM_URL = "https://t.me/VAYRO012"
+
+@Composable
+fun AccountScreen(c: AppController, pal: VibePalette) {
+    val session = c.session
+    if (session != null) {
+        SignedInAccount(c, pal)
+        return
+    }
+    var mode by remember { mutableIntStateOf(0) } // 0 login, 1 register
+    var otpStep by remember { mutableStateOf(false) }
+    var otpEmail by remember { mutableStateOf("") }
+    var otpCode by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var info by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
+    var displayName by remember { mutableStateOf("") }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        GlassCard(pal, Modifier.width(640.dp), pal.cardRadius.dp) {
+            Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Аккаунт VibeMusic", color = pal.textColor, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                Text(
+                    "Безопасность: пароль проверяется на сервере, затем на почту обязательно отправляется код 2FA. Ключи формата sb_publishable_… передаются только в заголовке apikey (не в Authorization: Bearer).",
+                    color = pal.textColor.copy(alpha = 0.62f), fontSize = 12.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = mode == 0 && !otpStep,
+                        onClick = { mode = 0; otpStep = false; error = null; info = null },
+                        label = { Text("Вход с 2FA") },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
+                    )
+                    FilterChip(
+                        selected = mode == 1 && !otpStep,
+                        onClick = { mode = 1; otpStep = false; error = null; info = null },
+                        label = { Text("Регистрация") },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
+                    )
+                }
+
+                if (!c.prefs.supabaseConfig().isConfigured) {
+                    Text("Supabase URL/ключ не настроены. Откройте «Настройки» и укажите их.", color = Color(0xFFFFB020), fontSize = 12.sp)
+                }
+
+                if (otpStep) {
+                    Text("Код подтверждения отправлен на $otpEmail", color = pal.accentColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    OutlinedTextField(
+                        value = otpCode,
+                        onValueChange = { v -> otpCode = v.filter { it.isDigit() }.take(8) },
+                        label = { Text("6–8-значный код из письма") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ActionButton(if (c.busy) "Проверяю…" else "Подтвердить", pal, primary = true, enabled = !c.busy && otpCode.length >= 6) {
+                            error = null
+                            c.verifyLoginOtp(otpEmail, otpCode, isLogin = mode == 0) { err ->
+                                if (err != null) error = err else { otpStep = false; otpCode = "" }
+                            }
+                        }
+                        ActionButton("Отправить код ещё раз", pal) { c.resendOtp(otpEmail) }
+                        ActionButton("Назад", pal) { otpStep = false; error = null; otpCode = "" }
+                    }
+                } else if (mode == 0) {
+                    OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Пароль") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation()
+                    )
+                    ActionButton(if (c.busy) "Проверяю пароль…" else "Войти и получить код 2FA", pal, primary = true, enabled = !c.busy) {
+                        error = null; info = null
+                        c.loginStart(email.trim(), password) { err ->
+                            if (err != null) error = err
+                            else {
+                                otpEmail = email.trim()
+                                otpStep = true
+                                info = "Код 2FA отправлен на ${email.trim()}. Проверьте почту и папку «Спам»."
+                            }
+                        }
+                    }
+                } else {
+                    OutlinedTextField(value = username, onValueChange = { username = it.trim().lowercase() }, label = { Text("Имя пользователя (латиница)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(value = displayName, onValueChange = { displayName = it }, label = { Text("Отображаемое имя") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Пароль (минимум 6 символов)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation()
+                    )
+                    ActionButton(if (c.busy) "Регистрирую…" else "Создать аккаунт", pal, primary = true, enabled = !c.busy) {
+                        error = null; info = null
+                        when {
+                            username.length < 3 -> error = "Имя пользователя минимум 3 символа"
+                            displayName.trim().length < 2 -> error = "Введите отображаемое имя"
+                            password.length < 6 -> error = "Пароль минимум 6 символов"
+                            else -> {
+                                c.signUp(email.trim(), password, username, displayName.trim()) { res ->
+                                    when {
+                                        res == null -> Unit
+                                        res.startsWith("CONFIRM:") -> {
+                                            otpEmail = res.removePrefix("CONFIRM:")
+                                            mode = 0
+                                            otpStep = true
+                                            info = "Аккаунт создан. На почту отправлен код подтверждения."
+                                        }
+                                        else -> error = res
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text("Проверка домена почты (опечатки и MX) выполняется автоматически. Уникальный ID вида VM-XXXXXX создаётся триггером в Supabase.", color = pal.textColor.copy(alpha = 0.5f), fontSize = 11.sp)
+                }
+
+                info?.let { Text(it, color = pal.accentColor, fontSize = 12.sp) }
+                error?.let { Text(it, color = Color(0xFFF87171), fontSize = 12.sp, fontWeight = FontWeight.Medium) }
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionButton("Поддержка в Telegram", pal) { openUrl(SUPPORT_TELEGRAM_URL) }
+                    ActionButton("Настройки Supabase", pal) { c.navigate("settings") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SignedInAccount(c: AppController, pal: VibePalette) {
+    val session = c.session ?: return
+    var username by remember(session.userId) { mutableStateOf(session.username) }
+    var displayName by remember(session.userId) { mutableStateOf(session.displayName) }
+    var bio by remember(session.userId) { mutableStateOf(session.bio) }
+    var shareListening by remember(session.userId) { mutableStateOf(session.shareListening) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        GlassCard(pal, Modifier.width(720.dp), pal.cardRadius.dp) {
+            Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Artwork(session.avatarUrl, 78.dp, pal = pal, cornerRadius = 39.dp)
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(session.displayName, color = pal.textColor, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                        Text("@${session.username} • ${session.email}", color = pal.textColor.copy(alpha = 0.62f), fontSize = 12.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            PillBadge("Уникальный ID: ${session.publicId.ifBlank { "VM------" }}", pal.accentColor)
+                            PillBadge(
+                                when (session.role) {
+                                    "verified_artist" -> "✓ Подтверждённый артист"
+                                    "moderator" -> "Модератор"
+                                    "admin" -> "Администратор"
+                                    else -> "Пользователь"
+                                },
+                                if (session.role == "user") Color(0xFF93C5FD) else pal.accentColor
+                            )
+                        }
+                        if (session.verifiedArtistName.isNotBlank()) {
+                            Text("Подтверждённый псевдоним: ${session.verifiedArtistName}", color = pal.accentColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    ActionButton("Копировать ID", pal) {
+                        copyText(session.publicId)
+                        c.notify("ID скопирован: ${session.publicId}")
+                    }
+                }
+                Text(
+                    "Аккаунт защищён обязательной 2FA по коду с почты при каждом входе. Публикации под именами защищённых артистов блокируются ArtistVerificationGuard на клиенте и триггером Supabase на сервере.",
+                    color = pal.textColor.copy(alpha = 0.6f), fontSize = 12.sp
+                )
+                Spacer(Modifier.height(4.dp))
+                SectionTitle("Редактирование профиля", pal)
+                OutlinedTextField(value = username, onValueChange = { username = it.trim().lowercase() }, label = { Text("Username") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(value = displayName, onValueChange = { displayName = it }, label = { Text("Отображаемое имя") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(value = bio, onValueChange = { bio = it }, label = { Text("О себе") }, modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(
+                        checked = shareListening,
+                        onCheckedChange = { shareListening = it },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = pal.accentColor)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text("Показывать друзьям, что я слушаю", color = pal.textColor, fontSize = 13.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionButton("Сохранить профиль", pal, primary = true) {
+                        c.updateProfile(displayName.trim(), bio.trim(), username.trim(), shareListening)
+                    }
+                    ActionButton("Друзья и чат", pal) { c.navigate("social") }
+                    ActionButton("Выложить трек", pal) { c.navigate("community") }
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        GlassCard(pal, Modifier.width(720.dp), pal.cardRadius.dp) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionTitle("Безопасность и поддержка", pal)
+                Text("• Вход: Email + пароль → обязательный код 2FA на почту.\n• Google/Apple OAuth доступны в Android-версии; на ПК и в PWA используется Email + 2FA.\n• Удаление аккаунта вызывает Supabase RPC delete_my_account() и безвозвратно удаляет профиль и данные.", color = pal.textColor.copy(alpha = 0.7f), fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionButton("Чат поддержки в Telegram", pal) { openUrl(SUPPORT_TELEGRAM_URL) }
+                    ActionButton("Выйти из аккаунта", pal) { c.logout() }
+                    ActionButton("Удалить аккаунт", pal) { confirmDelete = true }
+                }
+            }
+        }
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            containerColor = pal.cardColor,
+            titleContentColor = pal.textColor,
+            textContentColor = pal.textColor,
+            title = { Text("Удалить аккаунт навсегда?") },
+            text = { Text("Будут удалены профиль, друзья, сообщения и привязки через delete_my_account(). Это действие необратимо.") },
+            confirmButton = {
+                TextButton(onClick = { confirmDelete = false; c.deleteAccount() }) {
+                    Text("Удалить навсегда", color = Color(0xFFF87171), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Отмена") } }
+        )
+    }
+}
+
+@Composable
+fun SettingsScreen(c: AppController, pal: VibePalette) {
+    var url by remember { mutableStateOf(c.settings.supabaseUrl) }
+    var key by remember { mutableStateOf(c.settings.supabaseAnonKey) }
+    var testResult by remember { mutableStateOf<String?>(null) }
+    var testOk by remember { mutableStateOf(false) }
+    var downloadDir by remember { mutableStateOf(c.settings.downloadDir) }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionTitle("Облако Supabase", pal)
+                Text("Ключ publishable (sb_publishable_…) передаётся в заголовке apikey; Authorization: Bearer используется только для пользовательских сессий. Значения хранятся локально в ~/.vibemusic и не коммитятся.", color = pal.textColor.copy(alpha = 0.6f), fontSize = 12.sp)
+                OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("Supabase URL (https://….supabase.co)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(
+                    value = key,
+                    onValueChange = { key = it },
+                    label = { Text("Publishable / Anon key") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ActionButton("Сохранить", pal, primary = true) {
+                        c.setSupabaseConfig(url, key)
+                        testResult = null
+                        c.notify("Настройки Supabase сохранены")
+                    }
+                    ActionButton("Проверить подключение", pal) {
+                        c.setSupabaseConfig(url, key)
+                        c.testSupabase(url, key) { msg, err ->
+                            testResult = msg
+                            testOk = !err
+                        }
+                    }
+                }
+                testResult?.let {
+                    Text(it, color = if (testOk) pal.accentColor else Color(0xFFF87171), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+
+        GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionTitle("Аудио, yt-dlp и папки", pal)
+                val st = c.audio.state.value
+                Text("Аудиодвижок: ${st.engine}${if (c.audio.isAvailable) " • доступен" else " • НЕДОСТУПЕН"} (форматы MP3/M4A/FLAC/WAV/AAC/OGG, 10-полосный эквалайзер)", color = pal.textColor.copy(alpha = 0.75f), fontSize = 12.sp)
+                Text("Инструменты: ${c.ytdlp.toolsStatus()}", color = pal.textColor.copy(alpha = 0.75f), fontSize = 12.sp)
+                Text("Папка загрузок: $downloadDir", color = pal.textColor.copy(alpha = 0.75f), fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionButton("Выбрать папку загрузок", pal) {
+                        chooseDirectoryDialog()?.let {
+                            downloadDir = it
+                            c.updateSettings { s -> s.copy(downloadDir = it) }
+                            c.notify("Папка загрузок: $it")
+                        }
+                    }
+                    ActionButton("Добавить музыкальную папку", pal) {
+                        c.pickAndScanFolder { chooseDirectoryDialog() }
+                    }
+                    ActionButton("Сканировать библиотеку", pal) { c.scanLibrary() }
+                }
+                Text("Музыкальные папки: ${c.settings.musicFolders.joinToString(" • ").ifBlank { "не выбраны" }}", color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp)
+                if (st.error != null) Text(st.error, color = Color(0xFFF87171), fontSize = 12.sp)
+            }
+        }
+
+        GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionTitle("Внешний вид и поддержка", pal)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionButton("Кастомизация и HUD-темы", pal, primary = true) { c.navigate("custom") }
+                    ActionButton("Telegram @VAYRO012", pal) { openUrl(SUPPORT_TELEGRAM_URL) }
+                }
+                Text("VibeMusic Desktop ${AppBuildInfo.version} • Windows (.msi/.exe) и Linux (.deb/.AppImage) собираются из одного Compose Multiplatform модуля.", color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+private fun parseHexColor(raw: String): Long? {
+    val hex = raw.trim().removePrefix("#")
+    return runCatching {
+        when (hex.length) {
+            6 -> 0xFF000000L or hex.toLong(16)
+            8 -> hex.toLong(16)
+            else -> null
+        }
+    }.getOrNull()
+}
+
+@Composable
+fun CustomizationScreen(c: AppController, pal: VibePalette) {
+    var accentHexText by remember(pal.accent) { mutableStateOf("#%06X".format(pal.accent and 0xFFFFFF)) }
+    var bgHexText by remember(pal.bg) { mutableStateOf("#%06X".format(pal.bg and 0xFFFFFF)) }
+    var bands by remember { mutableStateOf(c.settings.eqBands) }
+    var themeName by remember { mutableStateOf("") }
+    var exported by remember { mutableStateOf("") }
+    var importInput by remember { mutableStateOf("") }
+
+    val accentSwatches = listOf(
+        0xFF1ED760L, 0xFFA855F7L, 0xFF3B82F6L, 0xFFEF4444L, 0xFFF97316L,
+        0xFFEC4899L, 0xFFFACC15L, 0xFF06B6D4L, 0xFFFFFFFFL, 0xFFFFCC00L
+    )
+    val bgSwatches = listOf(
+        0xFF121212L, 0xFF000000L, 0xFF0B1120L, 0xFF160D1CL,
+        0xFF181512L, 0xFF091410L, 0xFF1A0B0EL, 0xFF23272EL
+    )
+    val eqFreqs = listOf("60", "170", "310", "600", "1k", "3k", "6k", "12k", "14k", "16k")
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Presets
+        GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
+            Column(Modifier.padding(18.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    SectionTitle("5 стилей оболочек", pal)
+                    ActionButton("Сбросить стиль", pal) { c.resetStyle() }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ShellPreset.entries.forEach { preset ->
+                        val p = paletteFor(preset)
+                        val active = c.palette.preset == preset
+                        Column(
+                            modifier = Modifier
+                                .width(176.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(p.bgColor)
+                                .border(if (active) 2.dp else 1.dp, if (active) p.accentColor else Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                                .clickable { c.applyShell(preset) }
+                                .padding(12.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(20.dp).clip(CircleShape).background(p.accentColor))
+                                Spacer(Modifier.width(8.dp))
+                                Text(preset.label, color = p.textColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Box(Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(7.dp)).background(p.cardColor))
+                            Spacer(Modifier.height(6.dp))
+                            Text(preset.subtitle, color = p.textColor.copy(alpha = 0.6f), fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Colors and geometry
+        GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionTitle("Цвета и геометрия", pal)
+                Text("Акцент", color = pal.textColor.copy(alpha = 0.62f), fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    accentSwatches.forEach { color ->
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(Color(color))
+                                .border(if (pal.accent == color) 2.dp else 1.dp, if (pal.accent == color) Color.White else Color.White.copy(alpha = 0.2f), CircleShape)
+                                .clickable { c.applyPalette(pal.copy(accent = color)) }
+                        )
+                    }
+                    OutlinedTextField(value = accentHexText, onValueChange = { accentHexText = it }, label = { Text("#hex акцента") }, modifier = Modifier.width(140.dp), singleLine = true)
+                    ActionButton("Применить", pal) {
+                        parseHexColor(accentHexText)?.let { c.applyPalette(pal.copy(accent = it)) } ?: c.notify("Введите #RRGGBB", true)
+                    }
+                }
+                Text("Фон", color = pal.textColor.copy(alpha = 0.62f), fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    bgSwatches.forEach { color ->
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(color))
+                                .border(if (pal.bg == color) 2.dp else 1.dp, if (pal.bg == color) pal.accentColor else Color.White.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
+                                .clickable {
+                                    val surface = lerpColor(color, 0xFFFFFFFFL, 0.06f)
+                                    val card = lerpColor(color, 0xFFFFFFFFL, 0.12f)
+                                    c.applyPalette(pal.copy(bg = color, surface = surface, card = card))
+                                }
+                        )
+                    }
+                    OutlinedTextField(value = bgHexText, onValueChange = { bgHexText = it }, label = { Text("#hex фона") }, modifier = Modifier.width(140.dp), singleLine = true)
+                    ActionButton("Применить фон", pal) {
+                        parseHexColor(bgHexText)?.let { color ->
+                            c.applyPalette(pal.copy(
+                                bg = color,
+                                surface = lerpColor(color, 0xFFFFFFFFL, 0.06f),
+                                card = lerpColor(color, 0xFFFFFFFFL, 0.12f)
+                            ))
+                        } ?: c.notify("Введите #RRGGBB", true)
+                    }
+                }
+                SliderRow("Скругление элементов: ${pal.radius}dp", pal) {
+                    Slider(
+                        value = pal.radius.toFloat(),
+                        onValueChange = { c.applyPalette(pal.copy(radius = it.toInt())) },
+                        valueRange = 0f..28f,
+                        colors = SliderDefaults.colors(thumbColor = pal.accentColor, activeTrackColor = pal.accentColor)
+                    )
+                }
+                SliderRow("Скругление карточек: ${pal.cardRadius}dp", pal) {
+                    Slider(
+                        value = pal.cardRadius.toFloat(),
+                        onValueChange = { c.applyPalette(pal.copy(cardRadius = it.toInt())) },
+                        valueRange = 0f..28f,
+                        colors = SliderDefaults.colors(thumbColor = pal.accentColor, activeTrackColor = pal.accentColor)
+                    )
+                }
+                SliderRow("Масштаб шрифта: ${"%.2f".format(pal.fontScale)}x", pal) {
+                    Slider(
+                        value = pal.fontScale,
+                        onValueChange = { c.applyPalette(pal.copy(fontScale = it)) },
+                        valueRange = 0.85f..1.25f,
+                        colors = SliderDefaults.colors(thumbColor = pal.accentColor, activeTrackColor = pal.accentColor)
+                    )
+                }
+                SliderRow("Масштаб кнопки Play: ${"%.2f".format(pal.buttonScale)}x", pal) {
+                    Slider(
+                        value = pal.buttonScale,
+                        onValueChange = { c.applyPalette(pal.copy(buttonScale = it)) },
+                        valueRange = 0.75f..1.35f,
+                        colors = SliderDefaults.colors(thumbColor = pal.accentColor, activeTrackColor = pal.accentColor)
+                    )
+                }
+            }
+        }
+
+        // Player modes
+        GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionTitle("Экран плеера, визуализатор и полоса перемотки", pal)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PlayerLayoutStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = pal.playerLayout == style,
+                            onClick = { c.applyPalette(pal.copy(playerLayout = style)) },
+                            label = { Text(style.label) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    VisualizerStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = pal.visualizer == style,
+                            onClick = { c.applyPalette(pal.copy(visualizer = style)) },
+                            label = { Text(style.label) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SeekbarStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = pal.seekbar == style,
+                            onClick = { c.applyPalette(pal.copy(seekbar = style)) },
+                            label = { Text(style.label) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Equalizer
+        GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    SectionTitle("10-полосный эквалайзер (VLC)", pal)
+                    Switch(
+                        checked = c.settings.eqEnabled,
+                        onCheckedChange = { c.applyEq(bands, it) },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = pal.accentColor)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val presets = mapOf(
+                        "Плоский" to List(10) { 0f },
+                        "Бас" to listOf(7f, 6f, 4f, 2f, 0f, 0f, 1f, 2f, 3f, 3f),
+                        "Вокал" to listOf(-2f, -1f, 0f, 2f, 4f, 4f, 2f, 1f, 0f, -1f),
+                        "Электроника" to listOf(5f, 4f, 2f, 0f, -1f, 1f, 3f, 4f, 5f, 5f),
+                        "Рок" to listOf(4f, 3f, 1f, -1f, -1f, 1f, 3f, 4f, 4f, 4f)
+                    )
+                    presets.forEach { (name, values) ->
+                        ActionButton(name, pal) {
+                            bands = values
+                            c.applyEq(values, true)
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    eqFreqs.forEachIndexed { idx, label ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(58.dp)) {
+                            Text("${"%+.1f".format(bands.getOrElse(idx) { 0f })} dB", color = pal.textColor.copy(alpha = 0.7f), fontSize = 10.sp)
+                            Slider(
+                                value = bands.getOrElse(idx) { 0f },
+                                onValueChange = { v ->
+                                    val next = List(10) { i -> if (i == idx) v else bands.getOrElse(i) { 0f } }
+                                    bands = next
+                                    c.applyEq(next, c.settings.eqEnabled)
+                                },
+                                valueRange = -12f..12f,
+                                modifier = Modifier.height(150.dp).width(48.dp),
+                                colors = SliderDefaults.colors(thumbColor = pal.accentColor, activeTrackColor = pal.accentColor)
+                            )
+                            Text("${label}Hz", color = pal.textColor.copy(alpha = 0.55f), fontSize = 10.sp)
+                        }
+                    }
+                }
+                Text("Эквалайзер применяется к VLC сразу и сохраняется в настройках.", color = pal.textColor.copy(alpha = 0.5f), fontSize = 11.sp)
+            }
+        }
+
+        // VM2 export/import
+        GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionTitle("Экспорт / импорт темы VM2: (совместимо с Android, iOS, PWA)", pal)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = themeName, onValueChange = { themeName = it }, label = { Text("Название темы") }, modifier = Modifier.weight(1f), singleLine = true)
+                    ActionButton("Экспортировать VM2", pal, primary = true) {
+                        exported = c.exportVm2(themeName)
+                        c.notify("Код VM2 сформирован (включая HUD-раскладки при наличии)")
+                    }
+                }
+                if (exported.isNotBlank()) {
+                    OutlinedTextField(value = exported, onValueChange = {}, modifier = Modifier.fillMaxWidth(), maxLines = 4, label = { Text("Готовый код VM2: (можно отправить в чат)") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ActionButton("Копировать VM2", pal) { copyText(exported); c.notify("VM2 скопирован в буфер") }
+                        ActionButton("Открыть чат с друзьями", pal) { c.navigate("social") }
+                        ActionButton("Скрыть", pal) { exported = "" }
+                    }
+                }
+                Text("Вставьте VM2:/VM1: код или JSON темы для импорта:", color = pal.textColor.copy(alpha = 0.6f), fontSize = 12.sp)
+                OutlinedTextField(value = importInput, onValueChange = { importInput = it }, modifier = Modifier.fillMaxWidth().height(90.dp), placeholder = { Text("VM2:... или JSON") })
+                ActionButton("Импортировать тему", pal, enabled = importInput.isNotBlank()) {
+                    c.importVm2(importInput)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SliderRow(label: String, pal: VibePalette, content: @Composable () -> Unit) {
+    Column {
+        Text(label, color = pal.textColor.copy(alpha = 0.72f), fontSize = 12.sp)
+        content()
+    }
+}
+
+private fun lerpColor(base: Long, toward: Long, fraction: Float): Long {
+    val a0 = ((base shr 24) and 0xFF).toInt()
+    val r0 = ((base shr 16) and 0xFF).toInt()
+    val g0 = ((base shr 8) and 0xFF).toInt()
+    val b0 = (base and 0xFF).toInt()
+    val r1 = ((toward shr 16) and 0xFF).toInt()
+    val g1 = ((toward shr 8) and 0xFF).toInt()
+    val b1 = (toward and 0xFF).toInt()
+    val r = (r0 + (r1 - r0) * fraction).toInt().coerceIn(0, 255)
+    val g = (g0 + (g1 - g0) * fraction).toInt().coerceIn(0, 255)
+    val b = (b0 + (b1 - b0) * fraction).toInt().coerceIn(0, 255)
+    return (a0.toLong() shl 24) or (r.toLong() shl 16) or (g.toLong() shl 8) or b.toLong()
+}

@@ -1,0 +1,722 @@
+package com.vibemusic.desktop.ui
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.vibemusic.desktop.audio.DesktopAudioEngine
+import com.vibemusic.desktop.core.AuthSession
+import com.vibemusic.desktop.core.ChartEntry
+import com.vibemusic.desktop.core.ChatMessage
+import com.vibemusic.desktop.core.CommunityTrack
+import com.vibemusic.desktop.core.DesktopPrefs
+import com.vibemusic.desktop.core.DesktopSettings
+import com.vibemusic.desktop.core.FriendProfile
+import com.vibemusic.desktop.core.HudLayoutPayload
+import com.vibemusic.desktop.core.LibraryScanner
+import com.vibemusic.desktop.core.LocalTrack
+import com.vibemusic.desktop.core.OnlineTrack
+import com.vibemusic.desktop.core.ShellPreset
+import com.vibemusic.desktop.core.VibePalette
+import com.vibemusic.desktop.core.Vm2ThemeCodec
+import com.vibemusic.desktop.core.paletteFor
+import com.vibemusic.desktop.net.ChartsClient
+import com.vibemusic.desktop.net.EmailDomainValidator
+import com.vibemusic.desktop.net.SupabaseClient
+import com.vibemusic.desktop.net.YtDlpService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.decodeFromString
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+data class PlayItem(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val artworkUrl: String? = null,
+    val localPath: String? = null,
+    val localArtworkPath: String? = null,
+    val streamUrl: String? = null,
+    val webpageUrl: String? = null,
+    val source: String = "",
+    val durationMs: Long = 0L
+)
+
+class AppController {
+    val prefs = DesktopPrefs()
+    val supabase = SupabaseClient()
+    val charts = ChartsClient()
+    val ytdlp = YtDlpService()
+    val audio = DesktopAudioEngine()
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
+
+    var settings by mutableStateOf(prefs.settings)
+    var session by mutableStateOf(prefs.loadSession())
+    var toast by mutableStateOf<String?>(null)
+    var toastError by mutableStateOf(false)
+    var busy by mutableStateOf(false)
+    var busyLabel by mutableStateOf("")
+
+    var library by mutableStateOf<List<LocalTrack>>(emptyList())
+    var chartsRegion by mutableStateOf("Мир")
+    var chartList by mutableStateOf<List<ChartEntry>>(emptyList())
+    var chartLoading by mutableStateOf(false)
+
+    var onlineResults by mutableStateOf<List<OnlineTrack>>(emptyList())
+    var onlineSearching by mutableStateOf(false)
+    var onlineQuery by mutableStateOf("")
+
+    var community by mutableStateOf<List<CommunityTrack>>(emptyList())
+    var communityLoading by mutableStateOf(false)
+
+    var friends by mutableStateOf<List<FriendProfile>>(emptyList())
+    var userSearch by mutableStateOf<List<FriendProfile>>(emptyList())
+    var selectedPeer by mutableStateOf<FriendProfile?>(null)
+    var messages by mutableStateOf<List<ChatMessage>>(emptyList())
+    var socialLoading by mutableStateOf(false)
+
+    var queue by mutableStateOf<List<PlayItem>>(emptyList())
+    var queueIndex by mutableStateOf(-1)
+    var resolvingId by mutableStateOf<String?>(null)
+    var currentPeerView by mutableStateOf(emptyList<CommunityTrack>())
+
+    private var toastJob: Job? = null
+    private var messagesJob: Job? = null
+    var currentScreen by mutableStateOf(prefs.settings.lastScreen.ifBlank { "home" })
+
+    val palette: VibePalette
+        get() {
+            val s = settings
+            val hud: Map<String, HudLayoutPayload> = runCatching {
+                if (s.hudLayoutsJson.isBlank()) emptyMap()
+                else json.decodeFromString<Map<String, HudLayoutPayload>>(s.hudLayoutsJson)
+            }.getOrDefault(emptyMap())
+            return VibePalette(
+                preset = runCatching { ShellPreset.valueOf(s.shellPreset) }.getOrDefault(ShellPreset.VIBEMUSIC),
+                accent = s.accent, bg = s.bg, surface = s.surface, card = s.card, text = s.text,
+                radius = s.radius, cardRadius = s.cardRadius,
+                fontScale = s.fontScale, buttonScale = s.buttonScale,
+                playerLayout = runCatching { com.vibemusic.desktop.core.PlayerLayoutStyle.valueOf(s.playerLayout) }
+                    .getOrDefault(com.vibemusic.desktop.core.PlayerLayoutStyle.CLASSIC),
+                visualizer = runCatching { com.vibemusic.desktop.core.VisualizerStyle.valueOf(s.visualizer) }
+                    .getOrDefault(com.vibemusic.desktop.core.VisualizerStyle.BARS),
+                seekbar = runCatching { com.vibemusic.desktop.core.SeekbarStyle.valueOf(s.seekbar) }
+                    .getOrDefault(com.vibemusic.desktop.core.SeekbarStyle.SLIDER),
+                dockActions = s.dockActions,
+                hudLayouts = hud
+            )
+        }
+
+    init {
+        audio.setVolume(settings.volume)
+        audio.setEqualizer(settings.eqBands, 0f, settings.eqEnabled)
+        audio.setOnTrackFinished { next() }
+        scope.launch {
+            audio.state.collectLatest { st ->
+                st.error?.let { notify(it, true) }
+            }
+        }
+        if (session != null) {
+            scope.launch {
+                refreshCommunity()
+                refreshFriends()
+            }
+        }
+        if (settings.musicFolders.isNotEmpty()) {
+            scanLibrary(silent = true)
+        }
+    }
+
+    fun notify(message: String, error: Boolean = false) {
+        toast = message
+        toastError = error
+        toastJob?.cancel()
+        toastJob = scope.launch {
+            delay(if (error) 6000 else 3500)
+            if (toast == message) toast = null
+        }
+    }
+
+    fun navigate(screen: String) {
+        currentScreen = screen
+        updateSettings { it.copy(lastScreen = screen) }
+    }
+
+    fun updateSettings(block: (DesktopSettings) -> DesktopSettings) {
+        settings = prefs.update(block)
+    }
+
+    fun applyShell(preset: ShellPreset) {
+        val p = paletteFor(preset)
+        settings = prefs.applyPalette(p)
+        notify("Стиль «${preset.label}» применён")
+    }
+
+    fun applyPalette(p: VibePalette) {
+        settings = prefs.applyPalette(p)
+    }
+
+    fun exportVm2(name: String = ""): String =
+        Vm2ThemeCodec.export(palette, profileName = name, author = session?.displayName ?: "VibeMusic Desktop")
+
+    fun importVm2(raw: String) {
+        Vm2ThemeCodec.decode(raw).onSuccess { p ->
+            settings = prefs.applyPalette(p)
+            notify("Конфиг VM2 применён: ${p.preset.label}")
+        }.onFailure { notify(it.message ?: "Не удалось распознать VM2", true) }
+    }
+
+    fun resetStyle() {
+        settings = prefs.applyPalette(paletteFor(ShellPreset.VIBEMUSIC))
+        notify("Стиль сброшен к VibeMusic")
+    }
+
+    fun setVolume(v: Int) {
+        audio.setVolume(v)
+        updateSettings { it.copy(volume = v) }
+    }
+
+    fun applyEq(bands: List<Float>, enabled: Boolean) {
+        updateSettings { it.copy(eqBands = bands, eqEnabled = enabled) }
+        audio.setEqualizer(bands, 0f, enabled)
+    }
+
+    fun setRate(rate: Float) = audio.setRate(rate)
+
+    fun pickAndScanFolder(chooseFolder: () -> String?) {
+        val folder = chooseFolder() ?: return
+        val folders = (settings.musicFolders + folder).distinct()
+        updateSettings { it.copy(musicFolders = folders) }
+        scanLibrary()
+    }
+
+    fun scanLibrary(silent: Boolean = false) {
+        val folders = settings.musicFolders
+        if (folders.isEmpty()) {
+            notify("Добавьте папку с музыкой в разделе «Библиотека»", true)
+            return
+        }
+        scope.launch {
+            if (!silent) { busy = true; busyLabel = "Сканирую музыку…" }
+            val result = withContext(Dispatchers.IO) { LibraryScanner.scan(folders) }
+            library = result
+            if (!silent) {
+                busy = false
+                notify("Найдено треков: ${result.size}")
+            }
+        }
+    }
+
+    fun loadCharts(region: String = chartsRegion) {
+        chartsRegion = region
+        scope.launch {
+            chartLoading = true
+            charts.fetchCharts(region)
+                .onSuccess { list ->
+                    chartList = list
+                    if (list.isEmpty()) notify("Чарт пуст", true)
+                }
+                .onFailure { notify("Чарт: ${it.message}", true) }
+            chartLoading = false
+        }
+    }
+
+    fun searchOnline(query: String, useYtDlp: Boolean) {
+        onlineQuery = query
+        if (query.trim().isBlank()) return
+        scope.launch {
+            onlineSearching = true
+            onlineResults = emptyList()
+            val result = if (useYtDlp) {
+                ytdlp.search(query)
+            } else {
+                charts.searchItunes(query).map { list ->
+                    list.map { it }
+                }
+            }
+            result.onSuccess { onlineResults = it }
+                .onFailure { notify("Поиск: ${it.message}", true) }
+            onlineSearching = false
+        }
+    }
+
+    fun loadCommunity() {
+        val cfg = prefs.supabaseConfig()
+        if (!cfg.isConfigured) return
+        scope.launch {
+            communityLoading = true
+            supabase.fetchCommunityTracks(cfg.url, cfg.anonKey)
+                .onSuccess { community = it }
+                .onFailure { if (community.isEmpty()) notify("Сообщество: ${it.message}", true) }
+            communityLoading = false
+        }
+    }
+
+    fun refreshCommunity() = loadCommunity()
+
+    fun playLocalQueue(track: LocalTrack) {
+        val items = library.map {
+            PlayItem(
+                id = it.id, title = it.title, artist = it.artist,
+                localPath = it.path, localArtworkPath = it.artworkPath,
+                source = "Локальная библиотека", durationMs = it.durationMs
+            )
+        }
+        val idx = items.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        playQueue(items, idx)
+    }
+
+    fun downloadChart(entry: ChartEntry) {
+        scope.launch {
+            notify("Ищу «${entry.artist} — ${entry.title}» для загрузки…")
+            val search = ytdlp.search("${entry.artist} ${entry.title}", 1)
+            val first = search.getOrNull()?.firstOrNull()
+            if (first?.webpageUrl == null) {
+                notify("Не удалось найти трек в YouTube: ${search.exceptionOrNull()?.message ?: ""}", true)
+                return@launch
+            }
+            notify("Скачиваю «${entry.title}»…")
+            ytdlp.downloadAudio(first.webpageUrl, File(settings.downloadDir), "mp3", "${entry.artist} - ${entry.title}")
+                .onSuccess { notify("Сохранено: ${it.name}"); scanLibrary() }
+                .onFailure { notify("Загрузка: ${it.message}", true) }
+        }
+    }
+
+    fun playChart(entry: ChartEntry) {
+        val item = PlayItem(
+            id = "chart:${entry.title}:${entry.artist}",
+            title = entry.title, artist = entry.artist,
+            artworkUrl = entry.artworkUrl,
+            webpageUrl = "ytsearch1:${entry.artist} ${entry.title}",
+            source = "Чарт ${entry.region}"
+        )
+        playQueue(listOf(item), 0)
+    }
+
+    fun playOnline(track: OnlineTrack) {
+        val item = PlayItem(
+            id = track.id, title = track.title, artist = track.artist,
+            artworkUrl = track.artworkUrl,
+            streamUrl = track.streamUrl,
+            webpageUrl = track.webpageUrl ?: if (track.streamUrl == null) track.id.removePrefix("yt:") else null,
+            source = track.source,
+            durationMs = track.durationMs
+        )
+        val normalized = if (item.webpageUrl != null && !item.webpageUrl.startsWith("http")) {
+            item.copy(webpageUrl = "https://www.youtube.com/watch?v=${item.webpageUrl}")
+        } else item
+        playQueue(listOf(normalized), 0)
+    }
+
+    fun playCommunity(track: CommunityTrack) {
+        val item = PlayItem(
+            id = "community:${track.id}", title = track.title, artist = track.artist,
+            artworkUrl = track.coverUrl, streamUrl = track.audioUrl,
+            source = "Сообщество • ${track.uploaderPublicId.ifBlank { "VibeMusic" }}"
+        )
+        playQueue(listOf(item), 0)
+    }
+
+    fun playFromQueue(index: Int) {
+        if (index !in queue.indices) return
+        queueIndex = index
+        startItem(queue[index])
+    }
+
+    fun playQueue(items: List<PlayItem>, index: Int) {
+        if (items.isEmpty()) return
+        queue = items
+        queueIndex = index.coerceIn(0, items.lastIndex)
+        startItem(queue[queueIndex])
+    }
+
+    private fun startItem(item: PlayItem) {
+        when {
+            item.localPath != null -> {
+                audio.play(item.localPath, item.title, item.artist, item.localArtworkPath, item.durationMs)
+                updateNowPlaying(item)
+            }
+            item.streamUrl != null -> {
+                audio.play(item.streamUrl, item.title, item.artist, item.artworkUrl, item.durationMs)
+                updateNowPlaying(item)
+            }
+            item.webpageUrl != null -> {
+                val id = item.id
+                resolvingId = id
+                scope.launch {
+                    val result = if (item.webpageUrl.startsWith("ytsearch")) {
+                        // Chart entry -> resolve via yt-dlp search
+                        val q = item.webpageUrl.removePrefix("ytsearch1:")
+                        ytdlp.search(q, 1).mapCatching { list ->
+                            val first = list.firstOrNull() ?: error("Трек не найден в YouTube")
+                            ytdlp.resolveStreamUrl(first.webpageUrl ?: error("Нет ссылки")).getOrThrow()
+                        }
+                    } else {
+                        ytdlp.resolveStreamUrl(item.webpageUrl)
+                    }
+                    resolvingId = null
+                    result.onSuccess { url ->
+                        audio.play(url, item.title, item.artist, item.artworkUrl, item.durationMs)
+                        updateNowPlaying(item)
+                    }.onFailure { notify("Поток: ${it.message}", true) }
+                }
+            }
+            else -> notify("Нет источника воспроизведения", true)
+        }
+    }
+
+    private fun updateNowPlaying(item: PlayItem) {
+        val s = session ?: return
+        val cfg = prefs.supabaseConfig()
+        if (!cfg.isConfigured) return
+        scope.launch {
+            supabase.updateNowPlaying(cfg.url, cfg.anonKey, s.accessToken, s.userId, item.title, item.artist)
+        }
+    }
+
+    fun togglePlay() = audio.togglePlayPause()
+
+    fun next() {
+        if (queue.isEmpty()) return
+        val nextIndex = if (queueIndex + 1 < queue.size) queueIndex + 1 else 0
+        playFromQueue(nextIndex)
+    }
+
+    fun previous() {
+        if (queue.isEmpty()) return
+        val prev = if (queueIndex - 1 >= 0) queueIndex - 1 else queue.lastIndex
+        playFromQueue(prev)
+    }
+
+    fun downloadOnline(track: OnlineTrack) {
+        val url = track.webpageUrl ?: track.streamUrl
+        if (url.isNullOrBlank() || track.source.startsWith("iTunes")) {
+            if (track.streamUrl != null) {
+                downloadDirect(track.streamUrl, "${track.artist} - ${track.title}")
+            } else {
+                notify("Для скачивания нужен трек из YouTube", true)
+            }
+            return
+        }
+        scope.launch {
+            notify("Скачиваю «${track.title}»…")
+            val dir = File(settings.downloadDir)
+            val format = "mp3"
+            ytdlp.downloadAudio(url, dir, format, "${track.artist} - ${track.title}")
+                .onSuccess { file ->
+                    notify("Сохранено: ${file.name}")
+                    scanLibrary()
+                }
+                .onFailure { notify("Загрузка: ${it.message}", true) }
+        }
+    }
+
+    private fun downloadDirect(url: String, name: String) {
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val req = Request.Builder().url(url).header("User-Agent", "VibeMusic/1.0").build()
+                    http.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                        val ext = if (resp.request.url.encodedPath.endsWith(".m4a")) "m4a" else "mp3"
+                        val dir = File(settings.downloadDir).apply { mkdirs() }
+                        val out = File(dir, name.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(80) + "." + ext)
+                        resp.body?.byteStream()?.use { input -> out.outputStream().use { input.copyTo(it) } }
+                        out
+                    }
+                }
+            }.onSuccess { notify("Сохранено: ${it.name}") }
+                .onFailure { notify("Загрузка: ${it.message}", true) }
+        }
+    }
+
+    // ---------------- Auth & Profile ----------------
+
+    suspend fun validateEmail(email: String): String? {
+        return withContext(Dispatchers.IO) {
+            EmailDomainValidator.validate(email).exceptionOrNull()?.message
+        }
+    }
+
+    fun signUp(email: String, password: String, username: String, displayName: String, onResult: (String?) -> Unit) {
+        val cfg = prefs.supabaseConfig()
+        if (!cfg.isConfigured) { onResult("Сначала укажите Supabase URL и ключ в Настройках"); return }
+        scope.launch {
+            val emailErr = validateEmail(email)
+            if (emailErr != null) { onResult(emailErr); return@launch }
+            runCatching { EmailDomainValidator.validate(email).getOrThrow() }
+            busy = true; busyLabel = "Регистрация…"
+            val res = supabase.signUp(cfg.url, cfg.anonKey, email, password, username, displayName)
+            busy = false
+            res.onSuccess { out ->
+                when (out) {
+                    is com.vibemusic.desktop.net.SignUpResult.SignedIn -> {
+                        applySession(out.session)
+                        onResult(null)
+                    }
+                    is com.vibemusic.desktop.net.SignUpResult.ConfirmationRequired -> {
+                        onResult("CONFIRM:${out.email}")
+                    }
+                }
+            }.onFailure { onResult(it.message ?: "Ошибка регистрации") }
+        }
+    }
+
+    fun loginStart(email: String, password: String, onResult: (String?) -> Unit) {
+        val cfg = prefs.supabaseConfig()
+        if (!cfg.isConfigured) { onResult("Сначала укажите Supabase URL и ключ в Настройках"); return }
+        scope.launch {
+            busy = true; busyLabel = "Проверка пароля и отправка кода 2FA…"
+            val res = supabase.verifyPasswordAndSendLoginOtp(cfg.url, cfg.anonKey, email, password)
+            busy = false
+            res.onSuccess { onResult(null) }
+                .onFailure { onResult(it.message ?: "Ошибка входа") }
+        }
+    }
+
+    fun verifyLoginOtp(email: String, code: String, isLogin: Boolean, onResult: (String?) -> Unit) {
+        val cfg = prefs.supabaseConfig()
+        if (!cfg.isConfigured) { onResult("Supabase не настроен"); return }
+        scope.launch {
+            busy = true; busyLabel = "Проверка кода из письма…"
+            val res = supabase.verifyEmailOtp(cfg.url, cfg.anonKey, email, code, isLogin)
+            busy = false
+            res.onSuccess {
+                applySession(it)
+                onResult(null)
+            }.onFailure { onResult(it.message ?: "Неверный код") }
+        }
+    }
+
+    fun resendOtp(email: String) {
+        val cfg = prefs.supabaseConfig()
+        scope.launch {
+            supabase.sendLoginOtp(cfg.url, cfg.anonKey, email)
+                .onSuccess { notify("Код отправлен на $email") }
+                .onFailure { notify(it.message ?: "Не удалось отправить код", true) }
+        }
+    }
+
+    private fun applySession(s: AuthSession) {
+        session = s
+        prefs.saveSession(s)
+        notify("Вход выполнен: ${s.displayName} (${s.publicId})")
+        refreshCommunity()
+        refreshFriends()
+    }
+
+    fun logout() {
+        session = null
+        prefs.saveSession(null)
+        friends = emptyList()
+        messages = emptyList()
+        selectedPeer = null
+        notify("Вы вышли из аккаунта")
+    }
+
+    fun updateProfile(displayName: String, bio: String, username: String, shareListening: Boolean) {
+        val s = session ?: return
+        val cfg = prefs.supabaseConfig()
+        scope.launch {
+            supabase.upsertProfile(cfg.url, cfg.anonKey, s.accessToken, s.userId, username, displayName, bio, s.avatarUrl, shareListening)
+                .onSuccess {
+                    val updated = s.copy(displayName = displayName, bio = bio, username = username, shareListening = shareListening)
+                    session = updated
+                    prefs.saveSession(updated)
+                    notify("Профиль обновлён")
+                }
+                .onFailure { notify(it.message ?: "Ошибка профиля", true) }
+        }
+    }
+
+    fun deleteAccount() {
+        val s = session ?: return
+        val cfg = prefs.supabaseConfig()
+        scope.launch {
+            supabase.deleteAccount(cfg.url, cfg.anonKey, s.accessToken)
+                .onSuccess {
+                    logout()
+                    notify("Аккаунт и данные удалены")
+                }
+                .onFailure { notify(it.message ?: "Не удалось удалить аккаунт", true) }
+        }
+    }
+
+    // ---------------- Social ----------------
+
+    fun refreshFriends() {
+        val s = session ?: return
+        val cfg = prefs.supabaseConfig()
+        if (!cfg.isConfigured) return
+        scope.launch {
+            supabase.fetchFriends(cfg.url, cfg.anonKey, s.accessToken, s.userId)
+                .onSuccess { friends = it }
+                .onFailure { if (friends.isEmpty()) notify("Друзья: ${it.message}", true) }
+        }
+    }
+
+    fun searchUsers(query: String) {
+        val s = session ?: return
+        val cfg = prefs.supabaseConfig()
+        if (query.trim().length < 2) { userSearch = emptyList(); return }
+        scope.launch {
+            socialLoading = true
+            supabase.searchProfiles(cfg.url, cfg.anonKey, s.accessToken, query, s.userId)
+                .onSuccess { userSearch = it }
+                .onFailure { notify(it.message ?: "Поиск пользователей", true) }
+            socialLoading = false
+        }
+    }
+
+    fun sendFriendRequest(peer: FriendProfile) {
+        val s = session ?: return
+        val cfg = prefs.supabaseConfig()
+        scope.launch {
+            supabase.sendFriendRequest(cfg.url, cfg.anonKey, s.accessToken, s.userId, peer.id)
+                .onSuccess { notify("Запрос отправлен @${peer.username}"); refreshFriends() }
+                .onFailure { notify(it.message ?: "Не удалось отправить запрос", true) }
+        }
+    }
+
+    fun acceptFriend(peer: FriendProfile) {
+        val s = session ?: return
+        val cfg = prefs.supabaseConfig()
+        scope.launch {
+            supabase.acceptFriendRequest(cfg.url, cfg.anonKey, s.accessToken, s.userId, peer.id)
+                .onSuccess { notify("Теперь вы друзья с @${peer.username}"); refreshFriends() }
+                .onFailure { notify(it.message ?: "Ошибка", true) }
+        }
+    }
+
+    fun removeFriend(peer: FriendProfile) {
+        val s = session ?: return
+        val cfg = prefs.supabaseConfig()
+        scope.launch {
+            supabase.removeFriend(cfg.url, cfg.anonKey, s.accessToken, s.userId, peer.id)
+                .onSuccess { notify("Удалён из друзей"); refreshFriends(); if (selectedPeer?.id == peer.id) selectedPeer = null }
+                .onFailure { notify(it.message ?: "Ошибка", true) }
+        }
+    }
+
+    fun openChat(peer: FriendProfile) {
+        selectedPeer = peer
+        messages = emptyList()
+        messagesJob?.cancel()
+        messagesJob = scope.launch {
+            while (true) {
+                loadMessagesOnce(peer)
+                delay(3000)
+            }
+        }
+    }
+
+    private suspend fun loadMessagesOnce(peer: FriendProfile) {
+        val s = session ?: return
+        val cfg = prefs.supabaseConfig()
+        supabase.fetchMessages(cfg.url, cfg.anonKey, s.accessToken, s.userId, peer.id)
+            .onSuccess { messages = it }
+    }
+
+    fun sendChat(body: String, type: String = "TEXT", payload: String = "") {
+        val s = session ?: return
+        val peer = selectedPeer ?: return
+        val cfg = prefs.supabaseConfig()
+        if (body.isBlank() && payload.isBlank()) return
+        scope.launch {
+            supabase.sendMessage(cfg.url, cfg.anonKey, s.accessToken, s.userId, peer.id, body, type, payload)
+                .onSuccess { loadMessagesOnce(peer) }
+                .onFailure { notify(it.message ?: "Сообщение не отправлено", true) }
+        }
+    }
+
+    // ---------------- Community & moderation ----------------
+
+    fun uploadCommunityTrack(
+        title: String, artist: String, genre: String, description: String,
+        socialLink: String, audioFile: File, coverFile: File?,
+        onDone: (String?) -> Unit
+    ) {
+        val s = session ?: run { onDone("Войдите в аккаунт"); return }
+        val cfg = prefs.supabaseConfig()
+        scope.launch {
+            busy = true; busyLabel = "Загрузка трека в облако…"
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    com.vibemusic.desktop.net.ArtistVerificationGuard.check(title, artist)
+                    val ext = audioFile.extension.lowercase().ifBlank { "mp3" }
+                    val contentType = when (ext) {
+                        "wav" -> "audio/wav"
+                        "flac" -> "audio/flac"
+                        "m4a" -> "audio/mp4"
+                        "ogg" -> "audio/ogg"
+                        else -> "audio/mpeg"
+                    }
+                    val audioPath = "${s.userId}/${UUID.randomUUID()}.$ext"
+                    val audioUrl = supabase.uploadStorageFile(
+                        cfg.url, cfg.anonKey, s.accessToken, "community-audio", audioPath, audioFile, contentType
+                    ).getOrThrow()
+                    val coverUrl = coverFile?.let { cf ->
+                        val cext = cf.extension.lowercase().ifBlank { "jpg" }
+                        val ctype = if (cext == "png") "image/png" else "image/jpeg"
+                        val cpath = "${s.userId}/${UUID.randomUUID()}.$cext"
+                        supabase.uploadStorageFile(cfg.url, cfg.anonKey, s.accessToken, "community-covers", cpath, cf, ctype).getOrThrow()
+                    }
+                    supabase.publishCommunityTrack(
+                        cfg.url, cfg.anonKey, s.accessToken, title, artist, genre, description,
+                        socialLink, audioUrl, coverUrl, 0L
+                    ).getOrThrow()
+                }
+            }
+            busy = false
+            result.onSuccess {
+                onDone(null)
+                notify("Трек отправлен (статус: на модерации / опубликован для подтверждённых артистов)")
+                refreshCommunity()
+            }.onFailure {
+                onDone(it.message ?: "Ошибка загрузки")
+            }
+        }
+    }
+
+    fun reportCommunityTrack(track: CommunityTrack, reason: String) {
+        val s = session ?: run { notify("Войдите для отправки жалобы", true); return }
+        val cfg = prefs.supabaseConfig()
+        scope.launch {
+            supabase.reportTrack(cfg.url, cfg.anonKey, s.accessToken, track.id, s.userId, reason.ifBlank { "Подозрение на фейк/чужое имя" })
+                .onSuccess { notify("Жалоба отправлена. При 3 жалобах трек скрывается автоматически."); refreshCommunity() }
+                .onFailure { notify(it.message ?: "Не удалось отправить жалобу", true) }
+        }
+    }
+
+    fun setSupabaseConfig(url: String, key: String): String? {
+        val cleanUrl = url.trim().trimEnd('/')
+        val cleanKey = key.trim()
+        updateSettings { it.copy(supabaseUrl = cleanUrl, supabaseAnonKey = cleanKey) }
+        return null
+    }
+
+    fun testSupabase(url: String, key: String, onResult: (String, Boolean) -> Unit) {
+        scope.launch {
+            busy = true; busyLabel = "Проверка Supabase…"
+            val res = supabase.testConnection(url, key)
+            busy = false
+            res.onSuccess { onResult(it, false) }
+                .onFailure { onResult(it.message ?: "Ошибка подключения", true) }
+        }
+    }
+}

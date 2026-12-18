@@ -1,0 +1,501 @@
+package com.vibemusic.app.data.remote
+
+import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.os.Environment
+import android.util.Log
+import com.vibemusic.app.data.local.TrackEntity
+import com.vibemusic.app.data.local.TrackMetadataCleaner
+import com.vibemusic.app.data.local.TrackSource
+import com.yausername.ffmpeg.FFmpeg
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+
+class TrackDownloader(
+    private val context: Context,
+    private val searchClient: YouTubeMusicSearchClient
+) {
+
+    private val initMutex = Mutex()
+    @Volatile
+    private var initialized = false
+
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    private suspend fun ensureInitialized() {
+        if (initialized) return
+        initMutex.withLock {
+            if (!initialized) {
+                withContext(Dispatchers.IO) {
+                    YoutubeDL.getInstance().init(context.applicationContext)
+                    FFmpeg.getInstance().init(context.applicationContext)
+                    initialized = true
+                }
+            }
+        }
+    }
+
+    suspend fun downloadTrack(
+        track: OnlineTrackResult,
+        audioFormat: String = "m4a",
+        allowYtDlp: Boolean = true,
+        onProgress: (Float) -> Unit
+    ): Result<TrackEntity> = withContext(Dispatchers.IO) {
+        runCatching {
+            val musicDir = File(
+                context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir,
+                "downloads"
+            ).apply { mkdirs() }
+            val coversDir = File(context.filesDir, "covers").apply { mkdirs() }
+
+            val safeName = "${track.artist} - ${track.title}"
+                .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                .take(80)
+                .trim()
+                .ifEmpty { track.videoId }
+
+            val targetExt = if (audioFormat == "mp3") "mp3" else "m4a"
+            val expectedFile = File(musicDir, "${safeName}_${track.videoId}.$targetExt")
+
+            var downloadedFile: File? = null
+
+            // 1. Direct SoundCloud stream download (1-2s, no yt-dlp)
+            if (track.videoId.startsWith("sc_")) {
+                val directScUrl = when {
+                    track.fallbackPreviewUrl.startsWith("http") &&
+                        !track.fallbackPreviewUrl.contains("api-v2.soundcloud.com/media") -> track.fallbackPreviewUrl
+                    track.fallbackPreviewUrl.isNotBlank() ->
+                        searchClient.soundCloud.resolveStreamUrl(track.fallbackPreviewUrl)
+                    else -> {
+                        val scId = track.videoId.removePrefix("sc_").toLongOrNull()
+                        val fetched = scId?.let { searchClient.soundCloud.fetchTrackById(it) }
+                        if (fetched != null && fetched.fallbackPreviewUrl.isNotBlank()) {
+                            searchClient.soundCloud.resolveStreamUrl(fetched.fallbackPreviewUrl)
+                        } else null
+                    }
+                }
+                if (!directScUrl.isNullOrBlank()) {
+                    val isHls = directScUrl.contains(".m3u8") || directScUrl.contains("/playlist")
+                    val ext = if (directScUrl.contains("aac") || isHls) "m4a" else "mp3"
+                    val scFile = File(musicDir, "${safeName}_${track.videoId}.$ext")
+                    runCatching {
+                        if (isHls) {
+                            downloadHlsToFile(directScUrl, scFile, onProgress)
+                        } else {
+                            downloadStreamDirect(directScUrl, scFile, onProgress)
+                        }
+                    }
+                    if (scFile.exists() && scFile.length() > 0) {
+                        downloadedFile = scFile
+                    }
+                }
+            }
+
+            // 2. Fast direct YouTube Innertube stream (1-2s, no Python/yt-dlp boot!)
+            if (downloadedFile == null && !track.videoId.startsWith("sc_") && !track.videoId.startsWith("itunes_")) {
+                val directUrl = searchClient.resolveStreamFast(track.videoId)
+                if (!directUrl.isNullOrBlank()) {
+                    val fallbackFile = File(musicDir, "${safeName}_${track.videoId}.m4a")
+                    runCatching { downloadStreamDirect(directUrl, fallbackFile, onProgress) }
+                    if (fallbackFile.exists() && fallbackFile.length() > 0) {
+                        downloadedFile = fallbackFile
+                    }
+                }
+            }
+
+            // 3. Strict Original-Only SoundCloud fallback (rejects remixes, beat edits, & wrong durations)
+            if (downloadedFile == null) {
+                val primaryArtist = track.artist.substringBefore(",").trim()
+                val scQuery = "${track.artist} ${track.title}"
+                val scMatches = searchClient.soundCloud.searchTracks(scQuery, limit = 8)
+                    .ifEmpty {
+                        if (primaryArtist.isNotBlank() && primaryArtist != track.artist) {
+                            searchClient.soundCloud.searchTracks("$primaryArtist ${track.title}", limit = 8)
+                        } else emptyList()
+                    }
+                    .ifEmpty {
+                        val tr = searchClient.transliterateRuToEn("$primaryArtist ${track.title}")
+                        if (tr != "$primaryArtist ${track.title}".lowercase()) {
+                            searchClient.soundCloud.searchTracks(tr, limit = 8)
+                        } else emptyList()
+                    }
+                val expectedQuery = "${track.artist} - ${track.title}"
+                val scBest = scMatches
+                    .filter { isAuthenticSoundCloudMatch(it, track) }
+                    .maxByOrNull { searchClient.scoreSearchResult(it, expectedQuery) }
+                if (scBest != null && searchClient.scoreSearchResult(scBest, expectedQuery) > -20) {
+                    val scUrl = searchClient.soundCloud.resolveStreamUrl(scBest.fallbackPreviewUrl)
+                    if (!scUrl.isNullOrBlank()) {
+                        val isHls = scUrl.contains(".m3u8") || scUrl.contains("/playlist")
+                        val ext = if (scUrl.contains("aac") || isHls) "m4a" else "mp3"
+                        val scFile = File(musicDir, "${safeName}_${track.videoId}.$ext")
+                        runCatching {
+                            if (isHls) downloadHlsToFile(scUrl, scFile, onProgress)
+                            else downloadStreamDirect(scUrl, scFile, onProgress)
+                        }
+                        if (scFile.exists() && scFile.length() > 0) {
+                            downloadedFile = scFile
+                        }
+                    }
+                }
+            }
+
+            val ytdlSource = when {
+                track.videoId.startsWith("sc_") -> track.watchUrl.ifBlank { "ytsearch1:${track.artist} - ${track.title}" }
+                track.videoId.startsWith("itunes_") -> "ytsearch1:${track.artist} - ${track.title}"
+                else -> "https://www.youtube.com/watch?v=${track.videoId}"
+            }
+
+            // 4. Last resort: yt-dlp (slowest, only if direct streams failed and allowed)
+            if (downloadedFile == null && allowYtDlp) {
+                downloadedFile = runCatching {
+                    ensureInitialized()
+                    val outputTemplate = File(musicDir, "${safeName}_${track.videoId}.%(ext)s").absolutePath
+                    val request = YoutubeDLRequest(ytdlSource).apply {
+                        addOption("--no-playlist")
+                        addOption("--extractor-args", "youtube:player_client=android_vr,web")
+                        addOption("-x")
+                        addOption("--audio-format", targetExt)
+                        addOption("--audio-quality", "0")
+                        addOption("--embed-thumbnail")
+                        addOption("--add-metadata")
+                        addOption("-o", outputTemplate)
+                    }
+                    YoutubeDL.getInstance().execute(request, "dl_${track.videoId}") { progress, _, _ ->
+                        if (progress >= 0f) {
+                            onProgress((progress / 100f).coerceIn(0f, 1f))
+                        }
+                    }
+                    if (expectedFile.exists() && expectedFile.length() > 0) {
+                        expectedFile
+                    } else {
+                        musicDir.listFiles()?.firstOrNull {
+                            it.name.contains(track.videoId) && it.isFile && it.length() > 0
+                        }
+                    }
+                }.getOrNull()
+            }
+
+            val finalFile = downloadedFile ?: error("Не удалось получить аудиопоток для скачивания")
+
+            val actualDurationMs = runCatching {
+                val retriever = MediaMetadataRetriever()
+                retriever.setDataSource(finalFile.absolutePath)
+                val d = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                retriever.release()
+                d
+            }.getOrDefault(0L)
+
+            if (track.durationMs > 85_000L && actualDurationMs in 1L..65_000L) {
+                Log.w("TrackDownloader", "Rejected truncated download (${actualDurationMs}ms vs expected ${track.durationMs}ms): ${finalFile.name}")
+                runCatching { finalFile.delete() }
+                error("Файл скачался не полностью (${actualDurationMs / 1000} сек из ${track.durationMs / 1000} сек)")
+            }
+
+            val cleanThumb = track.thumbnailUrl.takeIf { it.startsWith("http", ignoreCase = true) }.orEmpty()
+            val localCoverPath = downloadCover(cleanThumb, File(coversDir, "${track.videoId}.jpg"))
+
+            TrackEntity(
+                title = track.title,
+                artist = track.artist,
+                album = track.album,
+                durationMs = actualDurationMs.takeIf { it > 0L } ?: track.durationMs,
+                uri = finalFile.toURI().toString(),
+                filePath = finalFile.absolutePath,
+                artworkUri = localCoverPath ?: cleanThumb.takeIf { it.isNotBlank() },
+                source = TrackSource.DOWNLOADED,
+                remoteId = track.videoId
+            )
+        }.onFailure {
+            Log.e("TrackDownloader", "Download failed for ${track.videoId}", it)
+        }
+    }
+
+    suspend fun resolveStreamUrl(track: OnlineTrackResult): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (track.videoId.startsWith("sc_")) {
+                val scUrl = searchClient.soundCloud.resolveStreamUrl(track.fallbackPreviewUrl)
+                if (!scUrl.isNullOrBlank()) return@runCatching scUrl
+            }
+
+            val chromeUa = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36"
+            if (!track.videoId.startsWith("itunes_") && !track.videoId.startsWith("sc_")) {
+                val fast = searchClient.resolveStreamFast(track.videoId)
+                if (!fast.isNullOrBlank() && searchClient.probeVideoStreamPlayable(fast, chromeUa)) {
+                    return@runCatching fast
+                }
+            }
+
+            // Fallback: strict original-only SoundCloud search (no wrong-beat remixes or snippets!)
+            val scMatches = searchClient.soundCloud.searchTracks("${track.artist} ${track.title}", limit = 8)
+            val expectedQuery = "${track.artist} - ${track.title}"
+            val authenticSc = scMatches.filter { isAuthenticSoundCloudMatch(it, track) }
+            val scBest = authenticSc
+                .sortedByDescending { searchClient.scoreSearchResult(it, expectedQuery) }
+                .firstOrNull { it.fallbackPreviewUrl.contains("/progressive") }
+                ?: authenticSc.maxByOrNull { searchClient.scoreSearchResult(it, expectedQuery) }
+            if (scBest != null) {
+                val scUrl = searchClient.soundCloud.resolveStreamUrl(scBest.fallbackPreviewUrl)
+                if (!scUrl.isNullOrBlank()) return@runCatching scUrl
+            }
+
+            // Fallback: search YouTube Music Innertube fast for iTunes / genre tracks
+            if (track.videoId.startsWith("itunes_")) {
+                val ytmMatches = searchClient.searchSongs("${track.artist} - ${track.title}").getOrNull().orEmpty()
+                for (cand in ytmMatches.take(2)) {
+                    if (!cand.videoId.startsWith("itunes_") && !cand.videoId.startsWith("sc_")) {
+                        val fast = searchClient.resolveStreamFast(cand.videoId)
+                        if (!fast.isNullOrBlank() && searchClient.probeVideoStreamPlayable(fast, chromeUa)) {
+                            return@runCatching fast
+                        }
+                    }
+                }
+            }
+
+            ensureInitialized()
+            val targetUrl = when {
+                track.videoId.startsWith("sc_") -> track.watchUrl.ifBlank { "ytsearch1:${track.artist} - ${track.title}" }
+                track.videoId.startsWith("itunes_") -> "ytsearch1:${track.artist} - ${track.title}"
+                else -> "https://www.youtube.com/watch?v=${track.videoId}"
+            }
+            val request = YoutubeDLRequest(targetUrl).apply {
+                addOption("-f", "bestaudio[ext=m4a]/bestaudio")
+                addOption("--extractor-args", "youtube:player_client=android_vr,web")
+                addOption("--no-playlist")
+            }
+            val infoUrl = runCatching { YoutubeDL.getInstance().getInfo(request).url }.getOrNull()
+            if (!infoUrl.isNullOrBlank()) return@runCatching infoUrl
+
+            if (track.fallbackPreviewUrl.startsWith("http")) {
+                return@runCatching track.fallbackPreviewUrl
+            }
+            error("No stream URL returned")
+        }
+    }
+
+    private fun isAuthenticSoundCloudMatch(candidate: OnlineTrackResult, target: OnlineTrackResult): Boolean {
+        if (candidate.durationMs in 1L..70_000L && target.durationMs !in 1L..70_000L) {
+            return false
+        }
+        if (target.durationMs > 30_000L && candidate.durationMs > 30_000L &&
+            abs(candidate.durationMs - target.durationMs) > 22_000L
+        ) {
+            return false
+        }
+        val targetLow = "${target.title} ${target.artist}".lowercase()
+        val candLow = "${candidate.title} ${candidate.artist}".lowercase()
+        val remixMarkers = listOf(
+            "remix", "ремикс", "slowed", "sped up", "speed up", "beat", "бит",
+            "flip", "bootleg", "mashup", "hardstyle", "edit", "cover", "кавер",
+            "8d", "reverb", "bass boosted", "nightcore", "1.2x", "phonk", "tiktok"
+        )
+        for (marker in remixMarkers) {
+            if (!targetLow.contains(marker) && candLow.contains(marker)) {
+                return false
+            }
+        }
+        val targetCore = TrackMetadataCleaner.coreTitleKey(target.title, target.artist)
+        val candCore = TrackMetadataCleaner.coreTitleKey(candidate.title, candidate.artist)
+        if (targetCore.isNotBlank() && candCore.isNotBlank() &&
+            candCore != targetCore && !candCore.contains(targetCore) && !targetCore.contains(candCore)
+        ) {
+            return false
+        }
+        val primaryArtist = TrackMetadataCleaner.normalizeUnicode(target.artist.substringBefore(",")).lowercase()
+        val artistMatches = TrackMetadataCleaner.artistsMatch(candidate.artist, target.artist) ||
+            (primaryArtist.length >= 2 && (candidate.title.lowercase().contains(primaryArtist) || candidate.artist.lowercase().contains(primaryArtist)))
+        return artistMatches
+    }
+
+    suspend fun resolveVideoStreamFallback(videoId: String): ResolvedVideoStream? = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureInitialized()
+            val targetUrl = "https://www.youtube.com/watch?v=$videoId"
+            val request = YoutubeDLRequest(targetUrl).apply {
+                addOption("-f", "best[height<=720][ext=mp4]/bestvideo[height<=720][vcodec^=avc1]/best[height<=480]/best")
+                addOption("--extractor-args", "youtube:player_client=android_vr,ios,tv_embedded")
+                addOption("--socket-timeout", "8")
+                addOption("--no-check-certificates")
+                addOption("--no-playlist")
+            }
+            val info = YoutubeDL.getInstance().getInfo(request)
+            val defaultUa = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36"
+            val ua = info.httpHeaders?.get("User-Agent")?.takeIf { it.isNotBlank() } ?: defaultUa
+
+            val candidatePairs = mutableListOf<Pair<String, String>>()
+            val directUrl = info.url?.takeIf { it.startsWith("http") }
+            if (directUrl != null) {
+                candidatePairs += directUrl to ua
+            }
+            info.formats
+                ?.filter { f ->
+                    val fUrl = f.url
+                    !fUrl.isNullOrBlank() && fUrl.startsWith("http") &&
+                        f.height in 240..720 &&
+                        (f.vcodec.isNullOrBlank() || !f.vcodec.equals("none", ignoreCase = true))
+                }
+                ?.sortedByDescending { f ->
+                    f.height + if (f.ext.equals("mp4", ignoreCase = true)) 400 else 0
+                }
+                ?.take(3)
+                ?.forEach { f ->
+                    val u = f.url?.takeIf { it.startsWith("http") } ?: return@forEach
+                    val fUa = f.httpHeaders?.get("User-Agent")?.takeIf { it.isNotBlank() } ?: ua
+                    candidatePairs.add(u to fUa)
+                }
+
+            for ((candUrl, candUa) in candidatePairs.distinctBy { it.first }) {
+                if (searchClient.probeVideoStreamPlayable(candUrl, candUa)) {
+                    return@runCatching ResolvedVideoStream(
+                        url = candUrl,
+                        isHls = candUrl.contains(".m3u8", ignoreCase = true),
+                        userAgent = candUa
+                    )
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
+    suspend fun updateYtDlp(): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureInitialized()
+            val status = YoutubeDL.getInstance().updateYoutubeDL(
+                context.applicationContext,
+                YoutubeDL.UpdateChannel.STABLE
+            )
+            status?.name ?: "DONE"
+        }
+    }
+
+    private suspend fun downloadHlsToFile(m3u8Url: String, dest: File, onProgress: (Float) -> Unit) {
+        val m3u8Text = httpClient.newCall(Request.Builder().url(m3u8Url).build()).execute().use { resp ->
+            if (!resp.isSuccessful) error("HLS playlist HTTP ${resp.code}")
+            resp.body?.string().orEmpty()
+        }
+        val segmentUrls = mutableListOf<String>()
+        val mapMatch = Regex("""#EXT-X-MAP:URI="([^"]+)"""").find(m3u8Text)
+        if (mapMatch != null) {
+            segmentUrls.add(mapMatch.groupValues[1])
+        }
+        m3u8Text.lines().forEach { line ->
+            val trimmed = line.trim()
+            if (trimmed.isNotEmpty() && !trimmed.startsWith("#")) {
+                segmentUrls.add(trimmed)
+            }
+        }
+        require(segmentUrls.isNotEmpty()) { "Empty HLS playlist" }
+
+        val tmpFile = File(dest.parentFile, "${dest.name}.part")
+        try {
+            var doneSegments = 0
+            FileOutputStream(tmpFile).use { out ->
+                segmentUrls.chunked(6).forEach { batch ->
+                    val bytesList = coroutineScope {
+                        batch.map { segUrl ->
+                            async(Dispatchers.IO) {
+                                var lastErr: Throwable? = null
+                                for (attempt in 0 until 3) {
+                                    val res = runCatching {
+                                        httpClient.newCall(Request.Builder().url(segUrl).build()).execute().use { segResp ->
+                                            if (!segResp.isSuccessful) error("HLS segment HTTP ${segResp.code}")
+                                            segResp.body?.bytes() ?: ByteArray(0)
+                                        }
+                                    }
+                                    if (res.isSuccess) return@async res.getOrThrow()
+                                    lastErr = res.exceptionOrNull()
+                                    if (attempt < 2) kotlinx.coroutines.delay(250L)
+                                }
+                                throw (lastErr ?: IllegalStateException("HLS segment failed"))
+                            }
+                        }.awaitAll()
+                    }
+                    bytesList.forEach { bytes ->
+                        if (bytes.isNotEmpty()) out.write(bytes)
+                    }
+                    doneSegments += batch.size
+                    onProgress((doneSegments.toFloat() / segmentUrls.size.toFloat()).coerceIn(0f, 1f))
+                }
+            }
+            if (dest.exists()) dest.delete()
+            if (!tmpFile.renameTo(dest)) {
+                tmpFile.copyTo(dest, overwrite = true)
+                tmpFile.delete()
+            }
+            Mp4SidxMerger.repairIfNeeded(dest)
+        } catch (t: Throwable) {
+            runCatching { tmpFile.delete() }
+            throw t
+        }
+    }
+
+    private fun downloadStreamDirect(url: String, dest: File, onProgress: (Float) -> Unit) {
+        val tmpFile = File(dest.parentFile, "${dest.name}.part")
+        try {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val body = resp.body ?: error("Empty body")
+                val expectedLen = body.contentLength()
+                val total = expectedLen.coerceAtLeast(1L)
+                var readTotal = 0L
+                body.byteStream().use { input ->
+                    FileOutputStream(tmpFile).use { output ->
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            output.write(buf, 0, n)
+                            readTotal += n
+                            onProgress((readTotal.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+                        }
+                    }
+                }
+                if (readTotal <= 0L || (expectedLen > 0L && readTotal < expectedLen * 95L / 100L)) {
+                    error("Incomplete download: $readTotal / $expectedLen bytes")
+                }
+            }
+            if (dest.exists()) dest.delete()
+            if (!tmpFile.renameTo(dest)) {
+                tmpFile.copyTo(dest, overwrite = true)
+                tmpFile.delete()
+            }
+            Mp4SidxMerger.repairIfNeeded(dest)
+        } catch (t: Throwable) {
+            runCatching { tmpFile.delete() }
+            throw t
+        }
+    }
+
+    private fun downloadCover(url: String, dest: File): String? {
+        if (!url.startsWith("http", ignoreCase = true)) return null
+        return runCatching {
+            val req = Request.Builder().url(url).build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val bytes = resp.body?.bytes() ?: return null
+                dest.writeBytes(bytes)
+                dest.toURI().toString()
+            }
+        }.getOrNull()
+    }
+}

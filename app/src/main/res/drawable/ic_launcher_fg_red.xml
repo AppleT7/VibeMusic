@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Red Studio Headphones -->
+    <path
+        android:fillColor="#EF4444"
+        android:pathData="M54,30 c-13.25,0 -24,10.75 -24,24 v16 c0,4.42 3.58,8 8,8 h4 V58 h-6 v-4 c0,-9.94 8.06,-18 18,-18 s18,8.06 18,18 v4 h-6 v20 h4 c4.42,0 8,-3.58 8,-8 V54 C78,40.75 67.25,30 54,30 z" />
+</vector>

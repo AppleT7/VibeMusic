@@ -1,0 +1,431 @@
+/* VibeMusic PWA — iTunes charts/search, audio queue player, Media Session API. */
+(() => {
+  'use strict';
+  const VM = window.VM;
+
+  VM.REGIONS = [
+    { label: 'Мир', code: 'us' },
+    { label: 'РФ', code: 'ru' },
+    { label: 'США', code: 'us' },
+    { label: 'Великобритания', code: 'gb' },
+    { label: 'Германия', code: 'de' },
+    { label: 'Казахстан', code: 'kz' },
+  ];
+
+  async function fetchJson(url, timeoutMs = 12000) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const resp = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      return await resp.json();
+    } finally { clearTimeout(timer); }
+  }
+
+  function upsampleArt(url) {
+    return String(url || '').replace(/\/\d+x\d+bb\.(png|jpg|jpeg|webp)/i, '/400x400bb.$1');
+  }
+
+  // Primary: iTunes RSS (CORS *). Fallback: Apple Marketing RSS.
+  VM.fetchChart = async (regionLabel) => {
+    const region = VM.REGIONS.find((r) => r.label === regionLabel) || VM.REGIONS[0];
+    const code = region.code;
+    let lastErr = null;
+    try {
+      const data = await fetchJson('https://itunes.apple.com/' + code + '/rss/topsongs/limit=50/json');
+      const feed = (data && data.feed) || {};
+      let entries = feed.entry || [];
+      if (!Array.isArray(entries)) entries = entries ? [entries] : [];
+      const items = [];
+      entries.forEach((e, i) => {
+        const title = (e['im:name'] && e['im:name'].label) || '';
+        const artist = (e['im:artist'] && e['im:artist'].label) || '';
+        const imgs = e['im:image'] || [];
+        const art = (Array.isArray(imgs) && imgs.length ? imgs[imgs.length - 1].label : '') || '';
+        const links = Array.isArray(e.link) ? e.link : (e.link ? [e.link] : []);
+        let preview = '', page = '';
+        for (const l of links) {
+          const at = (l && l.attributes) || {};
+          const href = at.href || '';
+          if ((String(at.type || '').startsWith('audio/') || /\.(m4a|mp3|aac)(\?|$)/i.test(href)) && !preview) preview = href;
+          if (!page && /music\.apple\.com/i.test(href)) page = href;
+        }
+        const rawId = (e.id && e.id.attributes && e.id.attributes['im:id']) || (e.id && e.id.label) || String(i);
+        if (title && artist) {
+          items.push({
+            id: 'chart:' + rawId, rank: items.length + 1, title, artist,
+            album: (e['im:collection'] && e['im:collection']['im:name'] && e['im:collection']['im:name'].label) || '',
+            artworkUrl: upsampleArt(art), streamUrl: preview, durationMs: 30000,
+            source: 'iTunes Charts', webpageUrl: page, isPreview: true,
+          });
+        }
+      });
+      if (!items.length) throw new Error('Пустой чарт');
+      return items;
+    } catch (e) { lastErr = e; }
+
+    try {
+      const data = await fetchJson('https://rss.marketingtools.apple.com/api/v2/' + code + '/music/most-played/50/songs.json');
+      const results = (data && data.feed && data.feed.results) || [];
+      const items = results.map((o, i) => ({
+        id: 'chart-am:' + (o.id || i), rank: i + 1, title: o.name || '', artist: o.artistName || '',
+        album: o.collectionName || '', artworkUrl: upsampleArt(o.artworkUrl100 || ''),
+        streamUrl: '', durationMs: 30000, source: 'Apple Music Charts', webpageUrl: o.url || '', isPreview: true,
+      })).filter((x) => x.title && x.artist);
+      if (!items.length) throw new Error('Пустой чарт');
+      return items;
+    } catch (e) {
+      throw new Error('Не удалось загрузить чарт: ' + ((lastErr && lastErr.message) || e.message || 'сеть недоступна'));
+    }
+  };
+
+  VM.searchItunes = async (term) => {
+    const q = String(term || '').trim();
+    if (!q) return [];
+    const data = await fetchJson('https://itunes.apple.com/search?term=' + encodeURIComponent(q) + '&media=music&entity=song&limit=25');
+    const results = (data && data.results) || [];
+    return results.map((r) => ({
+      id: 'itunes:' + (r.trackId || r.previewUrl || Math.random()),
+      title: r.trackName || '',
+      artist: r.artistName || '',
+      album: r.collectionName || '',
+      artworkUrl: upsampleArt(r.artworkUrl100 || ''),
+      streamUrl: r.previewUrl || '',
+      durationMs: Number(r.trackTimeMillis || 30000),
+      source: 'iTunes (превью 30с)',
+      webpageUrl: r.trackViewUrl || '',
+      isPreview: true,
+    })).filter((x) => x.title && x.artist && x.streamUrl);
+  };
+
+  // ---------- Player state & queue ----------
+  const player = (VM.player = {
+    queue: [], index: -1, current: null, playing: false, shuffle: false, repeat: 'all',
+    loading: false, volume: 0.95, muted: false, speed: 1,
+  });
+  const resolveCache = new Map();
+  let audioEl = null;
+  let lastPosUpdate = 0;
+  let initDone = false;
+
+  VM.getAudio = () => audioEl || (audioEl = document.getElementById('audio'));
+
+  function emit() { if (typeof VM.onPlayerChange === 'function') VM.onPlayerChange(); }
+  function emitProgress() { if (typeof VM.onTimeUpdate === 'function') VM.onTimeUpdate(); }
+
+  function audioDirectUrl(url) {
+    return /^https?:\/\//i.test(String(url || '')) && /\.(m4a|mp3|aac|wav|ogg|flac|opus|mp4)(\?|$)/i.test(url);
+  }
+  VM.isDirectAudioUrl = audioDirectUrl;
+
+  VM.resolveStream = async (track) => {
+    if (track.streamUrl) return track.streamUrl;
+    const key = track.id || (track.title + '|' + track.artist);
+    if (resolveCache.has(key)) { track.streamUrl = resolveCache.get(key); return track.streamUrl; }
+    const results = await VM.searchItunes(track.title + ' ' + track.artist);
+    const norm = (s) => String(s || '').toLowerCase().replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^a-zа-я0-9 ]/gi, '').trim();
+    const tTitle = norm(track.title).slice(0, 12);
+    const tArtist = norm(track.artist).split(' ')[0] || '';
+    let match = results.find((r) => r.streamUrl && tTitle && norm(r.title).slice(0, 12) === tTitle);
+    if (!match) match = results.find((r) => r.streamUrl && tArtist && norm(r.artist).includes(tArtist));
+    if (!match) match = results.find((r) => r.streamUrl);
+    if (!match) throw new Error('Не удалось найти аудио для трека «' + track.title + '»');
+    resolveCache.set(key, match.streamUrl);
+    track.streamUrl = match.streamUrl;
+    if (!track.artworkUrl && match.artworkUrl) track.artworkUrl = match.artworkUrl;
+    return match.streamUrl;
+  };
+
+  VM.normalizeCommunityTrack = (t) => ({
+    id: 'community:' + t.id,
+    title: t.title || 'Без названия',
+    artist: t.artist || 'Неизвестный автор',
+    album: t.genre || 'Общий чарт',
+    artworkUrl: t.coverUrl || '',
+    streamUrl: t.audioUrl || '',
+    durationMs: Number(t.durationMs || 0),
+    source: 'Общий чарт VibeMusic',
+    webpageUrl: t.socialLink || '',
+    isPreview: false,
+    communityId: t.id,
+  });
+
+  function updateMediaSession() {
+    if (!('mediaSession' in navigator)) return;
+    try {
+      const cur = player.current;
+      if (!cur) {
+        navigator.mediaSession.metadata = null;
+        navigator.mediaSession.playbackState = 'none';
+        return;
+      }
+      const artwork = [];
+      if (cur.artworkUrl) {
+        artwork.push({ src: cur.artworkUrl, sizes: '400x400', type: 'image/jpeg' });
+      }
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: cur.title || 'VibeMusic',
+        artist: cur.artist || 'VibeMusic',
+        album: cur.album || (cur.source || 'VibeMusic'),
+        artwork,
+      });
+      navigator.mediaSession.playbackState = player.playing ? 'playing' : 'paused';
+    } catch (_) {}
+  }
+
+  function setMediaPosition() {
+    if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
+    const a = VM.getAudio();
+    try {
+      const dur = a.duration;
+      if (isFinite(dur) && dur > 0) {
+        navigator.mediaSession.setPositionState({
+          duration: dur,
+          playbackRate: a.playbackRate || 1,
+          position: Math.min(Math.max(a.currentTime || 0, 0), dur),
+        });
+      }
+    } catch (_) {}
+  }
+
+  function updateProgressDom() {
+    const a = VM.getAudio();
+    const cur = a.currentTime || 0;
+    const dur = isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
+    const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
+    if (VM.$$) {
+      document.querySelectorAll('.js-mini-progress').forEach((el) => { el.style.width = pct.toFixed(2) + '%'; });
+      document.querySelectorAll('.js-seek').forEach((el) => {
+        if (document.activeElement !== el) el.value = String(Math.round(pct * 10) / 10);
+      });
+      document.querySelectorAll('.js-time-cur').forEach((el) => { el.textContent = VM.fmtTime(cur); });
+      document.querySelectorAll('.js-time-dur').forEach((el) => {
+        el.textContent = VM.fmtTime(dur || ((player.current && player.current.durationMs || 30000) / 1000));
+      });
+    }
+    emitProgress();
+  }
+  VM.updateProgressDom = updateProgressDom;
+
+  function pickNextIndex(step = 1) {
+    const len = player.queue.length;
+    if (!len) return -1;
+    if (player.shuffle && len > 1) {
+      let n = player.index;
+      for (let tries = 0; tries < 8 && n === player.index; tries++) n = Math.floor(Math.random() * len);
+      if (n === player.index) n = (player.index + 1) % len;
+      return n;
+    }
+    return (player.index + step + len) % len;
+  }
+
+  async function playIndex(index, updateMedia = true) {
+    if (index < 0 || index >= player.queue.length) return;
+    const a = VM.getAudio();
+    player.index = index;
+    const track = player.queue[index];
+    player.current = track;
+    player.loading = true;
+    emit();
+    let url;
+    try {
+      url = await VM.resolveStream(track);
+    } catch (e) {
+      player.loading = false;
+      player.playing = false;
+      VM.toast(e.message || 'Не удалось найти аудио', true);
+      updateMediaSession();
+      emit();
+      return;
+    }
+    if (player.current !== track) return; // superseded by another selection
+    player.loading = false;
+    try {
+      a.src = url;
+      a.load();
+      player.playing = true;
+      updateMediaSession();
+      VM.syncNowPlaying(track.title, track.artist);
+      emit();
+      await a.play();
+    } catch (e) {
+      player.playing = false;
+      updateMediaSession();
+      VM.toast('Не удалось воспроизвести: ' + (e && e.message ? e.message : 'ошибка аудио'), true);
+      emit();
+    }
+  }
+
+  VM.playQueue = (tracks, index = 0) => {
+    const list = (tracks || []).filter(Boolean);
+    if (!list.length) { VM.toast('Список треков пуст', true); return; }
+    player.queue = list;
+    player.index = -1;
+    playIndex(VM.clamp(index, 0, list.length - 1));
+  };
+
+  VM.playSingle = (track) => VM.playQueue([track], 0);
+
+  VM.togglePlay = async () => {
+    const a = VM.getAudio();
+    if (!player.current) {
+      if (player.queue.length) playIndex(Math.max(0, player.index));
+      return;
+    }
+    if (!a.src) { playIndex(Math.max(0, player.index)); return; }
+    try {
+      if (a.paused) { await a.play(); } else { a.pause(); }
+    } catch (e) { VM.toast('Ошибка воспроизведения', true); }
+  };
+
+  VM.next = () => {
+    if (!player.queue.length) return;
+    if (!player.shuffle && player.repeat === 'off' && player.index >= player.queue.length - 1) {
+      const a = VM.getAudio();
+      try { a.pause(); } catch (_) {}
+      return;
+    }
+    playIndex(pickNextIndex(1));
+  };
+
+  VM.prev = () => {
+    if (!player.queue.length) return;
+    const a = VM.getAudio();
+    if (a.currentTime > 3) {
+      try { a.currentTime = 0; } catch (_) {}
+      updateProgressDom();
+      return;
+    }
+    playIndex(pickNextIndex(-1));
+  };
+
+  VM.toggleShuffle = () => { player.shuffle = !player.shuffle; emit(); };
+  VM.cycleRepeat = () => {
+    player.repeat = player.repeat === 'all' ? 'one' : (player.repeat === 'one' ? 'off' : 'all');
+    emit();
+  };
+  VM.cycleSpeed = () => {
+    const a = VM.getAudio();
+    const steps = [1, 1.25, 1.5, 0.75];
+    const idx = steps.indexOf(player.speed);
+    player.speed = steps[(idx + 1) % steps.length];
+    try { a.playbackRate = player.speed; } catch (_) {}
+    VM.toast('Скорость: ' + player.speed + '×');
+    emit();
+  };
+  VM.seekToFraction = (f) => {
+    const a = VM.getAudio();
+    if (isFinite(a.duration) && a.duration > 0) {
+      try { a.currentTime = VM.clamp(f, 0, 1) * a.duration; } catch (_) {}
+    }
+  };
+  VM.seekBy = (delta) => {
+    const a = VM.getAudio();
+    if (isFinite(a.duration) && a.duration > 0) {
+      try { a.currentTime = VM.clamp((a.currentTime || 0) + delta, 0, a.duration); } catch (_) {}
+    }
+  };
+  VM.setVolume = (v) => {
+    player.volume = VM.clamp(Number(v) || 0, 0, 1);
+    player.muted = player.volume === 0;
+    const a = VM.getAudio();
+    a.volume = player.volume;
+    a.muted = player.muted;
+  };
+
+  VM.shareTrackPayload = () => {
+    const cur = player.current;
+    if (!cur) return null;
+    return {
+      title: cur.title || '', artist: cur.artist || '',
+      url: cur.streamUrl || cur.webpageUrl || '',
+      stream: cur.streamUrl || '',
+      artwork: cur.artworkUrl || '',
+      source: cur.source || 'VibeMusic',
+      page: cur.webpageUrl || '',
+    };
+  };
+
+  VM.buildSharedTrack = (msg) => {
+    let p = {};
+    try { p = JSON.parse(msg.payloadJson || '{}') || {}; } catch (_) {}
+    const title = p.title || msg.body || 'Трек из чата';
+    const artist = p.artist || '';
+    const stream = (typeof p.stream === 'string' && /^https?:\/\//i.test(p.stream)) ? p.stream : '';
+    const url = (typeof p.url === 'string' && /^https?:\/\//i.test(p.url)) ? p.url : '';
+    const direct = stream || (audioDirectUrl(url) ? url : '');
+    return {
+      id: 'chat:' + msg.id, title, artist,
+      album: 'Поделились в чате',
+      artworkUrl: (typeof p.artwork === 'string' && /^https?:/i.test(p.artwork)) ? p.artwork : '',
+      streamUrl: direct,
+      durationMs: 30000,
+      source: p.source || 'Из чата VibeMusic',
+      webpageUrl: (typeof p.page === 'string' ? p.page : '') || (direct ? '' : url),
+      isPreview: !stream,
+    };
+  };
+
+  VM.initPlayer = () => {
+    if (initDone) return;
+    initDone = true;
+    const a = VM.getAudio();
+    a.volume = player.volume;
+    a.addEventListener('timeupdate', () => {
+      updateProgressDom();
+      const now = Date.now();
+      if (now - lastPosUpdate > 900) { lastPosUpdate = now; setMediaPosition(); }
+    });
+    a.addEventListener('loadedmetadata', () => { updateProgressDom(); setMediaPosition(); });
+    a.addEventListener('durationchange', () => updateProgressDom());
+    a.addEventListener('play', () => {
+      player.playing = true;
+      updateMediaSession();
+      emit();
+    });
+    a.addEventListener('pause', () => {
+      player.playing = false;
+      updateMediaSession();
+      setMediaPosition();
+      emit();
+    });
+    a.addEventListener('ended', () => {
+      if (player.repeat === 'one') {
+        try { a.currentTime = 0; a.play(); } catch (_) {}
+        return;
+      }
+      if (!player.queue.length) return;
+      if (player.repeat === 'off' && !player.shuffle && player.index >= player.queue.length - 1) {
+        player.playing = false;
+        updateMediaSession();
+        emit();
+        return;
+      }
+      playIndex(pickNextIndex(1));
+    });
+    a.addEventListener('error', () => {
+      if (!a.src) return;
+      player.playing = false;
+      updateMediaSession();
+      VM.toast('Не удалось воспроизвести аудио (источник недоступен)', true);
+      emit();
+    });
+
+    if ('mediaSession' in navigator) {
+      const ms = navigator.mediaSession;
+      const handlers = {
+        play: () => { a.play().catch(() => {}); },
+        pause: () => { a.pause(); },
+        stop: () => { a.pause(); try { a.currentTime = 0; } catch (_) {} },
+        previoustrack: () => VM.prev(),
+        nexttrack: () => VM.next(),
+        seekbackward: (d) => VM.seekBy(-((d && d.seekOffset) || 10)),
+        seekforward: (d) => VM.seekBy((d && d.seekOffset) || 10),
+        seekto: (d) => { if (d && typeof d.seekTime === 'number') { try { a.currentTime = d.seekTime; } catch (_) {} } },
+      };
+      for (const [name, fn] of Object.entries(handlers)) {
+        try { ms.setActionHandler(name, fn); } catch (_) {}
+      }
+    }
+  };
+})();

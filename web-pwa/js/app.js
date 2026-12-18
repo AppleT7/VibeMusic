@@ -1,0 +1,995 @@
+/* VibeMusic PWA — app state, routing, rendering, actions, forms and boot. */
+(() => {
+  'use strict';
+  const VM = window.VM;
+  const esc = VM.esc;
+  const icon = VM.icon;
+
+  // ---------- State ----------
+  function loadTheme() {
+    const saved = VM.lsGet('vm.theme', null);
+    const base = VM.themeFromPreset(saved && saved.preset ? saved.preset : 'VIBEMUSIC');
+    if (!saved || typeof saved !== 'object') return base;
+    const t = Object.assign(base, saved);
+    t.hudLayouts = (saved.hudLayouts && typeof saved.hudLayouts === 'object' && !Array.isArray(saved.hudLayouts)) ? saved.hudLayouts : {};
+    t.fontScale = VM.clamp(Number(t.fontScale) || 1, 0.8, 1.35);
+    t.buttonScale = VM.clamp(Number(t.buttonScale) || 1, 0.75, 1.35);
+    t.radius = VM.clamp(Number(t.radius) || 0, 0, 28);
+    t.cardRadius = VM.clamp(Number(t.cardRadius) || 0, 0, 28);
+    return t;
+  }
+
+  function getOfflineId() {
+    let id = VM.lsGet('vm.offlineId', null);
+    if (!id || !/^VM-[A-Z0-9]{6}$/.test(id)) {
+      id = 'VM-' + VM.uid6();
+      VM.lsSet('vm.offlineId', id);
+    }
+    return id;
+  }
+
+  function freshSocial() {
+    return {
+      items: [], loaded: false, loading: false, error: '',
+      query: '', results: [], searching: false, searched: false, searchError: '',
+      activePeer: null, messages: [], chatLoading: false, chatError: '',
+    };
+  }
+
+  const state = (VM.state = {
+    route: 'home',
+    currentViewRoute: null,
+    playerReturn: 'home',
+    scroll: {},
+    theme: loadTheme(),
+    charts: { region: 'Мир', items: [], loading: false, error: '' },
+    search: { query: '', items: [], loading: false, error: '', searched: false },
+    community: { items: [], loading: false, loaded: false, error: '' },
+    social: freshSocial(),
+    modal: null,
+    installPrompt: null,
+    online: navigator.onLine !== false,
+    offlineId: getOfflineId(),
+    chatTimer: null,
+    chatSig: '',
+    chatDraft: '',
+    sleepMinutes: 0,
+    sleepTimeout: null,
+  });
+
+  const ROUTES = ['home', 'charts', 'search', 'community', 'social', 'chat', 'themes', 'more', 'player'];
+
+  function saveTheme() { VM.lsSet('vm.theme', state.theme); }
+  function applyAndSaveTheme() { VM.applyTheme(state.theme); saveTheme(); }
+
+  // ---------- Render ----------
+  function render() {
+    VM.applyTheme(state.theme);
+    const topbar = document.getElementById('topbar');
+    if (topbar) topbar.innerHTML = VM.views.topbar();
+
+    const view = document.getElementById('view');
+    if (view) {
+      if (state.currentViewRoute) state.scroll[state.currentViewRoute] = window.scrollY;
+      const active = document.activeElement;
+      let activeId = '', selStart = null, selEnd = null, draftValue = null;
+      if (active && view.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
+        activeId = active.id || '';
+        if (activeId) {
+          draftValue = active.value;
+          try { selStart = active.selectionStart; selEnd = active.selectionEnd; } catch (_) {}
+        }
+      }
+      const isPlayer = state.route === 'player';
+      document.body.classList.toggle('player-open', isPlayer);
+      view.innerHTML = VM.views.routeView();
+      state.currentViewRoute = state.route;
+      // Restore in-progress typing inside the view (e.g. while audio events re-render).
+      if (activeId) {
+        const el = document.getElementById(activeId);
+        if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) {
+          if (draftValue != null && el.value !== draftValue) el.value = draftValue;
+          try {
+            el.focus({ preventScroll: true });
+            if (selStart != null && el.setSelectionRange) el.setSelectionRange(selStart, selEnd);
+          } catch (_) {}
+        }
+      }
+      const y = (isPlayer || state.route === 'chat') ? 0 : (state.scroll[state.route] || 0);
+      requestAnimationFrame(() => {
+        if (state.route === 'player' || state.route === 'chat') return;
+        try { window.scrollTo(0, y); } catch (_) {}
+      });
+    }
+
+    const mini = document.getElementById('mini-player');
+    if (mini) {
+      const miniHtml = VM.views.miniPlayer();
+      mini.classList.toggle('hidden', !miniHtml || state.route === 'player');
+      mini.innerHTML = miniHtml;
+    }
+    const nav = document.getElementById('bottom-nav');
+    if (nav) {
+      nav.innerHTML = VM.views.bottomNav();
+      nav.style.display = state.route === 'player' ? 'none' : '';
+    }
+    VM.updateProgressDom();
+    if (state.route === 'chat') scrollChat();
+  }
+
+  function scrollChat() {
+    const box = document.getElementById('chat-box');
+    if (box) box.scrollTop = box.scrollHeight;
+  }
+
+  // ---------- Data loading ----------
+  let chartReq = 0;
+  async function loadCharts(region) {
+    region = region || state.charts.region || 'Мир';
+    const req = ++chartReq;
+    state.charts.region = region;
+    state.charts.loading = true;
+    state.charts.error = '';
+    render();
+    try {
+      const items = await VM.fetchChart(region);
+      if (req !== chartReq) return;
+      state.charts.items = items;
+      state.charts.loading = false;
+      state.charts.error = '';
+      render();
+    } catch (e) {
+      if (req !== chartReq) return;
+      state.charts.loading = false;
+      state.charts.error = e.message || 'Не удалось загрузить чарт';
+      render();
+    }
+  }
+
+  let commReq = 0;
+  async function loadCommunity() {
+    const req = ++commReq;
+    state.community.loading = true;
+    state.community.error = '';
+    render();
+    try {
+      const items = await VM.fetchCommunity();
+      if (req !== commReq) return;
+      state.community.items = items;
+      state.community.loading = false;
+      state.community.loaded = true;
+      render();
+    } catch (e) {
+      if (req !== commReq) return;
+      state.community.loading = false;
+      state.community.loaded = true;
+      state.community.error = e.message || 'Не удалось загрузить общий чарт';
+      render();
+    }
+  }
+
+  let socialReq = 0;
+  async function loadSocial() {
+    if (!VM.isLoggedIn()) {
+      state.social.items = [];
+      state.social.loaded = false;
+      render();
+      return;
+    }
+    const req = ++socialReq;
+    state.social.loading = state.social.items.length === 0;
+    state.social.error = '';
+    render();
+    try {
+      const items = await VM.fetchFriends();
+      if (req !== socialReq) return;
+      state.social.items = items;
+      state.social.loaded = true;
+      state.social.loading = false;
+      state.social.error = '';
+      render();
+    } catch (e) {
+      if (req !== socialReq) return;
+      state.social.loading = false;
+      state.social.loaded = true;
+      state.social.error = e.message || 'Не удалось загрузить друзей';
+      render();
+    }
+  }
+
+  let msgReq = 0;
+  async function loadMessages(opts = {}) {
+    const peer = state.social.activePeer;
+    if (!peer || !VM.isLoggedIn()) return;
+    const req = ++msgReq;
+    if (!state.social.messages.length) {
+      state.social.chatLoading = true;
+      updateChatIfRoute();
+    }
+    try {
+      const msgs = await VM.fetchMessages(peer.id);
+      if (req !== msgReq) return;
+      const last = msgs.length ? msgs[msgs.length - 1] : null;
+      const sig = msgs.length + '|' + (last ? last.id + '|' + last.body.length + '|' + last.payloadJson.length : '');
+      state.social.chatLoading = false;
+      state.social.chatError = '';
+      if (opts.silent && sig === state.chatSig) return;
+      state.chatSig = sig;
+      state.social.messages = msgs;
+      updateChatIfRoute(true);
+    } catch (e) {
+      if (req !== msgReq) return;
+      state.social.chatLoading = false;
+      state.social.chatError = e.message || 'Ошибка загрузки сообщений';
+      updateChatIfRoute();
+    }
+  }
+
+  function updateChatIfRoute(scroll = false) {
+    if (state.route !== 'chat') return;
+    const box = document.getElementById('chat-box');
+    if (!box) { render(); return; }
+    box.innerHTML = VM.views.chatMessages();
+    if (scroll) box.scrollTop = box.scrollHeight;
+  }
+
+  function startChatPolling() {
+    stopChatPolling();
+    state.chatTimer = setInterval(() => {
+      if (state.route === 'chat' && state.social.activePeer && VM.isLoggedIn() && document.visibilityState !== 'hidden') {
+        loadMessages({ silent: true });
+      }
+    }, 4000);
+  }
+  function stopChatPolling() {
+    if (state.chatTimer) { clearInterval(state.chatTimer); state.chatTimer = null; }
+  }
+
+  // ---------- Search ----------
+  let searchTimer = null;
+  let searchSeq = 0;
+  function updateSearchResultsDom() {
+    const box = document.getElementById('search-results');
+    if (box) box.innerHTML = VM.views.searchResults();
+  }
+  async function runSearch() {
+    const q = String(state.search.query || '').trim();
+    if (!q) {
+      searchSeq++;
+      state.search.items = []; state.search.loading = false; state.search.error = ''; state.search.searched = false;
+      updateSearchResultsDom();
+      return;
+    }
+    const seq = ++searchSeq;
+    state.search.loading = true;
+    state.search.searched = true;
+    state.search.error = '';
+    updateSearchResultsDom();
+    try {
+      const items = await VM.searchItunes(q);
+      if (seq !== searchSeq) return;
+      state.search.items = items;
+      state.search.loading = false;
+    } catch (e) {
+      if (seq !== searchSeq) return;
+      state.search.items = [];
+      state.search.loading = false;
+      state.search.error = e.message || 'Ошибка поиска';
+    }
+    updateSearchResultsDom();
+  }
+
+  // ---------- Navigation ----------
+  function parseHash() {
+    const raw = location.hash.replace(/^#\/?/, '').split('?')[0];
+    return ROUTES.includes(raw) ? raw : 'home';
+  }
+
+  function navigate(route) {
+    if (!ROUTES.includes(route)) route = 'home';
+    if (route === 'player' && state.route !== 'player') state.playerReturn = state.route;
+    if (route === 'chat' && !state.social.activePeer) route = 'social';
+    if (location.hash === '#/' + route) handleRoute();
+    else location.hash = '#/' + route;
+  }
+
+  function onRouteEnter(route) {
+    if (route === 'home') {
+      if (!state.charts.items.length && !state.charts.loading) loadCharts(state.charts.region);
+      if (!state.community.loaded && !state.community.loading) loadCommunity();
+    } else if (route === 'charts') {
+      if (!state.charts.items.length && !state.charts.loading) loadCharts(state.charts.region);
+    } else if (route === 'community') {
+      loadCommunity();
+    } else if (route === 'social') {
+      if (VM.isLoggedIn()) loadSocial();
+    } else if (route === 'chat') {
+      if (state.social.activePeer) {
+        if (!state.social.messages.length) state.social.chatLoading = true;
+        loadMessages();
+        startChatPolling();
+      }
+    }
+  }
+
+  function handleRoute() {
+    let route = parseHash();
+    if (route === 'chat' && !state.social.activePeer) {
+      route = 'social';
+      try { history.replaceState(null, '', '#/social'); } catch (_) {}
+    }
+    const prev = state.route;
+    if (prev === 'chat' && route !== 'chat') stopChatPolling();
+    state.route = route;
+    render();
+    onRouteEnter(route);
+  }
+
+  // ---------- Helpers ----------
+  function statusMessage(msg, err) { VM.toast(msg, !!err); }
+
+  function applyPreset(name) {
+    if (!VM.PRESETS[name]) return;
+    const prevHud = state.theme.hudLayouts || {};
+    const prevLayout = state.theme.playerLayout || 'CLASSIC';
+    state.theme = VM.themeFromPreset(name);
+    state.theme.hudLayouts = prevHud;
+    state.theme.playerLayout = prevLayout;
+    applyAndSaveTheme();
+    render();
+    VM.toast('Оболочка: ' + VM.PRESETS[name].label);
+  }
+
+  function applyHudPreset(key) {
+    const preset = VM.HUD_PRESETS[key];
+    if (!preset) return;
+    const clone = {};
+    for (const [k, v] of Object.entries(preset.layouts)) clone[k] = Object.assign({}, v);
+    state.theme.hudLayouts = clone;
+    state.theme.playerLayout = key === 'classic' ? 'CLASSIC' : 'CUSTOM_HUD';
+    applyAndSaveTheme();
+    render();
+    VM.toast('HUD-пресет: ' + preset.name);
+  }
+
+  function syncThemeOutputs() {
+    const out = document.getElementById('vm2-out');
+    if (out) out.value = VM.exportVm2(state.theme);
+  }
+
+  function rangeOutText(key, v) {
+    if (key === 'fontScale' || key === 'buttonScale') return Math.round(v * 100) + '%';
+    return v + 'px';
+  }
+
+  function applyThemeFromString(code, silent) {
+    const t = VM.importVm2(code);
+    state.theme = t;
+    applyAndSaveTheme();
+    if (!silent) VM.toast('Тема применена' + (t.hudLayouts && Object.keys(t.hudLayouts).length ? ' (HUD-элементов: ' + Object.keys(t.hudLayouts).length + ')' : ''));
+  }
+
+  function resetSocial() {
+    stopChatPolling();
+    state.social = freshSocial();
+    state.chatSig = '';
+    state.chatDraft = '';
+  }
+
+  function afterLogin() {
+    state.social = freshSocial();
+    render();
+    if (state.route === 'social') loadSocial();
+  }
+
+  function findPeer(id) {
+    const s = state.social;
+    if (s.activePeer && s.activePeer.id === id) return s.activePeer;
+    const fromItems = (s.items || []).find((x) => x.peer.id === id);
+    if (fromItems) return fromItems.peer;
+    const fromResults = (s.results || []).find((x) => x.id === id);
+    return fromResults || null;
+  }
+
+  function findCommunity(id) {
+    return (state.community.items || []).find((x) => x.id === id) || null;
+  }
+
+  function findMessage(id) {
+    return (state.social.messages || []).find((m) => m.id === id) || null;
+  }
+
+  function playFromList(list, index) {
+    if (!list || !list.length) { VM.toast('Список треков пуст', true); return; }
+    const idx = VM.clamp(index, 0, list.length - 1);
+    const track = list[idx];
+    if (VM.player.current && VM.player.current.id === track.id && VM.player.current === track) { VM.togglePlay(); return; }
+    if (VM.player.current && VM.player.current.id === track.id) { VM.togglePlay(); return; }
+    VM.playQueue(list, idx);
+  }
+
+  function buildSharePayload(track) { return VM.modals.sharePayload(track); }
+
+  function openShareCommunity(trackId) {
+    const item = findCommunity(trackId);
+    if (!item) { VM.toast('Трек не найден', true); return; }
+    VM.modals.openShareTrack(VM.normalizeCommunityTrack(item));
+  }
+
+  function activeProfileForVmu() {
+    if (VM.isLoggedIn() && VM.profile) {
+      const p = VM.profile;
+      const obj = {
+        v: 2, id: VM.session.userId, publicId: p.publicId || '', username: p.username || 'user',
+        displayName: p.displayName || p.username || 'VibeMusic User', bio: p.bio || '',
+      };
+      if (p.avatarUrl) obj.avatarUrl = p.avatarUrl;
+      return obj;
+    }
+    return { v: 2, id: 'local_guest', publicId: state.offlineId, username: 'vibemusic_guest', displayName: 'Гость VibeMusic', bio: '' };
+  }
+
+  async function copyVmu() {
+    const code = 'VMU:' + VM.b64encodeUtf8(JSON.stringify(activeProfileForVmu()));
+    const ok = await VM.copyText(code);
+    VM.toast(ok ? 'Визитка VMU скопирована — отправьте её другу' : 'Не удалось скопировать', !ok);
+  }
+
+  function toggleFavorite() {
+    const cur = VM.player.current;
+    if (!cur) return;
+    let favs = VM.lsGet('vm.favorites', []) || [];
+    if (!Array.isArray(favs)) favs = [];
+    if (favs.includes(cur.id)) {
+      favs = favs.filter((x) => x !== cur.id);
+      VM.toast('Удалено из избранного');
+    } else {
+      favs.push(cur.id);
+      VM.toast('Добавлено в избранное');
+    }
+    VM.lsSet('vm.favorites', favs);
+    render();
+  }
+
+  function cycleSleepTimer() {
+    const seq = [0, 15, 30, 60];
+    const idx = seq.indexOf(state.sleepMinutes);
+    const next = seq[(idx + 1) % seq.length];
+    if (state.sleepTimeout) { clearTimeout(state.sleepTimeout); state.sleepTimeout = null; }
+    state.sleepMinutes = next;
+    if (next > 0) {
+      state.sleepTimeout = setTimeout(() => {
+        try { VM.getAudio().pause(); } catch (_) {}
+        state.sleepMinutes = 0; state.sleepTimeout = null;
+        VM.toast('Таймер сна: воспроизведение остановлено');
+        render();
+      }, next * 60000);
+      VM.toast('Таймер сна: ' + next + ' мин');
+    } else {
+      VM.toast('Таймер сна выключен');
+    }
+    render();
+  }
+
+  async function handleInstall() {
+    const prompt = state.installPrompt;
+    if (prompt) {
+      try {
+        prompt.prompt();
+        await prompt.userChoice;
+      } catch (_) {}
+      state.installPrompt = null;
+      render();
+    } else {
+      VM.modals.open({ type: 'install-help' });
+    }
+  }
+
+  async function afterSendChat() {
+    await loadMessages();
+    const box = document.getElementById('chat-box');
+    if (box) box.scrollTop = box.scrollHeight;
+  }
+
+  // ---------- Actions ----------
+  async function handleAction(action, el) {
+    switch (action) {
+      case 'nav': navigate(el.dataset.route || 'home'); break;
+      case 'top-account': if (VM.isLoggedIn()) navigate('more'); else VM.modals.openAuth('login'); break;
+      case 'open-auth': VM.modals.openAuth(el.dataset.mode === 'register' ? 'register' : 'login'); break;
+      case 'modal-close': VM.modals.close(); break;
+      case 'open-player':
+        if (!VM.player.current) { VM.toast('Сейчас ничего не играет'); break; }
+        if (state.route !== 'player') state.playerReturn = state.route;
+        navigate('player');
+        break;
+      case 'close-player': navigate(state.playerReturn && state.playerReturn !== 'player' ? state.playerReturn : 'home'); break;
+      case 'open-telegram': VM.openLink(VM.SUPPORT_TELEGRAM_URL); break;
+      case 'open-link': {
+        const url = String(el.dataset.url || '');
+        if (/^https?:\/\//i.test(url)) VM.openLink(url); else VM.toast('Некорректная ссылка', true);
+        break;
+      }
+      case 'install': await handleInstall(); break;
+      case 'open-install-help': VM.modals.open({ type: 'install-help' }); break;
+      case 'install-from-modal': VM.modals.close(); await handleInstall(); break;
+      case 'open-connection': VM.modals.open({ type: 'connection' }); break;
+      case 'open-about': VM.modals.open({ type: 'about' }); break;
+      case 'copy-modal-text': {
+        const ok = await VM.copyText(el.dataset.text || '');
+        VM.toast(ok ? 'Скопировано в буфер' : 'Не удалось скопировать', !ok);
+        break;
+      }
+      case 'copy-text': {
+        const text = el.dataset.text || '';
+        if (!text) break;
+        const ok = await VM.copyText(text);
+        VM.toast(ok ? 'Скопировано: ' + text : 'Не удалось скопировать', !ok);
+        break;
+      }
+      case 'copy-vmu': await copyVmu(); break;
+      case 'connection-reset':
+        VM.lsDel('vm.config');
+        VM.config = VM.loadConfig();
+        VM.modals.render();
+        VM.toast('Загружены значения из config.js');
+        break;
+
+      // Charts & search
+      case 'chart-region': loadCharts(el.dataset.region || 'Мир'); break;
+      case 'refresh-charts': loadCharts(state.charts.region); break;
+      case 'play-chart': {
+        const list = state.route === 'home' ? state.charts.items.slice(0, 5) : state.charts.items;
+        playFromList(list, parseInt(el.dataset.index || '0', 10));
+        break;
+      }
+      case 'play-chart-all':
+        if (!state.charts.items.length) { VM.toast('Чарт ещё не загружен', true); break; }
+        VM.playQueue(state.charts.items.slice(), 0);
+        break;
+      case 'play-search': playFromList(state.search.items, parseInt(el.dataset.index || '0', 10)); break;
+      case 'play-search-all':
+        if (!state.search.items.length) { VM.toast('Нет результатов для воспроизведения', true); break; }
+        VM.playQueue(state.search.items.slice(), 0);
+        break;
+      case 'share-chart': {
+        const t = state.charts.items[parseInt(el.dataset.index || '0', 10)];
+        if (t) await VM.modals.openShareTrack(t);
+        break;
+      }
+      case 'share-search': {
+        const t = state.search.items[parseInt(el.dataset.index || '0', 10)];
+        if (t) await VM.modals.openShareTrack(t);
+        break;
+      }
+
+      // Community
+      case 'open-publish':
+        if (!VM.isLoggedIn()) { VM.modals.openAuth('login'); VM.toast('Войдите в аккаунт, чтобы выложить трек', true); }
+        else VM.modals.open({ type: 'publish' });
+        break;
+      case 'refresh-community': loadCommunity(); break;
+      case 'play-community': {
+        const id = el.dataset.id;
+        const items = state.community.items || [];
+        let idx = items.findIndex((x) => x.id === id);
+        if (idx < 0) {
+          const one = findCommunity(id);
+          if (one) VM.playQueue([VM.normalizeCommunityTrack(one)], 0);
+          break;
+        }
+        const queue = items.map(VM.normalizeCommunityTrack);
+        playFromList(queue, idx);
+        break;
+      }
+      case 'share-community': await VM.modals.openShareTrack(VM.normalizeCommunityTrack(findCommunity(el.dataset.id) || { id: '', title: 'Трек', artist: '' })); break;
+      case 'report-community':
+        if (!VM.isLoggedIn()) { VM.modals.openAuth('login'); VM.toast('Войдите, чтобы отправить жалобу', true); break; }
+        VM.modals.open({ type: 'report', trackId: el.dataset.id });
+        break;
+
+      // Social
+      case 'refresh-social': loadSocial(); break;
+      case 'add-friend': {
+        const id = el.dataset.id;
+        await VM.sendFriendRequest(id);
+        state.social.results = state.social.results.map((p) => p);
+        VM.toast('Заявка в друзья отправлена');
+        await loadSocial();
+        const pr = document.getElementById('people-results');
+        if (pr) pr.innerHTML = VM.views.peopleResults();
+        break;
+      }
+      case 'accept-friend': {
+        await VM.acceptFriendRequest(el.dataset.id);
+        VM.toast('Теперь вы друзья!');
+        await loadSocial();
+        const pr = document.getElementById('people-results');
+        if (pr) pr.innerHTML = VM.views.peopleResults();
+        break;
+      }
+      case 'remove-friend': {
+        await VM.removeFriend(el.dataset.id);
+        VM.toast('Удалено из друзей');
+        await loadSocial();
+        const pr = document.getElementById('people-results');
+        if (pr) pr.innerHTML = VM.views.peopleResults();
+        break;
+      }
+      case 'open-chat': {
+        const peer = findPeer(el.dataset.id);
+        if (!peer) { VM.toast('Пользователь не найден', true); break; }
+        state.social.activePeer = peer;
+        state.social.messages = [];
+        state.social.chatLoading = true;
+        state.social.chatError = '';
+        state.chatSig = '';
+        state.chatDraft = '';
+        navigate('chat');
+        break;
+      }
+      case 'leave-chat': navigate('social'); break;
+      case 'chat-share-track': {
+        const peer = state.social.activePeer;
+        if (!peer) break;
+        const payload = VM.shareTrackPayload();
+        if (!payload) { VM.toast('Сейчас ничего не играет — включите трек, чтобы поделиться', true); break; }
+        await VM.sendMessage(peer.id, payload.artist + ' — ' + payload.title, 'TRACK', JSON.stringify(payload));
+        VM.toast('Трек отправлен в чат');
+        await afterSendChat();
+        break;
+      }
+      case 'chat-share-theme': {
+        const peer = state.social.activePeer;
+        if (!peer) break;
+        await VM.sendMessage(peer.id, 'Тема VibeMusic (VM2)', 'THEME', VM.exportVm2(state.theme));
+        VM.toast('Тема VM2 отправлена в чат');
+        await afterSendChat();
+        break;
+      }
+      case 'chat-apply-theme': {
+        const msg = findMessage(el.dataset.id);
+        if (!msg) break;
+        try {
+          applyThemeFromString(msg.payloadJson || msg.body);
+          render();
+        } catch (e) { VM.toast(e.message || 'Не удалось применить тему', true); }
+        break;
+      }
+      case 'chat-play-track': {
+        const msg = findMessage(el.dataset.id);
+        if (!msg) break;
+        const track = VM.buildSharedTrack(msg);
+        VM.playQueue([track], 0);
+        break;
+      }
+      case 'chat-copy': {
+        const msg = findMessage(el.dataset.id);
+        if (!msg) break;
+        const ok = await VM.copyText(msg.payloadJson || msg.body);
+        VM.toast(ok ? 'Скопировано' : 'Не удалось скопировать', !ok);
+        break;
+      }
+
+      // Themes
+      case 'preset-apply': applyPreset(el.dataset.preset); break;
+      case 'theme-reset':
+        state.theme = VM.themeFromPreset('VIBEMUSIC');
+        applyAndSaveTheme();
+        render();
+        VM.toast('Оформление сброшено к VibeMusic');
+        break;
+      case 'theme-export-copy': {
+        const ok = await VM.copyText(VM.exportVm2(state.theme));
+        VM.toast(ok ? 'Код VM2 скопирован в буфер' : 'Не удалось скопировать', !ok);
+        break;
+      }
+      case 'theme-share-modal': await VM.modals.openShareTheme(); break;
+
+      // Account
+      case 'logout':
+        await VM.logout();
+        resetSocial();
+        VM.toast('Вы вышли из аккаунта');
+        if (state.route === 'chat' || state.route === 'social') navigate('home');
+        else render();
+        break;
+      case 'open-edit-profile':
+        if (!VM.isLoggedIn()) { VM.modals.openAuth('login'); break; }
+        VM.modals.open({ type: 'profile-edit' });
+        break;
+      case 'delete-account':
+        if (!VM.isLoggedIn()) break;
+        VM.modals.open({ type: 'delete-account' });
+        break;
+
+      // Auth modal
+      case 'auth-tab': {
+        const m = state.modal;
+        if (!m || m.type !== 'auth') break;
+        m.step = el.dataset.tab === 'register' ? 'register' : 'login';
+        VM.modals.render();
+        break;
+      }
+      case 'resend-otp': await VM.modals.resendOtp(el); break;
+      case 'auth-change-email': {
+        const m = state.modal;
+        if (!m || m.type !== 'auth') break;
+        state.modal = { type: 'auth', step: m.mode === 'login' ? 'login' : 'register', mode: 'login', email: '', meta: null };
+        VM.modals.render();
+        break;
+      }
+      case 'send-track-to': {
+        const m = state.modal;
+        if (!m || m.type !== 'share-track' || !m.track) break;
+        const peerId = el.dataset.peerId;
+        const payload = buildSharePayload(m.track);
+        await VM.sendMessage(peerId, payload.artist + ' — ' + payload.title, 'TRACK', JSON.stringify(payload));
+        VM.modals.close();
+        VM.toast('Трек отправлен в чат');
+        if (state.route === 'chat' && state.social.activePeer && state.social.activePeer.id === peerId) await loadMessages();
+        break;
+      }
+      case 'send-theme-to': {
+        const m = state.modal;
+        if (!m || m.type !== 'share-theme') break;
+        const peerId = el.dataset.peerId;
+        await VM.sendMessage(peerId, 'Тема VibeMusic (VM2)', 'THEME', m.code || VM.exportVm2(state.theme));
+        VM.modals.close();
+        VM.toast('Тема VM2 отправлена в чат');
+        if (state.route === 'chat' && state.social.activePeer && state.social.activePeer.id === peerId) await loadMessages();
+        break;
+      }
+
+      // Player controls
+      case 'player-toggle': await VM.togglePlay(); break;
+      case 'player-next': VM.next(); break;
+      case 'player-prev': VM.prev(); break;
+      case 'player-shuffle':
+        VM.toggleShuffle();
+        VM.toast(VM.player.shuffle ? 'Перемешивание включено' : 'Перемешивание выключено');
+        break;
+      case 'player-repeat': {
+        VM.cycleRepeat();
+        const labels = { all: 'Повтор всех треков', one: 'Повтор одного трека', off: 'Повтор выключен' };
+        VM.toast(labels[VM.player.repeat] || '');
+        break;
+      }
+      case 'player-share':
+        if (!VM.player.current) { VM.toast('Сейчас ничего не играет', true); break; }
+        await VM.modals.openShareTrack(VM.player.current);
+        break;
+      case 'player-speed': VM.cycleSpeed(); break;
+      case 'player-timer': cycleSleepTimer(); break;
+      case 'player-favorite': toggleFavorite(); break;
+      case 'player-toast': VM.toast(el.dataset.msg || ''); break;
+      default: break;
+    }
+  }
+
+  // ---------- Events ----------
+  function bindEvents() {
+    document.addEventListener('click', async (e) => {
+      if (e.target && e.target.classList && e.target.classList.contains('sheet-backdrop')) {
+        VM.modals.close();
+        return;
+      }
+      const el = e.target.closest ? e.target.closest('[data-action]') : null;
+      if (!el) return;
+      if (el.disabled) return;
+      e.preventDefault();
+      try {
+        await handleAction(el.dataset.action, el);
+      } catch (err) {
+        VM.toast((err && err.message) || 'Произошла ошибка', true);
+      }
+    });
+
+    document.addEventListener('submit', async (e) => {
+      const form = e.target.closest ? e.target.closest('form[data-form]') : null;
+      if (!form) return;
+      e.preventDefault();
+      const kind = form.dataset.form;
+      try {
+        if (kind === 'search-form') {
+          const input = form.querySelector('[name=q]');
+          state.search.query = input ? input.value : '';
+          clearTimeout(searchTimer);
+          await runSearch();
+          return;
+        }
+        if (kind === 'people-search') {
+          if (!VM.isLoggedIn()) { VM.modals.openAuth('login'); return; }
+          const fd = new FormData(form);
+          const q = String(fd.get('q') || '').trim();
+          state.social.query = q;
+          state.social.searched = true;
+          state.social.searching = true;
+          state.social.searchError = '';
+          state.social.error = '';
+          state.social.results = [];
+          const box = document.getElementById('people-results');
+          if (box) box.innerHTML = VM.views.peopleResults();
+          try {
+            const results = await VM.searchPeople(q);
+            state.social.results = results;
+            state.social.searching = false;
+          } catch (err) {
+            state.social.searching = false;
+            state.social.results = [];
+            state.social.error = err.message || 'Ошибка поиска';
+          }
+          if (box) box.innerHTML = VM.views.peopleResults();
+          return;
+        }
+        if (kind === 'chat-send') {
+          const peer = state.social.activePeer;
+          if (!peer) return;
+          const input = form.querySelector('[name=message]');
+          const text = String(input ? input.value : '').trim();
+          if (!text) return;
+          if (!VM.isLoggedIn()) { VM.modals.openAuth('login'); return; }
+          const btn = form.querySelector('button[type=submit]');
+          if (btn) btn.disabled = true;
+          try {
+            await VM.sendMessage(peer.id, text, 'TEXT', '');
+            if (input) input.value = '';
+            state.chatDraft = '';
+            await afterSendChat();
+          } finally { if (btn) btn.disabled = false; }
+          return;
+        }
+        if (kind === 'theme-import') {
+          const fd = new FormData(form);
+          try {
+            applyThemeFromString(String(fd.get('code') || ''));
+            render();
+          } catch (err) { VM.toast(err.message || 'Не удалось импортировать тему', true); }
+          return;
+        }
+        const handled = await VM.modals.onSubmit(kind, form);
+        if (!handled) return;
+      } catch (err) {
+        VM.toast((err && err.message) || 'Произошла ошибка', true);
+      }
+    });
+
+    document.addEventListener('input', (e) => {
+      const t = e.target;
+      if (!t) return;
+      if (t.id === 'search-input') {
+        state.search.query = t.value;
+        clearTimeout(searchTimer);
+        const q = t.value.trim();
+        if (!q) { state.search.query = ''; runSearch(); return; }
+        searchTimer = setTimeout(() => { runSearch(); }, 550);
+        return;
+      }
+      if (t.id === 'chat-input') { state.chatDraft = t.value; return; }
+      if (t.dataset && t.dataset.playerSeek !== undefined) {
+        VM.seekToFraction((Number(t.value) || 0) / 100);
+        return;
+      }
+      if (t.dataset && t.dataset.playerVolume !== undefined) {
+        VM.setVolume(Number(t.value));
+        return;
+      }
+      if (t.dataset && t.dataset.themeColor) {
+        const key = t.dataset.themeColor;
+        const argb = VM.cssToArgb(t.value);
+        if (argb == null || !(key in state.theme)) return;
+        state.theme[key] = argb;
+        applyAndSaveTheme();
+        const line = t.closest ? t.closest('.color-line') : null;
+        if (line) {
+          const spans = line.querySelectorAll('span');
+          if (spans.length) spans[spans.length - 1].textContent = t.value.toUpperCase();
+        }
+        syncThemeOutputs();
+        return;
+      }
+      if (t.dataset && t.dataset.themeRange) {
+        const key = t.dataset.themeRange;
+        let v = Number(t.value);
+        if (!isFinite(v)) return;
+        if (key === 'radius' || key === 'cardRadius') v = Math.round(v);
+        state.theme[key] = v;
+        applyAndSaveTheme();
+        const out = document.querySelector('[data-range-out="' + key + '"]');
+        if (out) out.textContent = rangeOutText(key, v);
+        syncThemeOutputs();
+        return;
+      }
+    });
+
+    document.addEventListener('change', (e) => {
+      const t = e.target;
+      if (!t) return;
+      if (t.dataset && t.dataset.themeSelect) {
+        const key = t.dataset.themeSelect;
+        if (!(key in state.theme)) return;
+        state.theme[key] = t.value;
+        applyAndSaveTheme();
+        render();
+        return;
+      }
+      if (t.matches && t.matches('[data-hud-preset]')) {
+        if (t.value !== 'custom') applyHudPreset(t.value);
+        return;
+      }
+      if (t.dataset && (t.dataset.themeColor || t.dataset.themeRange)) {
+        syncThemeOutputs();
+        return;
+      }
+    });
+
+    window.addEventListener('hashchange', handleRoute);
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      state.installPrompt = e;
+      render();
+    });
+    window.addEventListener('appinstalled', () => {
+      state.installPrompt = null;
+      VM.toast('VibeMusic установлен на устройство!');
+      render();
+    });
+    window.addEventListener('online', () => { state.online = true; render(); VM.toast('Соединение восстановлено'); });
+    window.addEventListener('offline', () => { state.online = false; render(); VM.toast('Нет сети — доступен офлайн-интерфейс', true); });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && state.route === 'chat' && VM.isLoggedIn() && state.social.activePeer) {
+        loadMessages({ silent: true });
+      }
+    });
+  }
+
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    const doRegister = () => {
+      navigator.serviceWorker.register('./sw.js').then(() => {
+        // registration success; next render shows active state
+      }).catch(() => {});
+    };
+    if (document.readyState === 'complete') doRegister();
+    else window.addEventListener('load', doRegister);
+    if (navigator.serviceWorker.addEventListener) {
+      navigator.serviceWorker.addEventListener('controllerchange', () => { if (state.currentViewRoute) render(); });
+    }
+  }
+
+  // ---------- Boot ----------
+  function init() {
+    VM.applyTheme(state.theme);
+    VM.initPlayer();
+    VM.onPlayerChange = () => { render(); };
+    bindEvents();
+    registerServiceWorker();
+
+    // Direct link #/player with empty queue falls back to home.
+    if (parseHash() === 'player' && !VM.player.current) {
+      try { history.replaceState(null, '', '#/home'); } catch (_) {}
+    }
+    handleRoute();
+
+    if (VM.isLoggedIn() && VM.isConfigured()) {
+      VM.restoreAuth().then((profile) => {
+        if (profile) {
+          if (state.route === 'social') loadSocial();
+          else render();
+        } else {
+          render();
+        }
+      }).catch(() => {});
+    }
+  }
+
+  VM.app = {
+    render, navigate, loadCharts, loadCommunity, loadSocial, loadMessages,
+    resetSocial, afterLogin,
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
