@@ -261,6 +261,9 @@ class SupabaseLibrarySyncClient {
                 "&provider=eq.${enc(provider)}&provider_track_id=eq.${enc(providerTrackId)}"
         )
         if (existing != null) {
+            check(existing.isNull("deleted_at")) {
+                "Track was deleted in the cloud library; stale upload was blocked"
+            }
             val id = existing.getString("id")
             val body = JSONObject()
                 .put("title", requiredText(payload, "title"))
