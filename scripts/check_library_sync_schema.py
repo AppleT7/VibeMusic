@@ -110,16 +110,22 @@ for token in staging_required:
 
 # Favourite resurrection is valid only while its referenced track is still active.
 tombstones_start = staging_test.find("    tombstones = (")
-favorite_restore_at = staging_test.find('        if table == "user_library_favorites":', tombstones_start)
+favorite_tuple_at = staging_test.find('        ("user_library_favorites",', tombstones_start)
+track_tuple_at = staging_test.find('        ("user_library_tracks", {"id": "eq." + track_id', tombstones_start)
+loop_start = staging_test.find("    for table, filters, _, _ in tombstones:", tombstones_start)
+favorite_restore_at = staging_test.find('        if table == "user_library_favorites":', loop_start)
 favorite_redelete_at = staging_test.find("            favorite_redeleted = rows(", favorite_restore_at)
-track_tombstone_at = staging_test.find(
-    '        ("user_library_tracks", {"id": "eq." + track_id',
-    tombstones_start,
-)
-if min(tombstones_start, favorite_restore_at, favorite_redelete_at, track_tombstone_at) < 0:
+loop_end = staging_test.find("    # A client may explicitly add", loop_start)
+if min(
+    tombstones_start, favorite_tuple_at, track_tuple_at, loop_start,
+    favorite_restore_at, favorite_redelete_at, loop_end
+) < 0:
     raise SystemExit("Staging favourite restoration ordering checks are missing")
-if not (tombstones_start < favorite_restore_at < favorite_redelete_at < track_tombstone_at):
-    raise SystemExit("Favourite restoration must complete before its parent track is tombstoned")
+if not (
+    tombstones_start < favorite_tuple_at < track_tuple_at < loop_start
+    < favorite_restore_at < favorite_redelete_at < loop_end
+):
+    raise SystemExit("Favourite restoration must complete inside the tombstone loop before track deletion")
 if re.search(r'api\.request\(\s*(?:token_a|token_b)\s*,\s*"DELETE"', staging_test):
     raise SystemExit("The staging smoke test must use tombstones, never physical DELETE")
 if "service_role" in staging_test.lower() and "service-role tokens are forbidden" not in staging_test:
