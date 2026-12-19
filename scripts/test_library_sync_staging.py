@@ -7,6 +7,7 @@ also verifies the change-feed delete protocol.
 """
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import sys
@@ -152,6 +153,29 @@ def main() -> int:
           "User B access token does not match User B ID")
 
     api = SupabaseRest(base_url, anon_key)
+    cleanup_rows: list[tuple[str, str, str, str]] = []
+
+    def remember_for_cleanup(token: str, table: str, key_column: str, row_id: str) -> None:
+        cleanup_rows.append((token, table, key_column, row_id))
+
+    def tombstone_created_rows() -> None:
+        for cleanup_token, table, key_column, row_id in reversed(cleanup_rows):
+            try:
+                api.request(
+                    cleanup_token,
+                    "PATCH",
+                    table,
+                    filters={key_column: "eq." + row_id, "deleted_at": "is.null"},
+                    select="deleted_at",
+                    body={"deleted_at": datetime.now(timezone.utc).isoformat()},
+                )
+            except Exception:
+                # Best effort only: keep the original smoke-test failure as the primary error.
+                print(f"WARNING: Could not tombstone a staging test row in {table}.", file=sys.stderr)
+
+    # Also run on assertion/network failures so partial tests do not leave active rows.
+    atexit.register(tombstone_created_rows)
+
     test_id = uuid.uuid4()
     provider_track_id = str(test_id)
     track_title = f"VibeMusic staging smoke {test_id.hex[:10]}"
@@ -200,6 +224,7 @@ def main() -> int:
         },
     ), "track")
     track_id = canonical_uuid(str(track["id"]), "Created track ID")
+    remember_for_cleanup(token_a, "user_library_tracks", "id", track_id)
     check(track.get("user_id") == user_a, "The server did not stamp User A onto the inserted track")
     check(int(track.get("server_revision", 0)) > baseline_revision, "The track did not receive a server revision")
 
@@ -215,6 +240,7 @@ def main() -> int:
         },
     ), "User B track")
     user_b_cloud_track_id = canonical_uuid(str(user_b_track["id"]), "User B track ID")
+    remember_for_cleanup(token_b, "user_library_tracks", "id", user_b_cloud_track_id)
     check(user_b_track.get("user_id") == user_b, "The server did not stamp User B onto User B's own row")
 
     own_a_state = one(api.request(
@@ -262,6 +288,7 @@ def main() -> int:
         select="track_id,user_id,server_revision,deleted_at",
         body={"track_id": track_id},
     ), "favorite")
+    remember_for_cleanup(token_a, "user_library_favorites", "track_id", track_id)
     check(favorite.get("user_id") == user_a and favorite.get("track_id") == track_id,
           "The favorite row was not scoped to User A")
 
@@ -270,6 +297,7 @@ def main() -> int:
         select="id,user_id,name,server_revision,deleted_at",
         body={"id": playlist_id, "name": "Staging sync smoke"},
     ), "playlist")
+    remember_for_cleanup(token_a, "user_library_playlists", "id", playlist_id)
     check(playlist.get("user_id") == user_a, "The playlist was not scoped to User A")
 
     item = one(api.request(
@@ -277,6 +305,7 @@ def main() -> int:
         select="id,user_id,playlist_id,track_id,position,server_revision,deleted_at",
         body={"id": item_id, "playlist_id": playlist_id, "track_id": track_id, "position": 1024},
     ), "playlist item")
+    remember_for_cleanup(token_a, "user_library_playlist_items", "id", item_id)
     check(item.get("playlist_id") == playlist_id and item.get("track_id") == track_id,
           "The playlist item references the wrong parent rows")
 
@@ -291,6 +320,7 @@ def main() -> int:
             "completed": False,
         },
     ), "history event")
+    remember_for_cleanup(token_a, "user_library_history", "id", history_id)
     check(history.get("user_id") == user_a, "The history event was not scoped to User A")
 
     print("3/6 Verify revision order, change-feed payloads and idempotent constraints.")
