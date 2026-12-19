@@ -175,6 +175,7 @@ jobs:
           test -n "${SUPABASE_STAGING_ANON_KEY}"
           node --test web-pwa/tests/*.test.cjs
           python3 scripts/check_library_sync_schema.py
+          python3 scripts/check_staging_build_isolation.py
           python3 - <<'PY'
           import json, os, pathlib, urllib.parse
           url = os.environ["SUPABASE_STAGING_URL"].strip().rstrip("/")
