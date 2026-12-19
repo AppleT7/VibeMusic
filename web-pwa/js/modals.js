@@ -96,7 +96,7 @@
     return `<h2>${isReg ? 'Регистрация в VibeMusic' : 'Вход в VibeMusic'}</h2>
       <p class="note" style="margin-top:4px">${isReg
         ? 'После регистрации на почту придёт код подтверждения. Пароль — не короче 6 символов.'
-        : 'Вход по Email и паролю с обязательным кодом 2FA на почту.'}</p>
+        : 'Введите почту и пароль. Мы отправим код подтверждения на почту.'}</p>
       <div class="auth-tabs" style="margin-top:12px">
         <button type="button" class="${!isReg ? 'active' : ''}" data-action="auth-tab" data-tab="login">Вход</button>
         <button type="button" class="${isReg ? 'active' : ''}" data-action="auth-tab" data-tab="register">Регистрация</button>
@@ -162,22 +162,6 @@
       <p class="note" style="margin-top:8px">Ваш публичный ID: <b>${esc(p.publicId || 'VM-...')}</b> (генерируется автоматически и не меняется).</p>`;
   }
 
-  function connectionHtml() {
-    const cfg = VM.config || {};
-    return `<h2>Подключение Supabase</h2>
-      <p class="note" style="margin-top:4px">По умолчанию ключи подставляются из <code>config.js</code> (генерируется GitHub Actions из секретов). Здесь можно переопределить их локально в браузере.</p>
-      <form class="stack" data-form="connection-form" style="margin-top:12px">
-        <div class="field"><label>Supabase URL</label>
-          <input class="input" name="supabaseUrl" type="url" required placeholder="https://xxxx.supabase.co" value="${esc(cfg.supabaseUrl || '')}"></div>
-        <div class="field"><label>Publishable / anon key</label>
-          <input class="input mono" name="supabaseAnonKey" type="text" required placeholder="sb_publishable_…" value="${esc(cfg.supabaseAnonKey || '')}"></div>
-        <div class="alert error hidden js-modal-error"></div>
-        <button class="btn primary block" type="submit">Сохранить и проверить</button>
-        <button class="btn small block" type="button" data-action="connection-reset">Сбросить к config.js</button>
-      </form>
-      <p class="note" style="margin-top:9px">Ключ <code>sb_publishable_…</code> передаётся только в заголовке <code>apikey</code> и никогда — как <code>Authorization: Bearer</code>.</p>`;
-  }
-
   function reportHtml(m) {
     const t = (VM.state.community.items || []).find((x) => x.id === m.trackId);
     return `<h2>Пожаловаться на трек</h2>
@@ -199,7 +183,7 @@
 
   function deleteAccountHtml() {
     return `<h2 style="color:#f87171">Удалить аккаунт навсегда?</h2>
-      <div class="alert error" style="margin-top:9px">Профиль, друзья, сообщения и публикации будут удалены без возможности восстановления через RPC <code>delete_my_account()</code>.</div>
+      <div class="alert error" style="margin-top:9px">Профиль, друзья, сообщения и публикации будут удалены без возможности восстановления.</div>
       <form class="stack" data-form="delete-account-form" style="margin-top:12px">
         <div class="field"><label>Введите слово <b>УДАЛИТЬ</b> для подтверждения</label>
           <input class="input" name="confirm" required autocomplete="off" placeholder="УДАЛИТЬ"></div>
@@ -260,7 +244,7 @@
       <div class="stack" style="gap:0;margin-top:10px">
         <div class="kv"><span>Чарты</span><span>iTunes / Apple Music топ-50</span></div>
         <div class="kv"><span>Поиск</span><span>iTunes (превью 30 сек)</span></div>
-        <div class="kv"><span>Общий чарт</span><span>Supabase Storage + RLS</span></div>
+        <div class="kv"><span>Общий чарт</span><span>Загрузка треков авторов</span></div>
         <div class="kv"><span>Аккаунт</span><span>Email + 2FA OTP</span></div>
         <div class="kv"><span>ID профиля</span><span>VM-XXXXXX</span></div>
         <div class="kv"><span>Темы</span><span>VM2: (совместимы с Android/Desktop/iOS)</span></div>
@@ -281,7 +265,6 @@
       case 'auth': body = authHtml(m); label = 'Аккаунт VibeMusic'; break;
       case 'publish': body = publishHtml(); label = 'Выложить трек'; break;
       case 'profile-edit': body = profileEditHtml(); label = 'Профиль'; break;
-      case 'connection': body = connectionHtml(); label = 'Подключение Supabase'; break;
       case 'report': body = reportHtml(m); label = 'Жалоба'; break;
       case 'delete-account': body = deleteAccountHtml(); label = 'Удаление аккаунта'; break;
       case 'share-track': body = shareTrackHtml(m); label = 'Поделиться треком'; break;
@@ -460,30 +443,6 @@
         VM.toast('Профиль сохранён');
         if (st().route === 'social') app().loadSocial();
       } catch (e) { setError(e.message || String(e)); VM.toast(e.message || 'Ошибка сохранения', true); busy(btn, false); }
-      return true;
-    }
-    if (kind === 'connection-form') {
-      const fd = new FormData(form);
-      const btn = form.querySelector('button[type=submit]');
-      const url = String(fd.get('supabaseUrl') || '').trim().replace(/\/+$/, '');
-      const key = String(fd.get('supabaseAnonKey') || '').trim();
-      if (!/^https?:\/\//i.test(url)) { setError('URL должен начинаться с https://'); return true; }
-      if (key.length < 20) { setError('Ключ слишком короткий'); return true; }
-      const prev = VM.config || {};
-      VM.lsSet('vm.config', { supabaseUrl: url, supabaseAnonKey: key });
-      VM.config = VM.loadConfig();
-      if (prev.supabaseUrl !== url || prev.supabaseAnonKey !== key) {
-        VM.clearSession();
-        app().resetSocial();
-      }
-      close();
-      app().render();
-      VM.toast('Настройки сохранены. Проверяем подключение…');
-      busy(btn, false);
-      try {
-        await VM.testConnection();
-        VM.toast('Подключение к Supabase работает');
-      } catch (e) { VM.toast('Не удалось подключиться: ' + (e.message || 'ошибка'), true); }
       return true;
     }
     if (kind === 'report-form') {

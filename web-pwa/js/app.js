@@ -2,6 +2,7 @@
 (() => {
   'use strict';
   const VM = window.VM;
+  VM.DONATE_URL = VM.DONATE_URL || 'https://boosty.to/vibemusic';
   const esc = VM.esc;
   const icon = VM.icon;
 
@@ -19,14 +20,6 @@
     return t;
   }
 
-  function getOfflineId() {
-    let id = VM.lsGet('vm.offlineId', null);
-    if (!id || !/^VM-[A-Z0-9]{6}$/.test(id)) {
-      id = 'VM-' + VM.uid6();
-      VM.lsSet('vm.offlineId', id);
-    }
-    return id;
-  }
 
   function freshSocial() {
     return {
@@ -49,7 +42,6 @@
     modal: null,
     installPrompt: null,
     online: navigator.onLine !== false,
-    offlineId: getOfflineId(),
     chatTimer: null,
     chatSig: '',
     chatDraft: '',
@@ -426,7 +418,7 @@
       if (p.avatarUrl) obj.avatarUrl = p.avatarUrl;
       return obj;
     }
-    return { v: 2, id: 'local_guest', publicId: state.offlineId, username: 'vibemusic_guest', displayName: 'Гость VibeMusic', bio: '' };
+    return { v: 2, id: 'local_guest', username: 'vibemusic_guest', displayName: 'Гость VibeMusic', bio: '' };
   }
 
   async function copyVmu() {
@@ -505,6 +497,7 @@
         break;
       case 'close-player': navigate(state.playerReturn && state.playerReturn !== 'player' ? state.playerReturn : 'home'); break;
       case 'open-telegram': VM.openLink(VM.SUPPORT_TELEGRAM_URL); break;
+      case 'open-donate': VM.openLink(VM.DONATE_URL); break;
       case 'open-link': {
         const url = String(el.dataset.url || '');
         if (/^https?:\/\//i.test(url)) VM.openLink(url); else VM.toast('Некорректная ссылка', true);
@@ -513,7 +506,6 @@
       case 'install': await handleInstall(); break;
       case 'open-install-help': VM.modals.open({ type: 'install-help' }); break;
       case 'install-from-modal': VM.modals.close(); await handleInstall(); break;
-      case 'open-connection': VM.modals.open({ type: 'connection' }); break;
       case 'open-about': VM.modals.open({ type: 'about' }); break;
       case 'copy-modal-text': {
         const ok = await VM.copyText(el.dataset.text || '');
@@ -528,12 +520,6 @@
         break;
       }
       case 'copy-vmu': await copyVmu(); break;
-      case 'connection-reset':
-        VM.lsDel('vm.config');
-        VM.config = VM.loadConfig();
-        VM.modals.render();
-        VM.toast('Загружены значения из config.js');
-        break;
 
       // Charts & search
       case 'chart-region': loadCharts(el.dataset.region || 'Мир'); break;

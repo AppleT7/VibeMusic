@@ -101,7 +101,7 @@
           <div class="row wrap">
             <div class="grow">
               <h3>Аккаунт VibeMusic</h3>
-              <p class="note" style="margin-top:4px">Вход по Email + паролю с обязательным кодом 2FA на почту. Ваш публичный ID <b>${esc(s.offlineId)}</b> (офлайн).</p>
+              <p class="note" style="margin-top:4px">Вход по почте и паролю с кодом подтверждения на почту.</p>
             </div>
             <button class="btn primary small" type="button" data-action="open-auth" data-mode="login">Войти</button>
             <button class="btn small" type="button" data-action="open-auth" data-mode="register">Регистрация</button>
@@ -634,15 +634,14 @@
             <div class="friend-avatar">${icon('user')}</div>
             <div class="grow">
               <h3>Гость</h3>
-              <div class="track-artist">Офлайн-режим плеера</div>
-              <div class="track-sub">Локальный ID: ${esc(VM.state.offlineId)}</div>
+              <div class="track-artist">Гостевой режим</div>
+              <div class="track-sub">Войдите, чтобы получить профиль</div>
             </div>
           </div>
           <p class="note" style="margin-top:10px">Войдите, чтобы получить облачный профиль с ID <b>VM-XXXXXX</b>, друзьями, чатом и публикацией треков. Вход защищён обязательным кодом 2FA на почту.</p>
           <div class="row wrap" style="margin-top:11px">
             <button class="btn small primary" type="button" data-action="open-auth" data-mode="login">Войти</button>
             <button class="btn small" type="button" data-action="open-auth" data-mode="register">Регистрация</button>
-            <button class="btn small ghost" type="button" data-action="copy-text" data-text="${esc(VM.state.offlineId)}">${icon('copy')} Копировать ID</button>
           </div>
         </section>`;
 
@@ -664,7 +663,7 @@
           ${tile('friends', 'Друзья и чат', 'VM-XXXXXX, VMU, треки и темы', 'nav', 'data-route="social"')}
           ${tile('install', 'Установить PWA', 'На iPhone и Android', 'install')}
           ${tile('telegram', 'Поддержка', '@VAYRO012 в Telegram', 'open-telegram')}
-          ${tile('settings', 'Подключение Supabase', 'URL и publishable key', 'open-connection')}
+          ${tile('heart', 'Поддержать автора', 'Добровольная поддержка VibeMusic', 'open-donate')}
           ${tile('info', 'О приложении', 'VibeMusic PWA v' + VM.APP_VERSION, 'open-about')}
         </div>
       </section>
@@ -675,7 +674,6 @@
           <span class="badge ${online ? '' : 'warn'}">${online ? 'Онлайн' : 'Офлайн'}</span>
         </div>
         <div class="kv"><span>Режим</span><span>${window.matchMedia('(display-mode: standalone)').matches ? 'Установлено (standalone)' : 'Браузер'}</span></div>
-        <div class="kv"><span>Supabase</span><span>${VM.isConfigured() ? 'Настроен' : 'Не настроен'}</span></div>
         <div class="kv"><span>Аккаунт</span><span>${logged ? 'Вход выполнен' : 'Гость'}</span></div>
         <div class="kv"><span>Сервис-воркер</span><span>${('serviceWorker' in navigator) && navigator.serviceWorker.controller ? 'Активен (офлайн-кэш)' : 'Регистрация…'}</span></div>
         <p class="note" style="margin-top:10px">iPhone: Safari → «Поделиться» → «На экран “Домой”» — приложение откроется на весь экран без сертификатов и переустановок.</p>
@@ -683,7 +681,7 @@
 
       ${logged ? `<section class="card" style="border-color: color-mix(in srgb, #f87171 35%, transparent)">
         <h3 style="color:#f87171">Удаление аккаунта</h3>
-        <p class="note" style="margin:6px 0 10px">Безвозвратно удаляет профиль, друзей, сообщения и треки через защищённую RPC-функцию <code>delete_my_account()</code>.</p>
+        <p class="note" style="margin:6px 0 10px">Безвозвратно удаляет профиль, друзей, сообщения и треки.</p>
         <button class="btn small danger" type="button" data-action="delete-account">${icon('trash')} Удалить аккаунт</button>
       </section>` : ''}
 

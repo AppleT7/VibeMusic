@@ -5,12 +5,11 @@
 
   // ---------- Config & session ----------
   VM.loadConfig = () => {
+    // Server connection is baked into config.js at build/deploy time; no user-facing setup.
     const base = window.VIBEMUSIC_CONFIG || {};
-    const saved = VM.lsGet('vm.config', null) || {};
-    const pick = (k) => String((saved[k] != null ? saved[k] : (base[k] != null ? base[k] : '')) || '').trim();
     return {
-      supabaseUrl: pick('supabaseUrl').replace(/\/+$/, ''),
-      supabaseAnonKey: pick('supabaseAnonKey'),
+      supabaseUrl: String(base.supabaseUrl || '').trim().replace(/\/+$/, ''),
+      supabaseAnonKey: String(base.supabaseAnonKey || '').trim(),
     };
   };
   VM.isConfigured = (cfg) => {
@@ -65,7 +64,7 @@
     if (low.includes('rate limit') || code === 429) return 'Слишком много попыток. Проверьте «Спам» или повторите позже.';
     if (low.includes('already registered') || low.includes('already been registered')) return 'Этот email уже зарегистрирован';
     if (low.includes('duplicate key') || low.includes('profiles_username_key')) return 'Такое имя пользователя уже занято';
-    if (low.includes('failed to fetch') || low.includes('networkerror')) return 'Нет соединения с Supabase (проверьте интернет)';
+    if (low.includes('failed to fetch') || low.includes('networkerror')) return 'Нет соединения. Проверьте интернет и повторите.';
     return text;
   }
   VM.friendlyError = friendlyError;
@@ -74,7 +73,7 @@
   // Authorization: Bearer carries ONLY a real user access token (or legacy non-publishable key).
   async function api(path, opts = {}) {
     if (!VM.isConfigured()) {
-      throw new Error('Supabase не настроен. Укажите URL и publishable/anon key в «Ещё → Подключение Supabase».');
+      throw new Error('Сервис временно недоступен. Проверьте интернет и повторите.');
     }
     const cfg = VM.config;
     const url = /^https?:\/\//i.test(path) ? path : cfg.supabaseUrl + path;
@@ -336,7 +335,7 @@
   };
 
   VM.signUp = async ({ email, password, username, displayName }) => {
-    if (!VM.isConfigured()) throw new Error('Supabase не настроен. Укажите URL и ключ в «Ещё → Подключение Supabase».');
+    if (!VM.isConfigured()) throw new Error('Сервис временно недоступен. Проверьте интернет и повторите.');
     const cleanEmail = String(email || '').trim();
     await VM.validateEmail(cleanEmail);
     if (String(password || '').length < 6) throw new Error('Пароль должен быть не короче 6 символов');
@@ -387,7 +386,7 @@
   };
 
   VM.verifyOtp = async ({ email, code, mode, meta }) => {
-    if (!VM.isConfigured()) throw new Error('Supabase не настроен.');
+    if (!VM.isConfigured()) throw new Error('Сервис временно недоступен. Проверьте интернет и повторите.');
     const cleanEmail = String(email || '').trim();
     const digits = String(code || '').replace(/\D/g, '');
     if (digits.length < 6 || digits.length > 8) throw new Error('Введите 6–8-значный код из письма');
