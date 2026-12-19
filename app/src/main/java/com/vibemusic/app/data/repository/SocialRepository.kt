@@ -84,14 +84,19 @@ class SocialRepository(private val appContext: Context) {
             return Result.failure(failure)
         }
         return withFreshToken { token ->
-            librarySyncClient.pushPending(
-                baseUrl = account.supabaseUrl,
+            val current = accountState.value
+            if (!current.isCloudAccount || current.userId != account.userId) {
+                Result.failure(IllegalStateException("Account changed while preparing library sync; retry from the active account"))
+            } else {
+                librarySyncClient.pushPending(
+                    baseUrl = account.supabaseUrl,
                 anonKey = account.supabaseAnonKey,
                 accessToken = token,
                 userId = account.userId,
                 dao = db.librarySyncDao(),
-                limit = limit
-            )
+                    limit = limit
+                )
+            }
         }
     }
 
