@@ -420,6 +420,24 @@ class AppController {
         providerTrackId = providerTrackId
     )
 
+    private fun OnlineTrack.toPlayItem(): PlayItem {
+        val raw = PlayItem(
+            id = id,
+            title = title,
+            artist = artist,
+            artworkUrl = artworkUrl,
+            streamUrl = streamUrl,
+            webpageUrl = webpageUrl ?: if (streamUrl == null) id.removePrefix("yt:") else null,
+            source = source,
+            durationMs = durationMs,
+            provider = provider,
+            providerTrackId = providerTrackId
+        )
+        return if (raw.webpageUrl != null && !raw.webpageUrl.startsWith("http")) {
+            raw.copy(webpageUrl = "https://www.youtube.com/watch?v=" + raw.webpageUrl)
+        } else raw
+    }
+
     private fun DesktopTrackRecord.toPlayItem() = PlayItem(
         id = id,
         title = title,
@@ -457,6 +475,11 @@ class AppController {
         saveCollection(collection.copy(favorites = next), listOfNotNull(mutation))
         notify(if (removing) "Удалено из избранного" else "Добавлено в избранное")
     }
+
+    fun toggleFavorite(track: OnlineTrack) = toggleFavorite(track.toPlayItem())
+
+    fun addTrackToPlaylist(playlistId: String, track: OnlineTrack) =
+        addTrackToPlaylist(playlistId, track.toPlayItem())
 
     fun createPlaylist(name: String): String? {
         val clean = name.trim().take(80)
@@ -648,20 +671,7 @@ class AppController {
     }
 
     fun playOnline(track: OnlineTrack) {
-        val item = PlayItem(
-            id = track.id, title = track.title, artist = track.artist,
-            artworkUrl = track.artworkUrl,
-            streamUrl = track.streamUrl,
-            webpageUrl = track.webpageUrl ?: if (track.streamUrl == null) track.id.removePrefix("yt:") else null,
-            source = track.source,
-            durationMs = track.durationMs,
-            provider = track.provider,
-            providerTrackId = track.providerTrackId
-        )
-        val normalized = if (item.webpageUrl != null && !item.webpageUrl.startsWith("http")) {
-            item.copy(webpageUrl = "https://www.youtube.com/watch?v=${item.webpageUrl}")
-        } else item
-        playQueue(listOf(normalized), 0)
+        playQueue(listOf(track.toPlayItem()), 0)
     }
 
     fun playCommunity(track: CommunityTrack) {
