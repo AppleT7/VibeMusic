@@ -107,6 +107,80 @@ fun main() {
             "A signed-out/invalid account must not bootstrap a cloud outbox"
         }
 
+        val originalMembership = "550e8400-e29b-41d4-a716-446655440030"
+        val remoteMembership = "550e8400-e29b-41d4-a716-446655440031"
+        val localMembership = "550e8400-e29b-41d4-a716-446655440032"
+        val originalEventId = "550e8400-e29b-41d4-a716-446655440033"
+        val remoteEventId = "550e8400-e29b-41d4-a716-446655440034"
+        val localEventId = "550e8400-e29b-41d4-a716-446655440035"
+        val baseTrack = DesktopTrackRecord(
+            id = "itunes:111", title = "Base", artist = "Artist",
+            provider = "itunes", providerTrackId = "111",
+            localPath = "/music/base.mp3"
+        )
+        val basePlaylist = DesktopPlaylist(
+            id = "550e8400-e29b-41d4-a716-446655440036",
+            name = "Base playlist",
+            tracks = listOf(baseTrack.copy(membershipId = originalMembership, position = 0))
+        )
+        val baseline = DesktopLibraryData(
+            favorites = listOf(baseTrack),
+            playlists = listOf(basePlaylist),
+            history = listOf(baseTrack.copy(
+                id = "itunes:111@1000", eventId = originalEventId, playedAt = 1000
+            ))
+        )
+        val localAdded = DesktopTrackRecord(
+            id = "itunes:222", title = "Local addition", artist = "Artist",
+            provider = "itunes", providerTrackId = "222",
+            localPath = "/music/local-added.mp3"
+        )
+        val remoteAdded = DesktopTrackRecord(
+            id = "itunes:333", title = "Remote addition", artist = "Artist",
+            provider = "itunes", providerTrackId = "333"
+        )
+        val localHistory = localAdded.copy(
+            id = "itunes:222@3000", eventId = localEventId, playedAt = 3000
+        )
+        val remoteHistory = remoteAdded.copy(
+            id = "itunes:333@2000", eventId = remoteEventId, playedAt = 2000
+        )
+        val latestLocal = baseline.copy(
+            favorites = listOf(localAdded),
+            playlists = listOf(basePlaylist.copy(
+                tracks = listOf(localAdded.copy(membershipId = localMembership, position = 2048))
+            )),
+            history = listOf(localHistory) + baseline.history
+        )
+        val syncedRemote = baseline.copy(
+            favorites = listOf(baseTrack, remoteAdded),
+            playlists = listOf(basePlaylist.copy(
+                name = "Renamed in cloud",
+                tracks = listOf(
+                    baseTrack.copy(membershipId = originalMembership, position = 0),
+                    remoteAdded.copy(membershipId = remoteMembership, position = 1024)
+                )
+            )),
+            history = listOf(remoteHistory) + baseline.history
+        )
+        val merged = DesktopLibrarySyncMerge.merge(baseline, latestLocal, syncedRemote)
+        check(merged.favorites.map { it.providerTrackId }.toSet() == setOf("222", "333")) {
+            "A local favourite removal and addition must survive concurrent cloud updates"
+        }
+        check(merged.favorites.first { it.providerTrackId == "222" }.localPath == "/music/local-added.mp3") {
+            "Local playback paths must survive the concurrent merge"
+        }
+        val mergedPlaylist = merged.playlists.single()
+        check(mergedPlaylist.name == "Renamed in cloud") {
+            "A remote playlist rename must survive when the local name was not edited"
+        }
+        check(mergedPlaylist.tracks.mapNotNull { it.membershipId }.toSet() ==
+            setOf(remoteMembership, localMembership)
+        ) { "Local membership removal/addition must merge with remote playlist additions" }
+        check(merged.history.mapNotNull { it.eventId }.toSet() ==
+            setOf(originalEventId, remoteEventId, localEventId)
+        ) { "Remote and concurrent local history events must both be retained" }
+
         val mutationA = DesktopSyncMutation(
             entityType = "favorite",
             operation = "upsert",
