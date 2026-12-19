@@ -12,6 +12,10 @@ import com.vibemusic.desktop.core.DesktopPrefs
 import com.vibemusic.desktop.core.DesktopSettings
 import com.vibemusic.desktop.core.DesktopLibraryData
 import com.vibemusic.desktop.core.DesktopLibraryStore
+import com.vibemusic.desktop.core.DesktopLibraryIds
+import com.vibemusic.desktop.core.DesktopLibrarySyncQueue
+import com.vibemusic.desktop.core.DesktopSyncMutation
+import com.vibemusic.desktop.core.DesktopSyncTrackSnapshot
 import com.vibemusic.desktop.core.DesktopPlaylist
 import com.vibemusic.desktop.core.DesktopTrackRecord
 import com.vibemusic.desktop.core.FriendProfile
@@ -24,6 +28,7 @@ import com.vibemusic.desktop.core.VibePalette
 import com.vibemusic.desktop.core.Vm2ThemeCodec
 import com.vibemusic.desktop.core.paletteFor
 import com.vibemusic.desktop.net.ChartsClient
+import com.vibemusic.desktop.net.DesktopLibrarySyncClient
 import com.vibemusic.desktop.net.EmailDomainValidator
 import com.vibemusic.desktop.net.SupabaseClient
 import com.vibemusic.desktop.net.YtDlpService
@@ -65,6 +70,7 @@ class AppController {
 
     val prefs = DesktopPrefs()
     val supabase = SupabaseClient()
+    private val librarySyncClient = DesktopLibrarySyncClient()
     val charts = ChartsClient()
     val ytdlp = YtDlpService()
     val audio = DesktopAudioEngine()
@@ -79,6 +85,7 @@ class AppController {
     var toastError by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var busyLabel by mutableStateOf("")
+    var librarySyncBusy by mutableStateOf(false)
 
     var library by mutableStateOf<List<LocalTrack>>(emptyList())
     private val libraryStore = DesktopLibraryStore()
@@ -286,12 +293,51 @@ class AppController {
 
     fun refreshCommunity() = loadCommunity()
 
-    private fun saveCollection(next: DesktopLibraryData) {
-        collection = runCatching { libraryStore.save(next) }
+    private fun saveCollection(
+        next: DesktopLibraryData,
+        mutations: List<DesktopSyncMutation> = emptyList()
+    ) {
+        val queued = DesktopLibrarySyncQueue.enqueue(next, session?.userId, mutations)
+        collection = runCatching { libraryStore.save(queued) }
             .getOrElse {
                 notify("Не удалось сохранить медиатеку: ${it.message}", true)
                 collection
             }
+    }
+
+    private fun favoriteMutation(record: DesktopTrackRecord, operation: String): DesktopSyncMutation? {
+        val snapshot = DesktopSyncTrackSnapshot.from(record) ?: return null
+        return DesktopSyncMutation(entityType = "favorite", operation = operation, track = snapshot)
+    }
+
+    private fun playlistItemMutation(
+        playlist: DesktopPlaylist,
+        record: DesktopTrackRecord,
+        operation: String
+    ): DesktopSyncMutation? {
+        val snapshot = DesktopSyncTrackSnapshot.from(record) ?: return null
+        val itemId = DesktopLibraryIds.canonicalUuid(record.membershipId) ?: return null
+        return DesktopSyncMutation(
+            entityType = "playlist_item",
+            operation = operation,
+            track = snapshot,
+            playlistId = playlist.id,
+            playlistName = playlist.name,
+            itemId = itemId,
+            position = record.position
+        )
+    }
+
+    private fun historyMutation(record: DesktopTrackRecord, operation: String): DesktopSyncMutation? {
+        val snapshot = DesktopSyncTrackSnapshot.from(record) ?: return null
+        val eventId = DesktopLibraryIds.canonicalUuid(record.eventId) ?: return null
+        return DesktopSyncMutation(
+            entityType = "history_event",
+            operation = operation,
+            track = snapshot,
+            eventId = eventId,
+            playedAt = record.playedAt
+        )
     }
 
     private fun LocalTrack.toRecord() = DesktopTrackRecord(
@@ -335,14 +381,25 @@ class AppController {
     fun isFavorite(trackId: String): Boolean = collection.favorites.any { it.id == trackId }
 
     fun toggleFavorite(track: LocalTrack) {
+        val record = track.toRecord()
         val current = collection.favorites
-        val next = if (current.any { it.id == track.id }) {
-            current.filterNot { it.id == track.id }
-        } else {
-            listOf(track.toRecord()) + current
-        }
-        saveCollection(collection.copy(favorites = next))
-        notify(if (next.any { it.id == track.id }) "Добавлено в избранное" else "Удалено из избранного")
+        val removing = current.any { it.id == track.id }
+        val next = if (removing) current.filterNot { it.id == track.id } else listOf(record) + current
+        val mutation = favoriteMutation(record, if (removing) "delete" else "upsert")
+        saveCollection(collection.copy(favorites = next), listOfNotNull(mutation))
+        notify(if (removing) "Удалено из избранного" else "Добавлено в избранное")
+    }
+
+    /** Provider-backed online/community items may be favourited without uploading stream URLs. */
+    fun toggleFavorite(track: PlayItem) {
+        val record = track.toRecord()
+        val current = collection.favorites
+        val existing = current.firstOrNull { it.id == record.id }
+        val removing = existing != null
+        val next = if (removing) current.filterNot { it.id == record.id } else listOf(record) + current
+        val mutation = favoriteMutation(existing ?: record, if (removing) "delete" else "upsert")
+        saveCollection(collection.copy(favorites = next), listOfNotNull(mutation))
+        notify(if (removing) "Удалено из избранного" else "Добавлено в избранное")
     }
 
     fun createPlaylist(name: String): String? {
@@ -356,50 +413,81 @@ class AppController {
             return null
         }
         val playlist = DesktopPlaylist(
-            id = "playlist:${UUID.randomUUID()}",
+            id = DesktopLibraryIds.newUuid(),
             name = clean
         )
-        saveCollection(collection.copy(playlists = listOf(playlist) + collection.playlists))
+        saveCollection(
+            collection.copy(playlists = listOf(playlist) + collection.playlists),
+            listOf(DesktopSyncMutation(
+                entityType = "playlist",
+                operation = "upsert",
+                playlistId = playlist.id,
+                playlistName = playlist.name
+            ))
+        )
         notify("Плейлист «$clean» создан")
         return playlist.id
     }
 
     fun deletePlaylist(playlistId: String) {
         val playlist = collection.playlists.firstOrNull { it.id == playlistId } ?: return
-        saveCollection(collection.copy(playlists = collection.playlists.filterNot { it.id == playlistId }))
+        val mutations = playlist.tracks.mapNotNull {
+            playlistItemMutation(playlist, it, "delete")
+        } + DesktopSyncMutation(
+            entityType = "playlist",
+            operation = "delete",
+            playlistId = playlist.id,
+            playlistName = playlist.name
+        )
+        saveCollection(collection.copy(playlists = collection.playlists.filterNot { it.id == playlistId }), mutations)
         notify("Плейлист «${playlist.name}» удалён")
     }
 
     fun addTrackToPlaylist(playlistId: String, track: LocalTrack) {
-        val snapshot = track.toRecord()
         val target = collection.playlists.firstOrNull { it.id == playlistId } ?: return
         if (target.tracks.any { it.id == track.id }) {
             notify("Этот трек уже есть в плейлисте", true)
             return
         }
+        val snapshot = track.toRecord().copy(
+            membershipId = DesktopLibraryIds.newUuid(),
+            position = target.tracks.size * 1024L
+        )
         val updated = target.copy(
             tracks = target.tracks + snapshot,
             updatedAt = System.currentTimeMillis()
         )
-        saveCollection(collection.copy(playlists = collection.playlists.map { if (it.id == playlistId) updated else it }))
+        saveCollection(
+            collection.copy(playlists = collection.playlists.map { if (it.id == playlistId) updated else it }),
+            listOfNotNull(playlistItemMutation(updated, snapshot, "upsert"))
+        )
         notify("Добавлено в «${target.name}»")
     }
 
     fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
-        saveCollection(collection.copy(playlists = collection.playlists.map { playlist ->
-            if (playlist.id == playlistId) playlist.copy(
-                tracks = playlist.tracks.filterNot { it.id == trackId },
-                updatedAt = System.currentTimeMillis()
-            ) else playlist
-        }))
+        val playlist = collection.playlists.firstOrNull { it.id == playlistId } ?: return
+        val removed = playlist.tracks.firstOrNull { it.id == trackId } ?: return
+        val updated = playlist.copy(
+            tracks = playlist.tracks.filterNot { it.id == trackId },
+            updatedAt = System.currentTimeMillis()
+        )
+        saveCollection(
+            collection.copy(playlists = collection.playlists.map { if (it.id == playlistId) updated else it }),
+            listOfNotNull(playlistItemMutation(playlist, removed, "delete"))
+        )
     }
 
     fun removeFavorite(trackId: String) {
-        saveCollection(collection.copy(favorites = collection.favorites.filterNot { it.id == trackId }))
+        val removed = collection.favorites.firstOrNull { it.id == trackId } ?: return
+        saveCollection(
+            collection.copy(favorites = collection.favorites.filterNot { it.id == trackId }),
+            listOfNotNull(favoriteMutation(removed, "delete"))
+        )
     }
 
     fun clearHistory() {
-        saveCollection(collection.copy(history = emptyList()))
+        val mutations = collection.history.mapNotNull { historyMutation(it, "delete") }
+        saveCollection(collection.copy(history = emptyList()), mutations)
         notify("История прослушивания очищена")
     }
 
@@ -425,10 +513,17 @@ class AppController {
     }
 
     private fun recordPlay(item: PlayItem) {
-        // History is an event list, not a set: replaying the same song should create
-        // another entry. Give every play a unique event key while preserving its source.
-        val record = item.toRecord().copy(id = "${item.id}@${System.currentTimeMillis()}")
-        saveCollection(collection.copy(history = (listOf(record) + collection.history).take(200)))
+        // History is an event list: every start receives its own stable event UUID.
+        val timestamp = System.currentTimeMillis()
+        val record = item.toRecord().copy(
+            id = "${item.id}@${timestamp}",
+            eventId = DesktopLibraryIds.newUuid(),
+            playedAt = timestamp
+        )
+        saveCollection(
+            collection.copy(history = (listOf(record) + collection.history).take(200)),
+            listOfNotNull(historyMutation(record, "upsert"))
+        )
     }
 
     fun playLocalQueue(track: LocalTrack) {
