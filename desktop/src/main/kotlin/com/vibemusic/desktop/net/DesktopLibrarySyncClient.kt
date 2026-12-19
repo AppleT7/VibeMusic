@@ -583,10 +583,14 @@ class DesktopLibrarySyncClient {
                             if (playlist.id != playlistId) playlist
                             else if (deleted) playlist.copy(tracks = playlist.tracks.filterNot { it.membershipId == itemId })
                             else {
-                                val record = snapshot.toRecord().copy(
+                                val remoteRecord = snapshot.toRecord().copy(
                                     membershipId = itemId,
                                     position = payload.long("position").coerceAtLeast(0L)
                                 )
+                                val existingLocal = playlist.tracks.firstOrNull {
+                                    sameProviderIdentity(it, snapshot)
+                                }
+                                val record = existingLocal?.let { mergeRemoteRecord(it, remoteRecord) } ?: remoteRecord
                                 val withoutOld = playlist.tracks.filterNot {
                                     it.membershipId == itemId || sameProviderIdentity(it, snapshot)
                                 }
@@ -610,11 +614,14 @@ class DesktopLibrarySyncClient {
                             nextData.history.filterNot { it.eventId == eventId }
                         } else {
                             val playedAt = parseInstant(payload.str("played_at"))
-                            val record = snapshot.toRecord().copy(
+                            val remoteRecord = snapshot.toRecord().copy(
                                 id = snapshot.localId + "@" + playedAt,
                                 eventId = eventId,
                                 playedAt = playedAt
                             )
+                            val existingLocal = (nextData.favorites + nextData.playlists.flatMap { it.tracks })
+                                .firstOrNull { sameProviderIdentity(it, snapshot) }
+                            val record = existingLocal?.let { mergeRemoteRecord(it, remoteRecord) } ?: remoteRecord
                             listOf(record) + nextData.history.filterNot { it.eventId == eventId }
                         }
                         nextData = nextData.copy(history = history.take(200))
