@@ -21,6 +21,20 @@ create policy "Owners and moderators update community tracks"
         or public.is_moderator_or_admin()
     );
 
+-- Prevent client-side writes to aggregate counters, uploader identity and
+-- moderation fields. Track owners retain the ordinary content-edit fields;
+-- moderation and counters are changed only by the RPCs below.
+revoke update on public.community_tracks from anon, authenticated;
+grant update (
+    title,
+    genre,
+    description,
+    social_link,
+    duration_ms,
+    audio_url,
+    cover_url
+) on public.community_tracks to authenticated;
+
 -- Likes are represented per authenticated user. Clients cannot write the
 -- aggregate count or impersonate another user's like state.
 create table if not exists public.community_track_likes (
