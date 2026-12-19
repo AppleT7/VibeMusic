@@ -1008,7 +1008,7 @@ class SupabaseSocialClient {
                                 for (i in 0 until likes.length()) {
                                     likes.optJSONObject(i)?.optString("track_id")
                                         ?.takeIf { it.isNotBlank() }
-                                        ?.let(::add)
+                                        ?.let { add(it) }
                                 }
                             }
                         }
