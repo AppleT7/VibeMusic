@@ -923,6 +923,8 @@ create index if not exists idx_user_library_history_user_track
     on public.user_library_history (user_id, track_id);
 create index if not exists idx_user_library_playlist_items_user_track
     on public.user_library_playlist_items (user_id, track_id);
+create index if not exists idx_user_library_playlist_items_user_playlist
+    on public.user_library_playlist_items (user_id, playlist_id);
 create index if not exists idx_user_library_changes_revision
     on public.user_library_changes (user_id, server_revision);
 
