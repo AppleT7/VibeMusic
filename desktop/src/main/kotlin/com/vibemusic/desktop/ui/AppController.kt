@@ -520,6 +520,27 @@ class AppController {
         notify("Добавлено в «${target.name}»")
     }
 
+    fun addTrackToPlaylist(playlistId: String, item: PlayItem) {
+        val target = collection.playlists.firstOrNull { it.id == playlistId } ?: return
+        if (target.tracks.any { it.id == item.id }) {
+            notify("Этот трек уже есть в плейлисте", true)
+            return
+        }
+        val snapshot = item.toRecord().copy(
+            membershipId = DesktopLibraryIds.newUuid(),
+            position = target.tracks.size * 1024L
+        )
+        val updated = target.copy(
+            tracks = target.tracks + snapshot,
+            updatedAt = System.currentTimeMillis()
+        )
+        saveCollection(
+            collection.copy(playlists = collection.playlists.map { if (it.id == playlistId) updated else it }),
+            listOfNotNull(playlistItemMutation(updated, snapshot, "upsert"))
+        )
+        notify("Добавлено в «${target.name}»")
+    }
+
     fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
         val playlist = collection.playlists.firstOrNull { it.id == playlistId } ?: return
         val removed = playlist.tracks.firstOrNull { it.id == trackId } ?: return
