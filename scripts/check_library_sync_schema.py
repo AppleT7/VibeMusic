@@ -50,6 +50,8 @@ required = (
     "user_library_changes",
     "stamp_user_library_revision",
     "append_user_library_change",
+    "listened_ms bigint not null default 0",
+    "completed boolean not null default false",
 )
 for token in required:
     if token not in migration:
