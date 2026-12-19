@@ -1,7 +1,7 @@
 import Foundation
 
-func vmError(_ message: String) -> NSError {
-    NSError(domain: "VibeMusic", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+func vmError(_ message: String, code: Int = 1) -> NSError {
+    NSError(domain: "VibeMusic", code: code, userInfo: [NSLocalizedDescriptionKey: message])
 }
 
 /// Supabase REST/Auth/Storage client.
@@ -161,7 +161,7 @@ final class SupabaseService {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         let text = String(data: data, encoding: .utf8) ?? ""
         guard (200...299).contains(status) else {
-            throw vmError(friendlyError(text, status: status))
+            throw vmError(friendlyError(text, status: status), code: status)
         }
         if text.isEmpty { return nil }
         return try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
