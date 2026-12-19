@@ -92,7 +92,7 @@ staging_required = (
     'canonical_uuid(str(claims_b.get("sub", ""))',
     "hidden_a_state",
     "hidden_b_state",
-    "hidden_feed",
+    "foreign_feed",
     "deleted_at",
     "atexit.register(tombstone_created_rows)",
     "remember_for_cleanup",
