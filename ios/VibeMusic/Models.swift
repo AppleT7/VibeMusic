@@ -45,6 +45,9 @@ struct VMTrack: Identifiable, Equatable, Codable {
     var communityId: String? = nil
     var provider: String? = nil
     var providerTrackId: String? = nil
+    // Stable cloud membership identity; nil for tracks not stored in a playlist.
+    var membershipId: String? = nil
+    var position: Int? = nil
 }
 
 struct VMPlaylist: Identifiable, Codable, Equatable {
