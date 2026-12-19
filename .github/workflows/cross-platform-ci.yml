@@ -87,7 +87,7 @@ jobs:
           node --check web-pwa/config.js
           node --check web-pwa/config.example.js
           node --check web-pwa/sw.js
-          node --test web-pwa/tests/collection.test.cjs
+          node --test web-pwa/tests/*.test.cjs
           python3 scripts/check_library_sync_schema.py
           python3 scripts/check_android_library_migration.py
           python3 scripts/check_android_library_sync_outbox.py
