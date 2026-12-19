@@ -79,7 +79,7 @@ class SocialRepository(private val appContext: Context) {
         try {
             // Queue the pre-existing local collection once before draining ordinary
             // mutations. The snapshot marker and all operations share a Room transaction.
-            libraryOutboxProducer.bootstrapExistingLibrary()
+            libraryOutboxProducer.bootstrapExistingLibrary(account.userId)
         } catch (failure: Throwable) {
             return Result.failure(failure)
         }
