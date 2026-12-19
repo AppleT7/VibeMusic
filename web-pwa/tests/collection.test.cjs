@@ -116,10 +116,11 @@ test('playlists, memberships and history events receive stable UUIDs and emit mu
     provider: 'itunes', providerTrackId: '12345'
   }), 200000), true);
   assert.match(readSaved().history[0].eventId, /^[0-9a-f-]{36}$/i);
+  const eventId = readSaved().history[0].eventId;
   assert.deepEqual(mutations.map(x => x.entityType), ['playlist', 'playlist_item', 'history_event']);
   assert.equal(store.clearHistory(), true);
   assert.equal(mutations[3].operation, 'delete');
-  assert.equal(mutations[3].event.eventId, readSaved().history[0]?.eventId || mutations[3].event.eventId);
+  assert.equal(mutations[3].event.eventId, eventId);
 });
 
 test('legacy non-UUID collection IDs are normalized once and remain stable after reload', () => {
