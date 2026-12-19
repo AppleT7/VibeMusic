@@ -37,7 +37,7 @@ data class DesktopSettings(
 
 class DesktopPrefs {
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true; encodeDefaults = true }
-    private val dir: File = File(System.getProperty("user.home"), ".vibemusic").apply { mkdirs() }
+    private val dir: File = DesktopAppPaths.appDataDir
     private val file: File = File(dir, "desktop-settings.json")
 
     var settings: DesktopSettings = load()
@@ -47,7 +47,7 @@ class DesktopPrefs {
         val loaded = runCatching {
             if (file.exists()) json.decodeFromString<DesktopSettings>(file.readText()) else null
         }.getOrNull() ?: DesktopSettings()
-        val defaultDownload = File(System.getProperty("user.home"), "VibeMusic").absolutePath
+        val defaultDownload = DesktopAppPaths.defaultDownloadDir.absolutePath
         return loaded.copy(
             supabaseUrl = loaded.supabaseUrl.ifBlank { AppBuildInfo.supabaseUrl },
             supabaseAnonKey = loaded.supabaseAnonKey.ifBlank { AppBuildInfo.supabaseAnonKey },
