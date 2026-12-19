@@ -13,7 +13,7 @@ TRACK = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/TrackEntity.kt")
 SYNC = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/LibrarySyncEntities.kt").read_text(encoding="utf-8")
 
 checks = {
-    "Room version advanced to 10": bool(re.search(r"version\\s*=\\s*10\\s*,", DB)),
+    "Room version advanced to 10": bool(re.search(r"version\s*=\s*10\s*,", DB)),
     "8->9 migration declared": "Migration(8, 9)" in DB,
     "8->9 migration registered": "MIGRATION_8_9, MIGRATION_9_10" in DB,
     "9->10 migration declared": "Migration(9, 10)" in DB,
