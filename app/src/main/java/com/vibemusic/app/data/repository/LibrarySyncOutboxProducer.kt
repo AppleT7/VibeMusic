@@ -34,13 +34,18 @@ class LibrarySyncOutboxProducer(
         favoriteForUser(userId, track, isFavorite)
     }
 
-    private suspend fun favoriteForUser(userId: String, track: TrackEntity, isFavorite: Boolean) {
+    private suspend fun favoriteForUser(
+        userId: String,
+        track: TrackEntity,
+        isFavorite: Boolean,
+        deduplicateExisting: Boolean = false
+    ) {
         val snapshot = LibrarySyncSnapshotFactory.track(track) ?: return
         val mapping = dao.getMapping(userId, snapshot.provider, snapshot.providerTrackId)
         val now = System.currentTimeMillis()
 
         if (isFavorite) {
-            dao.enqueue(
+            enqueueOperation(
                 outbox(
                     userId = userId,
                     entityType = "track",
@@ -52,7 +57,7 @@ class LibrarySyncOutboxProducer(
                 )
             )
         }
-        dao.enqueue(
+        enqueueOperation(
             outbox(
                 userId = userId,
                 entityType = "favorite",
@@ -63,7 +68,8 @@ class LibrarySyncOutboxProducer(
                     .put("provider_track_id", snapshot.providerTrackId),
                 createdAt = now + if (isFavorite) 1L else 0L,
                 baseRevision = mapping?.serverRevision
-            )
+            ),
+            deduplicateExisting = deduplicateExisting
         )
     }
 
@@ -80,7 +86,8 @@ class LibrarySyncOutboxProducer(
         userId: String,
         playlist: PlaylistEntity,
         deleted: Boolean = false,
-        previousName: String? = null
+        previousName: String? = null,
+        deduplicateExisting: Boolean = false
     ) {
         val snapshot = LibrarySyncSnapshotFactory.playlist(playlist) ?: return
         val payload = JSONObject()
@@ -89,7 +96,7 @@ class LibrarySyncOutboxProducer(
         previousName?.trim()?.takeIf { it.isNotBlank() }?.let {
             payload.put("previous_name", it.take(80))
         }
-        dao.enqueue(
+        enqueueOperation(
             outbox(
                 userId = userId,
                 entityType = "playlist",
@@ -97,7 +104,8 @@ class LibrarySyncOutboxProducer(
                 operation = if (deleted) "delete" else "upsert",
                 payload = payload,
                 createdAt = System.currentTimeMillis() + if (deleted) 1L else 0L
-            )
+            ),
+            deduplicateExisting = deduplicateExisting
         )
     }
 
@@ -116,14 +124,15 @@ class LibrarySyncOutboxProducer(
         playlist: PlaylistEntity,
         item: PlaylistTrackCrossRef,
         track: TrackEntity,
-        deleted: Boolean = false
+        deleted: Boolean = false,
+        deduplicateExisting: Boolean = false
     ) {
         val snapshot = LibrarySyncSnapshotFactory.playlistItem(playlist, item, track) ?: return
         val now = System.currentTimeMillis()
         val mapping = dao.getMapping(userId, snapshot.track.provider, snapshot.track.providerTrackId)
 
         if (!deleted) {
-            dao.enqueue(
+            enqueueOperation(
                 outbox(
                     userId = userId,
                     entityType = "track",
@@ -132,9 +141,10 @@ class LibrarySyncOutboxProducer(
                     payload = trackPayload(snapshot.track),
                     createdAt = now,
                     baseRevision = mapping?.serverRevision
-                )
+                ),
+                deduplicateExisting = deduplicateExisting
             )
-            dao.enqueue(
+            enqueueOperation(
                 outbox(
                     userId = userId,
                     entityType = "playlist",
@@ -144,7 +154,8 @@ class LibrarySyncOutboxProducer(
                         .put("id", snapshot.playlistId)
                         .put("name", playlist.name.trim().take(80)),
                     createdAt = now + 1L
-                )
+                ),
+                deduplicateExisting = deduplicateExisting
             )
         }
         val payload = JSONObject()
@@ -153,7 +164,7 @@ class LibrarySyncOutboxProducer(
             .put("provider", snapshot.track.provider)
             .put("provider_track_id", snapshot.track.providerTrackId)
             .put("position", snapshot.position)
-        dao.enqueue(
+        enqueueOperation(
             outbox(
                 userId = userId,
                 entityType = "playlist_item",
@@ -162,16 +173,22 @@ class LibrarySyncOutboxProducer(
                 payload = payload,
                 createdAt = now + if (deleted) 0L else 2L,
                 baseRevision = mapping?.serverRevision
-            )
+            ),
+            deduplicateExisting = deduplicateExisting
         )
     }
 
     suspend fun history(event: PlayEventEntity, track: TrackEntity) {
         val userId = activeUserId() ?: return
-        historyForUser(userId, event, track)
+        historyForUser(syncUserId, event, track, deduplicateExisting = true)
     }
 
-    private suspend fun historyForUser(userId: String, event: PlayEventEntity, track: TrackEntity) {
+    private suspend fun historyForUser(
+        userId: String,
+        event: PlayEventEntity,
+        track: TrackEntity,
+        deduplicateExisting: Boolean = false
+    ) {
         val snapshot = LibrarySyncSnapshotFactory.history(event, track) ?: return
         val mapping = dao.getMapping(userId, snapshot.track.provider, snapshot.track.providerTrackId)
         val now = System.currentTimeMillis()
@@ -183,7 +200,7 @@ class LibrarySyncOutboxProducer(
             .put("listened_ms", snapshot.listenedMs)
             .put("completed", snapshot.completed)
 
-        dao.enqueue(
+        enqueueOperation(
             outbox(
                 userId = userId,
                 entityType = "track",
@@ -192,9 +209,10 @@ class LibrarySyncOutboxProducer(
                 payload = trackPayload(snapshot.track),
                 createdAt = now,
                 baseRevision = mapping?.serverRevision
-            )
+            ),
+            deduplicateExisting = deduplicateExisting
         )
-        dao.enqueue(
+        enqueueOperation(
             outbox(
                 userId = userId,
                 entityType = "history_event",
@@ -202,7 +220,8 @@ class LibrarySyncOutboxProducer(
                 operation = "upsert",
                 payload = historyPayload,
                 createdAt = now + 1L
-            )
+            ),
+            deduplicateExisting = deduplicateExisting
         )
     }
 
@@ -217,17 +236,17 @@ class LibrarySyncOutboxProducer(
             "Account changed before the initial library snapshot was queued"
         }
         return db.withTransaction {
-            val userId = accountId
+            val syncUserId = accountId
             val syncDao = db.librarySyncDao()
-            syncDao.insertStateIfAbsent(LibrarySyncStateEntity(userId = userId))
-            val currentState = syncDao.getState(userId)
+            syncDao.insertStateIfAbsent(LibrarySyncStateEntity(userId = syncUserId))
+            val currentState = syncDao.getState(syncUserId)
             if (currentState?.initialSnapshotQueued == true) return@withTransaction 0
 
             var queuedRecords = 0
             val tracks = db.trackDao().getAllTracksOnce()
             tracks.filter { it.isFavorite }.forEach { track ->
                 if (LibrarySyncSnapshotFactory.track(track) != null) {
-                    favoriteForUser(userId, track, isFavorite = true)
+                    favoriteForUser(syncUserId, track, isFavorite = true, deduplicateExisting = true)
                     queuedRecords++
                 }
             }
@@ -237,13 +256,13 @@ class LibrarySyncOutboxProducer(
             val tracksById = tracks.associateBy { it.id }
             playlists.forEach playlistLoop@ { playlist ->
                 if (LibrarySyncSnapshotFactory.playlist(playlist) == null) return@playlistLoop
-                playlistForUser(userId, playlist)
+                playlistForUser(syncUserId, playlist, deduplicateExisting = true)
                 memberships.asSequence()
                     .filter { it.playlistId == playlist.id }
                     .forEach membershipLoop@ { membership ->
                         val track = tracksById[membership.trackId] ?: return@membershipLoop
                         if (LibrarySyncSnapshotFactory.playlistItem(playlist, membership, track) != null) {
-                            playlistItemForUser(userId, playlist, membership, track)
+                            playlistItemForUser(syncUserId, playlist, membership, track, deduplicateExisting = true)
                             queuedRecords++
                         }
                     }
@@ -259,12 +278,26 @@ class LibrarySyncOutboxProducer(
                 }
             }
 
-            val marked = syncDao.markInitialSnapshotQueued(userId, System.currentTimeMillis())
+            val marked = syncDao.markInitialSnapshotQueued(syncUserId, System.currentTimeMillis())
             check(marked == 1) {
                 "Could not atomically mark the initial Android library snapshot as queued"
             }
             queuedRecords
         }
+    }
+
+    private suspend fun enqueueOperation(
+        operation: LibrarySyncOutboxEntity,
+        deduplicateExisting: Boolean
+    ) {
+        if (deduplicateExisting && dao.hasUnacknowledgedOperation(
+                userId = operation.userId,
+                entityType = operation.entityType,
+                entityId = operation.entityId,
+                operation = operation.operation
+            )
+        ) return
+        dao.enqueue(operation)
     }
 
     private fun trackPayload(snapshot: LibraryTrackSyncSnapshot): JSONObject =
