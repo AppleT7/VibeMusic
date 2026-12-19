@@ -12,11 +12,17 @@ import com.vibemusic.desktop.ui.VibeDesktopTheme
 
 fun main() = application {
     val windowState = rememberWindowState(width = 1340.dp, height = 880.dp)
+    val isStaging = System.getProperty("vibemusic.staging") == "true"
+    val windowTitle = if (isStaging) {
+        "VibeMusic Desktop STAGING"
+    } else {
+        "VibeMusic Desktop — плеер, чарты и HUD-темы"
+    }
     Window(
         onCloseRequest = {
             exitApplication()
         },
-        title = "VibeMusic Desktop — плеер, чарты и HUD-темы",
+        title = windowTitle,
         state = windowState
     ) {
         val controller = remember { AppController() }
