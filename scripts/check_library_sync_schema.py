@@ -39,7 +39,14 @@ start = "-- 7. User-owned cross-platform library sync foundation (see LIBRARY_SY
 if schema.count(start) != 1:
     raise SystemExit("Fresh-install schema must contain exactly one library-sync block marker")
 
-schema_block = schema.split(start, 1)[1].strip()
+hardening_marker = "-- Public API role privilege hardening"
+if schema.count(hardening_marker) != 1:
+    raise SystemExit("Fresh-install schema must contain exactly one public API hardening block marker")
+
+schema_after_library = schema.split(start, 1)[1]
+if hardening_marker not in schema_after_library:
+    raise SystemExit("Public API hardening block must follow the library-sync schema block")
+schema_block = schema_after_library.split(hardening_marker, 1)[0].strip()
 if not schema_block.startswith("begin;") or not schema_block.endswith("commit;"):
     raise SystemExit("Fresh-install library-sync block must be transactional")
 
@@ -197,7 +204,8 @@ hardening_required = (
 for token in hardening_required:
     if token not in public_api_hardening:
         raise SystemExit(f"Public API hardening migration is missing: {token}")
-if public_api_hardening.strip() not in schema:
+hardening_schema_block = schema.split(hardening_marker, 1)[1]
+if public_api_hardening.strip() not in hardening_schema_block:
     raise SystemExit("Fresh-install schema must include the complete public API hardening migration")
 
 # The live RLS check is deliberately manual and protected by a dedicated environment.
