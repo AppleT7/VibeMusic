@@ -55,8 +55,8 @@ schema_foundation_body = schema_foundation_body.replace(
     "",
 )
 schema_foundation_body = schema_foundation_body.replace(
-    "create index if not exists idx_user_library_playlist_items_user_playlist\\n"
-    "    on public.user_library_playlist_items (user_id, playlist_id);\\n",
+    "create index if not exists idx_user_library_playlist_items_user_playlist\n"
+    "    on public.user_library_playlist_items (user_id, playlist_id);\n",
     "",
 )
 schema_foundation_body = schema_foundation_body.replace(
@@ -112,7 +112,7 @@ if len(performance_indexes) != 2 or any(
 PLAYLIST_FK_MIGRATION = ROOT / "supabase/migrations/20261219203457_library_sync_playlist_fk_index.sql"
 playlist_fk_migration = PLAYLIST_FK_MIGRATION.read_text(encoding="utf-8")
 playlist_fk_indexes = re.findall(
-    r"create\\s+index\\s+if\\s+not\\s+exists\\s+idx_user_library_playlist_items_user_playlist\\b.*?;",
+    r"create\s+index\s+if\s+not\s+exists\s+idx_user_library_playlist_items_user_playlist\b.*?;",
     playlist_fk_migration,
     re.IGNORECASE | re.DOTALL,
 )
