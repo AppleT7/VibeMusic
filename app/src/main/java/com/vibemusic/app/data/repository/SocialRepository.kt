@@ -80,8 +80,8 @@ class SocialRepository(private val appContext: Context) {
 
     /**
      * Flushes pending Android collection mutations to the prepared Supabase schema.
-     * This method is intentionally not scheduled automatically: production sync stays
-     * disabled until the library migration is deployed and the pull/apply path is ready.
+     * This method is invoked only by the explicit Library screen sync action; it is
+     * never scheduled on login, app launch or network reconnect.
      */
     suspend fun flushLibraryOutbox(
         limit: Int = 50,
