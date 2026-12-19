@@ -194,6 +194,17 @@ object DesktopLibrarySyncQueue {
  * create a second bootstrap batch. Only provider-backed rows are included.
  */
 object DesktopLibrarySyncBootstrap {
+    private fun operationKey(mutation: DesktopSyncMutation): String? {
+        val entityId = when (mutation.entityType) {
+            "favorite" -> mutation.track?.let(DesktopLibraryIds::providerKey)
+            "playlist" -> mutation.playlistId
+            "playlist_item" -> mutation.itemId
+            "history_event" -> mutation.eventId
+            else -> null
+        }?.takeIf { it.isNotBlank() } ?: return null
+        return mutation.entityType + "|" + mutation.operation + "|" + entityId
+    }
+
     fun queueInitialSnapshot(data: DesktopLibraryData, userId: String): DesktopLibraryData {
         val accountId = DesktopLibraryIds.canonicalUuid(userId) ?: return data
         val current = data.syncStates[accountId]?.takeIf { it.userId == accountId }
@@ -244,8 +255,13 @@ object DesktopLibrarySyncBootstrap {
             )
         }
 
+        val queuedKeys = current.queue.mapNotNullTo(mutableSetOf(), ::operationKey)
+        val additions = mutations.filter { mutation ->
+            val key = operationKey(mutation) ?: return@filter false
+            queuedKeys.add(key)
+        }
         val next = current.copy(
-            queue = current.queue + mutations,
+            queue = current.queue + additions,
             initialSnapshotQueued = true
         )
         return data.copy(syncStates = data.syncStates + (accountId to next))
