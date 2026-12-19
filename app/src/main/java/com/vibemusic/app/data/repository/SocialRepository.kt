@@ -647,26 +647,28 @@ class SocialRepository(private val appContext: Context) {
     suspend fun syncCommunityPlays(track: CommunityTrackEntity) {
         val acc = accountState.value
         if (track.remoteId.isNotBlank() && acc.isCloudConfigured) {
-            cloud.updateCloudCommunityStats(
+            // Play counts are public aggregate metrics; the RPC performs an atomic increment.
+            cloud.incrementCloudCommunityPlay(
                 url = acc.supabaseUrl,
                 anonKey = acc.supabaseAnonKey,
-                accessToken = acc.accessToken.takeIf { it.isNotBlank() },
-                remoteId = track.remoteId,
-                playsCount = track.playsCount + 1
+                accessToken = null,
+                remoteId = track.remoteId
             )
         }
     }
 
-    suspend fun syncCommunityLike(track: CommunityTrackEntity, nextLikesCount: Int) {
+    suspend fun syncCommunityLike(track: CommunityTrackEntity, isLiked: Boolean) {
         val acc = accountState.value
-        if (track.remoteId.isNotBlank() && acc.isCloudConfigured) {
-            cloud.updateCloudCommunityStats(
-                url = acc.supabaseUrl,
-                anonKey = acc.supabaseAnonKey,
-                accessToken = acc.accessToken.takeIf { it.isNotBlank() },
-                remoteId = track.remoteId,
-                likesCount = nextLikesCount
-            )
+        if (track.remoteId.isNotBlank() && acc.isCloudAccount && acc.isCloudConfigured) {
+            withFreshToken { token ->
+                cloud.setCloudCommunityLike(
+                    url = acc.supabaseUrl,
+                    anonKey = acc.supabaseAnonKey,
+                    accessToken = token,
+                    remoteId = track.remoteId,
+                    isLiked = isLiked
+                )
+            }
         }
     }
 
