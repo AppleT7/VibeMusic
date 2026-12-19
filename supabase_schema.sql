@@ -1238,6 +1238,14 @@ revoke all on function public.handle_track_report_insert()
     from public, anon, authenticated;
 revoke all on function public.reset_community_track_counters_before_insert()
     from public, anon, authenticated;
+revoke all on function public.generate_vibe_public_id()
+    from public, anon, authenticated;
+revoke all on function public.normalize_artist_slug(text)
+    from public, anon, authenticated;
+
+-- Account deletion is a signed-in user action, never an anonymous RPC.
+revoke all on function public.delete_my_account() from public, anon;
+grant execute on function public.delete_my_account() to authenticated;
 
 -- Pin the search path for SECURITY DEFINER helpers that remain in use.
 alter function public.guard_community_track_insert()
@@ -1249,12 +1257,21 @@ alter function public.guard_profile_privilege_columns()
 alter function public.handle_track_report_insert()
     set search_path = public, pg_temp;
 alter function public.is_moderator_or_admin()
+    security invoker;
+alter function public.is_moderator_or_admin()
+    set search_path = public, pg_temp;
+alter function public.delete_my_account()
+    set search_path = public, pg_temp;
+alter function public.generate_vibe_public_id()
+    set search_path = public, pg_temp;
+alter function public.normalize_artist_slug(text)
     set search_path = public, pg_temp;
 
--- The moderation helper is intentionally callable from ownership policies.
--- Grant it only to the API roles whose policies use it, not to PUBLIC.
-revoke all on function public.is_moderator_or_admin() from public;
-grant execute on function public.is_moderator_or_admin() to anon, authenticated;
+-- The moderation helper is evaluated as the caller. Authenticated users can
+-- read profiles under the existing profile policy; anonymous users never need
+-- this helper because public reads are restricted to approved tracks.
+revoke all on function public.is_moderator_or_admin() from public, anon;
+grant execute on function public.is_moderator_or_admin() to authenticated;
 
 -- Wrap auth.uid() in scalar subqueries so it is evaluated once per statement.
 
@@ -1266,10 +1283,17 @@ create policy "Users read own community likes"
     using ((select auth.uid()) = user_id);
 
 drop policy if exists "Community tracks are publicly readable" on public.community_tracks;
+drop policy if exists "Authenticated users read community tracks" on public.community_tracks;
 create policy "Community tracks are publicly readable"
     on public.community_tracks
     for select
-    to anon, authenticated
+    to anon
+    using (moderation_status = 'approved');
+
+create policy "Authenticated users read community tracks"
+    on public.community_tracks
+    for select
+    to authenticated
     using (
         moderation_status = 'approved'
         or (select auth.uid()) = uploader_id
