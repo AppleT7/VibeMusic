@@ -15,12 +15,13 @@
   - отображаемое имя, никнейм и уникальный идентификатор (`VM-XXXXXX`);
   - аватар профиля;
   - базовый профиль Google OAuth (`openid`, `email`, `profile`), если вы выбираете вход через Google.
-- **Пользовательский контент и социальные функции:** список друзей, сообщения в чате и загруженные вами авторские треки (включая метаданные и аудиофайлы) в облаке Supabase.
+- **Пользовательский контент и социальные функции:** список друзей, сообщения в чате, загруженные вами авторские треки (включая метаданные и аудиофайлы), а также отметки «Нравится» для треков общего чарта, связанные с вашим аккаунтом, в облаке Supabase.
 
 ### 2. Для чего используются данные
 - Авторизация и защита аккаунта (включая подтверждение входа по коду на почту 2FA).
 - Поиск друзей по уникальному ID (`VM-XXXXXX`), обмен сообщениями и треками.
 - Публикация авторских треков в общем чарте приложения.
+- Учёт ваших отметок «Нравится» для треков общего чарта и корректный подсчёт этих отметок.
 
 **VibeMusic не продаёт и не передаёт ваши персональные данные третьим лицам в рекламных целях.** Инфраструктура авторизации и хранения облачных данных работает на базе Supabase и Google Sign-In.
 
@@ -43,11 +44,11 @@ This Privacy Policy explains how **VibeMusic** (`com.vibemusic.app`) collects an
   - email address;
   - display name, username, unique user ID (`VM-XXXXXX`), and profile avatar;
   - basic Google OAuth profile information (`openid`, `email`, `profile`) when signing in with Google.
-- **Social & community content:** friends list, chat messages, and community tracks uploaded by you via Supabase.
+- **Social & community content:** friends list, chat messages, community tracks uploaded by you, and account-linked likes on community chart tracks stored via Supabase.
 
 ### 2. How Data Is Used
 - Authentication and account security (including email 2FA verification codes).
-- Friend discovery via unique ID (`VM-XXXXXX`), in-app chat, and community track uploads.
+- Friend discovery via unique ID (`VM-XXXXXX`), in-app chat, community track uploads, and recording your likes on community chart tracks.
 
 **VibeMusic does not sell personal data or share it with third parties for advertising.** Cloud authentication and storage are powered by Supabase and Google Sign-In.
 
