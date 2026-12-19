@@ -68,7 +68,8 @@ interface LibrarySyncDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertStateIfAbsent(state: LibrarySyncStateEntity): Long
 
-    @Query("UPDATE library_sync_state SET lastServerRevision = :revision, updatedAt = :updatedAt WHERE userId = :userId")
+    // Cursor updates are monotonic: a slower overlapping sync must never move it backwards.
+    @Query("UPDATE library_sync_state SET lastServerRevision = :revision, updatedAt = :updatedAt WHERE userId = :userId AND lastServerRevision <= :revision")
     suspend fun advanceCursor(userId: String, revision: Long, updatedAt: Long): Int
 
     @Query("SELECT * FROM library_track_mappings WHERE userId = :userId AND provider = :provider AND providerTrackId = :providerTrackId")

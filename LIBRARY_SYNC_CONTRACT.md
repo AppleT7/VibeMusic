@@ -74,7 +74,7 @@ Each platform keeps an account-scoped outbox and a persisted last_server_revisio
 1. Resolve the current account and load only that account's local sync metadata. Never carry a previous user's cursor/outbox into a different account.
 2. Resolve a provider identity by GET on (provider, provider_track_id). If it does not exist, INSERT a track snapshot; if a concurrent device wins the unique-key race, fetch the existing row and use its UUID. Do not fuzzy-match.
 3. Push queued changes using stable client-generated UUIDs for playlists, playlist items and history events. Retries reuse the same IDs; a duplicate primary/unique key is treated as an already-submitted operation only after fetching and verifying the existing row.
-4. Pull user_library_changes where server_revision > last_server_revision, ordered ascending and paged. Apply the whole page to local storage in a transaction; only then persist the new cursor.
+4. Pull user_library_changes where server_revision > last_server_revision, ordered ascending and paged. Apply the whole page to local storage in a transaction; only then persist the new cursor. Room cursor writes are monotonic, so a slower overlapping worker cannot move a newer cursor backwards.
 5. Apply tombstones exactly like other changes. A deleted playlist/track/favourite/history item must not reappear from a stale offline copy.
 6. If a conditional playlist update loses a revision race, refetch and reconcile. Never silently replace a newer server row.
 7. Run sync after login, app launch when online, reconnect and explicit refresh. It must not block local playback or collection editing.
@@ -88,7 +88,7 @@ For a new device, start from revision 0 and replay the per-user change feed. The
 - Add separate stable UUIDs for playlists, playlist items and play events in Room migration 6→7; keep the auto-increment primary keys and foreign-key relations unchanged. Room migration 7→8 now adds account-scoped sync cursors, provider-to-cloud mappings and a durable outbox. No outbox producer or network sync adapter is connected yet.
 - Normalize a downloaded remoteId only when its source is known: itunes_ + numeric ID → itunes; YouTube Music search result video ID → youtube_music. Ordinary YouTube IDs use youtube and must not be inferred from that raw field.
 - Local MediaStore uri/filePath-only tracks remain local and are never uploaded.
-- Add a dedicated migration test. Review the current fallbackToDestructiveMigration() before releasing any schema change; a missing migration must not wipe a user's library.
+- A dedicated SQLite migration fixture is run in CI. Room no longer uses fallbackToDestructiveMigration(): an unsupported database version must fail visibly rather than silently erase a user's library. Add an explicit migration for every future version.
 
 ### Desktop
 - Keep the scanned file path and current local:<md5(path)> ID local-only. That MD5 is not a cross-device identity and must not be sent.

@@ -12,6 +12,7 @@ STATS = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/StatsAndQueueEnt
 
 checks = {
     "Room version advanced to 8": bool(re.search(r"version\s*=\s*8\s*,", DB)),
+    "destructive fallback is disabled": "fallbackToDestructiveMigration()" not in DB,
     "6->7 migration declared": "Migration(6, 7)" in DB,
     "6->7 migration registered": "MIGRATION_6_7" in DB,
     "7->8 migration declared": "Migration(7, 8)" in DB,

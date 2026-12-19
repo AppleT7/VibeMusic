@@ -292,7 +292,8 @@ abstract class AppDatabase : RoomDatabase() {
                     "vibemusic.db"
                 )
                     .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
-                    .fallbackToDestructiveMigration()
+                    // Never erase a user's music library as an implicit response to a missing migration.
+                    // An unsupported schema must fail visibly and be repaired with an explicit migration.
                     .build()
                     .also { INSTANCE = it }
             }

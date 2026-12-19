@@ -19,6 +19,7 @@ checks = {
     "outbox entity index created": "index_library_sync_outbox_userId_entityType" in DB,
     "cursor DAO is user-scoped": "WHERE userId = :userId" in ENTITIES,
     "pending outbox DAO is user-scoped": "WHERE userId = :userId AND status = 'pending'" in ENTITIES,
+    "server revision cursor cannot move backwards": "lastServerRevision <= :revision" in ENTITIES,
     "mapping DAO is user-scoped": "WHERE userId = :userId AND provider = :provider" in ENTITIES,
     "retry uses stable operation ID": "operationId" in ENTITIES,
     "entity source excludes token and media paths": all(x not in ENTITIES for x in ("accessToken", "refreshToken", "localPath", "filePath", "audioUrl")),
@@ -117,3 +118,27 @@ except sqlite3.IntegrityError:
     pass
 
 print("Android Room 7->8 outbox/account-isolation SQLite fixture checks passed.")
+
+
+# Cursor monotonicity fixture: a delayed worker must not roll a newer cursor back.
+cursor_db = sqlite3.connect(":memory:")
+cursor_db.execute("""
+CREATE TABLE library_sync_state (
+  userId TEXT PRIMARY KEY NOT NULL,
+  lastServerRevision INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+)
+""")
+cursor_db.execute("INSERT INTO library_sync_state VALUES(?,?,?)", ("user-a", 25, 100))
+advanced = cursor_db.execute(
+    "UPDATE library_sync_state SET lastServerRevision=?, updatedAt=? WHERE userId=? AND lastServerRevision <= ?",
+    (31, 200, "user-a", 31),
+).rowcount
+assert advanced == 1
+rolled_back = cursor_db.execute(
+    "UPDATE library_sync_state SET lastServerRevision=?, updatedAt=? WHERE userId=? AND lastServerRevision <= ?",
+    (27, 300, "user-a", 27),
+).rowcount
+assert rolled_back == 0
+assert cursor_db.execute("SELECT lastServerRevision FROM library_sync_state WHERE userId='user-a'").fetchone() == (31,)
+print("Android library-sync cursor monotonicity SQLite fixture check passed.")
