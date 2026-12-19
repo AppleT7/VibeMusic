@@ -36,7 +36,7 @@ jobs:
       - name: Verify two-account staging isolation and sync feed
         env:
           SUPABASE_STAGING_PROJECT_REF: aoajubarqgzoyfnaavhf
-          SUPABASE_STAGING_URL: ${{ secrets.SUPABASE_STAGING_URL }}
+          SUPABASE_STAGING_URL: https://aoajubarqgzoyfnaavhf.supabase.co
           SUPABASE_STAGING_ANON_KEY: ${{ secrets.SUPABASE_STAGING_ANON_KEY }}
           SUPABASE_STAGING_USER_A_EMAIL: ${{ secrets.SUPABASE_STAGING_USER_A_EMAIL }}
           SUPABASE_STAGING_USER_A_PASSWORD: ${{ secrets.SUPABASE_STAGING_USER_A_PASSWORD }}
