@@ -292,7 +292,8 @@
     function applyRemotePlaylistItem(playlistId, item, deleted) {
       if (!isUuid(playlistId) || !item || !isUuid(item.syncId)) return false;
       const playlist = data.playlists.find((entry) => entry.id === String(playlistId).toLowerCase());
-      if (!playlist) return false;
+      // A membership tombstone is already satisfied when its parent playlist was deleted.
+      if (!playlist) return deleted === true;
       if (deleted) {
         playlist.tracks = playlist.tracks.filter((entry) => entry.syncId !== String(item.syncId).toLowerCase());
         return persist();
