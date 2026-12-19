@@ -210,17 +210,17 @@ object DesktopLibrarySyncBootstrap {
                 )
             }
         }
-        data.playlists.forEach { playlist ->
-            val playlistId = DesktopLibraryIds.canonicalUuid(playlist.id) ?: return@forEach
+        data.playlists.forEach playlistLoop@ { playlist ->
+            val playlistId = DesktopLibraryIds.canonicalUuid(playlist.id) ?: return@playlistLoop
             mutations += DesktopSyncMutation(
                 entityType = "playlist",
                 operation = "upsert",
                 playlistId = playlistId,
                 playlistName = playlist.name
             )
-            playlist.tracks.forEach { track ->
-                val snapshot = DesktopSyncTrackSnapshot.from(track) ?: return@forEach
-                val itemId = DesktopLibraryIds.canonicalUuid(track.membershipId) ?: return@forEach
+            playlist.tracks.forEach trackLoop@ { track ->
+                val snapshot = DesktopSyncTrackSnapshot.from(track) ?: return@trackLoop
+                val itemId = DesktopLibraryIds.canonicalUuid(track.membershipId) ?: return@trackLoop
                 mutations += DesktopSyncMutation(
                     entityType = "playlist_item",
                     operation = "upsert",
@@ -232,9 +232,9 @@ object DesktopLibrarySyncBootstrap {
                 )
             }
         }
-        data.history.forEach { event ->
-            val snapshot = DesktopSyncTrackSnapshot.from(event) ?: return@forEach
-            val eventId = DesktopLibraryIds.canonicalUuid(event.eventId) ?: return@forEach
+        data.history.forEach historyLoop@ { event ->
+            val snapshot = DesktopSyncTrackSnapshot.from(event) ?: return@historyLoop
+            val eventId = DesktopLibraryIds.canonicalUuid(event.eventId) ?: return@historyLoop
             mutations += DesktopSyncMutation(
                 entityType = "history_event",
                 operation = "upsert",
