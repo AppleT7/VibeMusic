@@ -26,6 +26,7 @@ checks = {
     "first sync marker entity default": "val initialSnapshotQueued: Boolean = false" in SYNC and "@ColumnInfo(defaultValue = \"0\")" in SYNC,
     "first sync marker account-scoped DAO update": "markInitialSnapshotQueued(userId: String, updatedAt: Long)" in SYNC and "WHERE userId = :userId AND initialSnapshotQueued = 0" in SYNC,
     "Android producer queues initial local snapshot": "suspend fun bootstrapExistingLibrary(): Int" in PRODUCER and "db.withTransaction" in PRODUCER,
+    "Android bootstrap does not duplicate pending mutations": "hasPendingOperation(userId: String, entityType: String, entityId: String, operation: String)" in SYNC and "enqueueIfMissing(operation: LibrarySyncOutboxEntity)" in PRODUCER,
     "Android first snapshot includes existing favourites": "tracks.filter { it.isFavorite }" in PRODUCER and "favoriteForUser(userId, track, isFavorite = true)" in PRODUCER,
     "Android first snapshot includes playlists and memberships": "getAllPlaylistsOnce()" in PRODUCER and "getAllCrossRefsOnce()" in PRODUCER and "playlistItemForUser(userId, playlist, membership, track)" in PRODUCER,
     "Android first snapshot includes qualified history": "getEligibleEventsForLibrarySync()" in PRODUCER and "historyForUser(userId, event, track)" in PRODUCER,
