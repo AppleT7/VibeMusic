@@ -830,21 +830,6 @@ final class LibrarySyncEngine {
         return identityKey(snapshot)
     }
 
-    private func identityKey(_ snapshot: VMSyncTrackSnapshot) -> String {
-        snapshot.provider + "|" + snapshot.providerTrackId
-    }
-
-    private func trackPayload(_ snapshot: VMSyncTrackSnapshot) -> [String: Any] {
-        [
-            "provider": snapshot.provider,
-            "provider_track_id": snapshot.providerTrackId,
-            "title": snapshot.title,
-            "artist": snapshot.artist,
-            "album": snapshot.album,
-            "artwork_url": snapshot.artworkUrl,
-            "duration_ms": Int(snapshot.durationMs)
-        ]
-    }
 }
 
 
