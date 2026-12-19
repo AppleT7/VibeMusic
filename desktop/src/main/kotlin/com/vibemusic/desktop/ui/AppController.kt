@@ -339,7 +339,10 @@ class AppController {
                     accessToken = refreshed.accessToken,
                     initial = baseline,
                     persist = { saved ->
-                        val latest = libraryStore.load()
+                        check(session?.userId == refreshed.userId) {
+                    "Account changed while syncing. Cloud changes were not applied to the active local library."
+                }
+                val latest = libraryStore.load()
                         val savedState = saved.syncStates[refreshed.userId]
                         if (savedState != null) {
                             val latestState = latest.syncStates[refreshed.userId]
