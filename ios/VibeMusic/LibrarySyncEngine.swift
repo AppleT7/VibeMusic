@@ -232,7 +232,7 @@ final class LibrarySyncEngine {
                 ))
             }
         }
-        history.forEach { entry in
+        history.sorted { $0.playedAt > $1.playedAt }.prefix(100).forEach { entry in
             guard let snapshot = VMSyncTrackSnapshot.from(entry.track),
                   UUID(uuidString: entry.id) != nil else { return }
             mutations.append(VMCollectionSyncMutation(
