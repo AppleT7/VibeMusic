@@ -116,6 +116,6 @@ The current Android client also PATCHes absolute `plays_count` / `likes_count` v
 ## Cross-platform library sync foundation (branch only)
 
 - Added LIBRARY_SYNC_CONTRACT.md defining canonical provider identities, local-only exclusions, server revisions, optimistic playlist updates, idempotent event IDs, tombstones and a single per-user change feed.
-- Added supabase/migrations/20261219_library_sync_foundation.sql and the matching fresh-install definitions in supabase_schema.sql. New tables are user-scoped and RLS-protected. The migration is additive and does not touch existing local libraries.
+- Added supabase/migrations/20261219_library_sync_foundation.sql and the matching fresh-install definitions in supabase_schema.sql. New tables are user-scoped and RLS-protected. The migration is additive and does not touch existing local libraries. A CI consistency guard checks the fresh-install block matches the migration and rejects local-path/audio-URL fields in the sync migration.
 - This is schema preparation only. No platform client currently reads/writes these tables, no migration has been applied to live Supabase, and staging RLS/concurrency tests are still required.
 - Current IDs are demonstrably not interchangeable: Android Room row IDs are local integers and Android online results carry provider IDs separately; Desktop local IDs hash absolute file paths; PWA/iOS use UI-prefixed IDs such as itunes:, chart:, chart-am:, community: and chat:. Only verified stable provider IDs are eligible for sync.

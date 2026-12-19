@@ -88,6 +88,7 @@ jobs:
           node --check web-pwa/config.example.js
           node --check web-pwa/sw.js
           node --test web-pwa/tests/collection.test.cjs
+          python3 scripts/check_library_sync_schema.py
 
   ios:
     name: iOS · simulator build

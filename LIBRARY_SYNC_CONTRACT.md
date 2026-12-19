@@ -10,7 +10,7 @@ The first sync version covers account-owned favourites, user playlists, playlist
 
 The local libraries remain authoritative when signed out and must continue working offline. Cloud sync is an optional account feature, not a replacement for Room, Desktop JSON, browser storage or iOS UserDefaults.
 
-Version 1 does not upload audio files, local paths, Android content URIs, Desktop paths, signed playback URLs, temporary preview URLs, lyrics, waveform data, equalizer settings, downloaded file metadata, or local file hashes. Local files stay on their originating device. A playlist item that has no recognized provider identity is not silently mapped to a different song.
+Version 1 does not upload audio files, local paths, Android content URIs, Desktop paths, signed playback URLs, temporary preview URLs, lyrics, waveform data, equalizer settings, downloaded file metadata, or local file hashes. Local files stay on their originating device. Playlist items without a recognized provider identity remain local and are not included in the cloud playlist in v1; the source device retains its full local playlist and other devices must not invent a replacement track.
 
 ## Why IDs need normalization
 

@@ -796,6 +796,7 @@ commit;
 
 
 -- 7. User-owned cross-platform library sync foundation (see LIBRARY_SYNC_CONTRACT.md)
+begin;
 
 create table if not exists public.user_library_sync_state (
     user_id uuid primary key references auth.users(id) on delete cascade,
@@ -895,7 +896,7 @@ create table if not exists public.user_library_changes (
     entity_type text not null check (entity_type in ('track', 'favorite', 'playlist', 'playlist_item', 'history_event')),
     entity_id uuid not null,
     operation text not null check (operation in ('upsert', 'delete')),
-    record jsonb not null,
+    payload jsonb not null,
     created_at timestamptz not null default now(),
     primary key (user_id, server_revision)
 );
@@ -1060,32 +1061,34 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-    v_record jsonb := to_jsonb(new);
+    v_payload jsonb;
     v_entity_type text;
     v_entity_id uuid;
 begin
+    v_payload := to_jsonb(new);
+
     case tg_table_name
         when 'user_library_tracks' then
             v_entity_type := 'track';
-            v_entity_id := (v_record ->> 'id')::uuid;
+            v_entity_id := (v_payload ->> 'id')::uuid;
         when 'user_library_favorites' then
             v_entity_type := 'favorite';
-            v_entity_id := (v_record ->> 'track_id')::uuid;
+            v_entity_id := (v_payload ->> 'track_id')::uuid;
         when 'user_library_playlists' then
             v_entity_type := 'playlist';
-            v_entity_id := (v_record ->> 'id')::uuid;
+            v_entity_id := (v_payload ->> 'id')::uuid;
         when 'user_library_playlist_items' then
             v_entity_type := 'playlist_item';
-            v_entity_id := (v_record ->> 'id')::uuid;
+            v_entity_id := (v_payload ->> 'id')::uuid;
         when 'user_library_history' then
             v_entity_type := 'history_event';
-            v_entity_id := (v_record ->> 'id')::uuid;
+            v_entity_id := (v_payload ->> 'id')::uuid;
         else
             raise exception 'Unsupported user library table: %', tg_table_name;
     end case;
 
     insert into public.user_library_changes (
-        user_id, server_revision, entity_type, entity_id, operation, record
+        user_id, server_revision, entity_type, entity_id, operation, payload
     )
     values (
         new.user_id,
@@ -1093,7 +1096,7 @@ begin
         v_entity_type,
         v_entity_id,
         case when new.deleted_at is null then 'upsert' else 'delete' end,
-        v_record
+        v_payload
     );
 
     return new;
@@ -1183,3 +1186,4 @@ grant update (deleted_at) on public.user_library_history to authenticated;
 revoke all on function public.stamp_user_library_revision() from public, anon, authenticated;
 revoke all on function public.append_user_library_change() from public, anon, authenticated;
 
+commit;
