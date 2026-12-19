@@ -193,6 +193,32 @@ def main() -> int:
     check(track.get("user_id") == user_a, "The server did not stamp User A onto the inserted track")
     check(int(track.get("server_revision", 0)) > baseline_revision, "The track did not receive a server revision")
 
+    user_b_track_id = str(uuid.uuid4())
+    user_b_track = one(api.request(
+        token_b, "POST", "user_library_tracks",
+        select="id,user_id,provider,provider_track_id,server_revision",
+        body={
+            "provider": "community",
+            "provider_track_id": user_b_track_id,
+            "title": f"VibeMusic User B smoke {user_b_track_id[:8]}",
+            "artist": "VibeMusic staging test B",
+        },
+    ), "User B track")
+    user_b_cloud_track_id = canonical_uuid(str(user_b_track["id"]), "User B track ID")
+    check(user_b_track.get("user_id") == user_b, "The server did not stamp User B onto User B's own row")
+    own_b_track = one(api.request(
+        token_b, "GET", "user_library_tracks",
+        filters={"id": "eq." + user_b_cloud_track_id},
+        select="id,user_id",
+    ), "User B's own track")
+    check(own_b_track.get("user_id") == user_b, "User B cannot read its own track")
+    hidden_b_track = rows(api.request(
+        token_a, "GET", "user_library_tracks",
+        filters={"id": "eq." + user_b_cloud_track_id},
+        select="id",
+    ))
+    check(not hidden_b_track, "User A can read User B's track")
+
     favorite = one(api.request(
         token_a, "POST", "user_library_favorites",
         select="track_id,user_id,server_revision,deleted_at",
@@ -289,6 +315,20 @@ def main() -> int:
     ))
     check(not foreign_feed, "User B can read User A's change-feed rows")
 
+    own_b_feed = rows(api.request(
+        token_b, "GET", "user_library_changes",
+        filters={"user_id": "eq." + user_b, "entity_id": "eq." + user_b_cloud_track_id},
+        select="server_revision,entity_type,entity_id,payload",
+    ))
+    check(any(row.get("entity_type") == "track" for row in own_b_feed),
+          "User B cannot read its own change-feed row")
+    hidden_b_feed = rows(api.request(
+        token_a, "GET", "user_library_changes",
+        filters={"user_id": "eq." + user_b, "entity_id": "eq." + user_b_cloud_track_id},
+        select="server_revision,entity_type,entity_id",
+    ))
+    check(not hidden_b_feed, "User A can read User B's change-feed row")
+
     changed = rows(api.request(
         token_b, "PATCH", "user_library_playlists",
         filters={"id": "eq." + playlist_id},
@@ -352,6 +392,16 @@ def main() -> int:
         (row["entity_type"], str(row["entity_id"]))
         for row in delete_feed if row["operation"] == "delete"
     }
+    # User B's independent row is also tombstoned under User B's own JWT.
+    b_deleted = rows(api.request(
+        token_b, "PATCH", "user_library_tracks",
+        filters={"id": "eq." + user_b_cloud_track_id, "deleted_at": "is.null"},
+        select="deleted_at,server_revision",
+        body={"deleted_at": datetime.now(timezone.utc).isoformat()},
+    ))
+    check(len(b_deleted) == 1 and b_deleted[0].get("deleted_at"),
+          "User B could not tombstone its own staging row")
+
     expected_deletes = {(kind, row_id) for _, _, kind, row_id in tombstones}
     check(expected_deletes.issubset(deleted), "The change feed is missing one or more tombstone events")
     for row in delete_feed:
