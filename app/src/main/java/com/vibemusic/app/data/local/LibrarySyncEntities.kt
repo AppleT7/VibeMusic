@@ -122,6 +122,9 @@ interface LibrarySyncDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun enqueue(operation: LibrarySyncOutboxEntity): Long
 
+    @Query("SELECT EXISTS(SELECT 1 FROM library_sync_outbox WHERE userId = :userId AND entityType = :entityType AND entityId = :entityId AND operation = :operation)")
+    suspend fun hasUnacknowledgedOperation(userId: String, entityType: String, entityId: String, operation: String): Boolean
+
     @Query("SELECT * FROM library_sync_outbox WHERE userId = :userId AND status = 'pending' ORDER BY createdAt ASC, operationId ASC LIMIT :limit")
     suspend fun getPending(userId: String, limit: Int): List<LibrarySyncOutboxEntity>
 
