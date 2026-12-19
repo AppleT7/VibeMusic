@@ -231,13 +231,13 @@ class LibrarySyncOutboxProducer(
             val playlists = db.playlistDao().getAllPlaylistsOnce()
             val memberships = db.playlistDao().getAllCrossRefsOnce()
             val tracksById = tracks.associateBy { it.id }
-            playlists.forEach { playlist ->
-                if (LibrarySyncSnapshotFactory.playlist(playlist) == null) return@forEach
+            playlists.forEach playlistLoop@ { playlist ->
+                if (LibrarySyncSnapshotFactory.playlist(playlist) == null) return@playlistLoop
                 playlistForUser(userId, playlist)
                 memberships.asSequence()
                     .filter { it.playlistId == playlist.id }
-                    .forEach { membership ->
-                        val track = tracksById[membership.trackId] ?: return@forEach
+                    .forEach membershipLoop@ { membership ->
+                        val track = tracksById[membership.trackId] ?: return@membershipLoop
                         if (LibrarySyncSnapshotFactory.playlistItem(playlist, membership, track) != null) {
                             playlistItemForUser(userId, playlist, membership, track)
                             queuedRecords++
@@ -247,8 +247,8 @@ class LibrarySyncOutboxProducer(
             }
 
             val events = db.statsDao().getEligibleEventsForLibrarySync()
-            events.forEach { event ->
-                val track = tracksById[event.trackId] ?: db.trackDao().getById(event.trackId) ?: return@forEach
+            events.forEach eventLoop@ { event ->
+                val track = tracksById[event.trackId] ?: db.trackDao().getById(event.trackId) ?: return@eventLoop
                 if (LibrarySyncSnapshotFactory.history(event, track) != null) {
                     historyForUser(userId, event, track)
                     queuedRecords++
