@@ -15,12 +15,15 @@ MUSIC = (ROOT / "app/src/main/java/com/vibemusic/app/data/repository/MusicReposi
 PRODUCER = (ROOT / "app/src/main/java/com/vibemusic/app/data/repository/LibrarySyncOutboxProducer.kt").read_text(encoding="utf-8")
 
 checks = {
-    "Room version 10": "version = 10" in DB,
+    "Room version 11": "version = 11" in DB,
     "8->9 migration registered": "MIGRATION_8_9, MIGRATION_9_10" in DB,
     "9->10 migration declared": "Migration(9, 10)" in DB,
-    "9->10 migration registered": "MIGRATION_9_10)" in DB,
+    "9->10 migration registered": "MIGRATION_9_10, MIGRATION_10_11" in DB,
+    "10->11 migration declared": "Migration(10, 11)" in DB,
+    "10->11 migration registered": "MIGRATION_10_11)" in DB,
+    "first sync marker is account-scoped": "initialSnapshotQueued" in DB and "initialSnapshotQueued" in ENTITIES,
     "7->8 migration declared": "Migration(7, 8)" in DB,
-    "7->8 migration registered": "MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10" in DB,
+    "7->8 migration registered": "MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11" in DB,
     "sync-state table created": "CREATE TABLE IF NOT EXISTS library_sync_state" in DB,
     "provider mapping table created": "CREATE TABLE IF NOT EXISTS library_track_mappings" in DB,
     "outbox table created": "CREATE TABLE IF NOT EXISTS library_sync_outbox" in DB,
