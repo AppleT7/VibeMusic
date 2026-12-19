@@ -180,7 +180,7 @@ object DesktopLibrarySyncQueue {
                 it.operation in setOf("upsert", "delete")
         }
         if (additions.isEmpty()) return data
-        val next = current.copy(queue = (current.queue + additions).takeLast(2_000))
+        val next = current.copy(queue = current.queue + additions)
         return data.copy(syncStates = data.syncStates + (accountId to next))
     }
 }
