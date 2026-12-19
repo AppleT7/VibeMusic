@@ -90,10 +90,10 @@ class SocialRepository(private val appContext: Context) {
             } else {
                 librarySyncClient.pushPending(
                     baseUrl = account.supabaseUrl,
-                anonKey = account.supabaseAnonKey,
-                accessToken = token,
-                userId = account.userId,
-                dao = db.librarySyncDao(),
+                    anonKey = account.supabaseAnonKey,
+                    accessToken = token,
+                    userId = account.userId,
+                    dao = db.librarySyncDao(),
                     limit = limit
                 )
             }
