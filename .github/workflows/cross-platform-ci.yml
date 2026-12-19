@@ -59,8 +59,11 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
-      - name: Compile Desktop
-        run: gradle -p desktop compileKotlin --no-daemon
+      - name: Compile Desktop and test local collection
+        run: |
+          set -euo pipefail
+          gradle -p desktop compileKotlin --no-daemon
+          gradle -p desktop collectionTest --no-daemon
 
   pwa:
     name: PWA · JavaScript syntax
