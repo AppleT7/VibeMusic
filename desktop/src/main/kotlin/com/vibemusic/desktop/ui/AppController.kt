@@ -98,7 +98,9 @@ class AppController {
     private var toastJob: Job? = null
     private var messagesJob: Job? = null
     private var prepareJob: Job? = null
+    private var preloadJob: Job? = null
     private var currentPreparedFile: File? = null
+    private val preloadedFiles = mutableMapOf<String, File>()
     private val streamCacheDir: File by lazy {
         File(System.getProperty("user.home"), ".vibemusic/stream-cache").apply { mkdirs() }
     }
@@ -348,6 +350,9 @@ class AppController {
 
     fun playQueue(items: List<PlayItem>, index: Int) {
         if (items.isEmpty()) return
+        preloadJob?.cancel()
+        preloadedFiles.values.forEach { runCatching { it.delete() } }
+        preloadedFiles.clear()
         queue = items
         queueIndex = index.coerceIn(0, items.lastIndex)
         startItem(queue[queueIndex])
@@ -355,17 +360,20 @@ class AppController {
 
     private fun startItem(item: PlayItem) {
         prepareJob?.cancel()
+        preloadJob?.cancel()
         prepareJob = scope.launch {
             val id = item.id
             resolvingId = id
             try {
-                val file = prepareAudio(item)
+                val preloaded = preloadedFiles.remove(id)?.takeIf { it.exists() }
+                val file = preloaded ?: prepareAudio(item)
                 if (resolvingId == id) {
                     val previous = currentPreparedFile
                     currentPreparedFile = file
                     audio.play(file.absolutePath, item.title, item.artist, item.artworkUrl, item.durationMs)
                     updateNowPlaying(item)
                     if (previous != null && previous != file) runCatching { previous.delete() }
+                    preloadNext()
                 }
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
@@ -377,8 +385,29 @@ class AppController {
         }
     }
 
+    /** Warms the next queue item while the current one is playing. */
+    private fun preloadNext() {
+        preloadJob?.cancel()
+        if (queue.size <= 1) return
+        val nextIndex = (queueIndex + 1) % queue.size
+        val nextItem = queue.getOrNull(nextIndex) ?: return
+        // Never keep more than one speculative file on disk.
+        val stale = preloadedFiles.keys.filter { it != nextItem.id }
+        stale.forEach { staleId -> preloadedFiles.remove(staleId)?.let { runCatching { it.delete() } } }
+        if (preloadedFiles.containsKey(nextItem.id)) return
+        preloadJob = scope.launch {
+            val prepared = runCatching { prepareAudio(nextItem) }.getOrNull() ?: return@launch
+            if (queue.getOrNull(nextIndex)?.id == nextItem.id && !preloadedFiles.containsKey(nextItem.id)) {
+                preloadedFiles[nextItem.id] = prepared
+            } else {
+                runCatching { prepared.delete() }
+            }
+        }
+    }
+
     fun purgeStreamCacheFiles() {
         currentPreparedFile = null
+        preloadedFiles.clear()
         runCatching { streamCacheDir.listFiles()?.forEach { it.delete() } }
     }
 
@@ -402,14 +431,20 @@ class AppController {
         http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("HTTP ${response.code}")
             val path = response.request.url.encodedPath.lowercase()
+            val contentType = response.header("Content-Type").orEmpty().lowercase()
             val ext = when {
+                contentType.startsWith("audio/mpeg") -> "mp3"
+                contentType.contains("audio/mp4") || contentType.contains("m4a") -> "m4a"
+                contentType.contains("webm") -> "webm"
+                contentType.contains("ogg") || contentType.contains("opus") -> "ogg"
                 path.endsWith(".m4a") || path.endsWith(".mp4") -> "m4a"
                 path.endsWith(".mp3") -> "mp3"
+                path.endsWith(".webm") -> "webm"
                 path.endsWith(".aac") -> "aac"
                 path.endsWith(".ogg") || path.endsWith(".opus") -> "ogg"
                 else -> "audio"
             }
-            val raw = File(streamCacheDir, "$key.$ext.part")
+            val raw = File(streamCacheDir, "$key.$ext")
             response.body?.byteStream()?.use { input ->
                 raw.outputStream().use { output -> input.copyTo(output) }
             } ?: error("Пустой поток")
@@ -444,17 +479,20 @@ class AppController {
 
     /**
      * VLC on some Linux/Windows setups hangs on network streams and on M4A/WebM decoding.
-     * Always prepare a local MP3 before handing the track to VLC: direct links are downloaded,
-     * YouTube links go through yt-dlp, then ffmpeg normalizes the container/codec.
+     * Crash fix kept: those containers are transcoded to a local MP3 first. Safe MP3 files
+     * (local or downloaded) are handed to VLC directly without any re-encoding.
      */
+    private fun needsMp3Conversion(file: File): Boolean =
+        file.extension.lowercase() in setOf("m4a", "mp4", "webm")
+
     private suspend fun prepareAudio(item: PlayItem): File {
         item.localPath?.let { rawPath ->
             val file = File(rawPath)
-            val safeExtensions = setOf("mp3", "wav", "flac", "ogg")
-            return if (file.extension.lowercase() in safeExtensions) file else transcodeToMp3(file)
+            return if (needsMp3Conversion(file)) transcodeToMp3(file) else file
         }
         item.streamUrl?.let { url ->
-            return transcodeToMp3(downloadDirectToCache(url))
+            val downloaded = downloadDirectToCache(url)
+            return if (needsMp3Conversion(downloaded)) transcodeToMp3(downloaded) else downloaded
         }
         item.webpageUrl?.let { page ->
             val target = if (page.startsWith("ytsearch")) {
@@ -464,6 +502,7 @@ class AppController {
             } else {
                 page
             }
+            // yt-dlp already produces a safe local MP3.
             return ytdlp.downloadAudio(target, streamCacheDir, "mp3", "${item.artist} - ${item.title}").getOrThrow()
         }
         error("Нет источника воспроизведения")
