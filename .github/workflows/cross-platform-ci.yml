@@ -107,6 +107,9 @@ jobs:
         working-directory: ios
         run: xcodegen generate
 
+      - name: Verify iOS library sync durability
+        run: python3 scripts/check_ios_library_sync_durability.py
+
       - name: Build iOS for Simulator
         working-directory: ios
         run: |
