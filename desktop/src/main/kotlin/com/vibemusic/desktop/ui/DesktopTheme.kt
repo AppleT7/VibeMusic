@@ -68,6 +68,7 @@ fun DesktopRoot(controller: AppController) {
                         "charts" -> ChartsScreen(controller, pal)
                         "search" -> SearchScreen(controller, pal)
                         "library" -> LibraryScreen(controller, pal)
+                        "collection" -> CollectionScreen(controller, pal)
                         "community" -> CommunityScreen(controller, pal)
                         "social" -> SocialScreen(controller, pal)
                         "account" -> AccountScreen(controller, pal)
