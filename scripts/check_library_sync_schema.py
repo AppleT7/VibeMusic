@@ -52,6 +52,7 @@ required = (
     "append_user_library_change",
     "listened_ms bigint not null default 0",
     "completed boolean not null default false",
+    "grant insert (id, track_id, played_at, listened_ms, completed)",
 )
 for token in required:
     if token not in migration:
