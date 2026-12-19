@@ -51,6 +51,15 @@ test('playlists reject duplicate tracks and support removal', () => {
   assert.equal(store.getPlaylists().length, 0);
 });
 
+test('remote membership delete is idempotent after its parent playlist was deleted', () => {
+  const { store } = fixture();
+  assert.equal(store.applyRemotePlaylistItem(
+    '33333333-3333-4333-8333-333333333333',
+    { syncId: '44444444-4444-4444-8444-444444444444' },
+    true
+  ), true);
+});
+
 test('history deduplicates quick resume events and can be cleared', () => {
   const { store } = fixture();
   assert.equal(store.recordPlay(track('a'), 100000), true);
