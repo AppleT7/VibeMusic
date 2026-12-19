@@ -303,7 +303,10 @@ test('remote inbox entry remains pending when collection persistence fails', asy
   const stateAfterFailure = f.syncData.get(USER_A);
   assert.equal(stateAfterFailure.inbox.length, 1);
   assert.equal(Number(stateAfterFailure.inbox[0].server_revision), 2);
-  assert.equal(f.getPersistedCollection(), null);
+  const persistedAfterFailure = f.getPersistedCollection();
+  assert.deepEqual(persistedAfterFailure.favorites, []);
+  assert.deepEqual(persistedAfterFailure.playlists, []);
+  assert.deepEqual(persistedAfterFailure.history, []);
 
   f.setCollectionSaveFailure(false);
   const retry = await f.sync.syncOnce();
