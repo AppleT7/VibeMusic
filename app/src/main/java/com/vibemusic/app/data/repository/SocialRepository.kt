@@ -31,6 +31,7 @@ class SocialRepository(private val appContext: Context) {
     private val prefs = SocialPreferences(appContext)
     private val cloud = SupabaseSocialClient()
     private val librarySyncClient = SupabaseLibrarySyncClient()
+    private val libraryInboxApplier = LibrarySyncInboxApplier(db)
     private val verificationGuard = ArtistVerificationGuard()
 
     val accountState: StateFlow<SocialAccountState> = prefs.state
@@ -44,6 +45,18 @@ class SocialRepository(private val appContext: Context) {
 
     fun observeMessages(peerId: String): Flow<List<ChatMessageEntity>> =
         socialDao.observeMessagesForPeer(peerId)
+
+    /**
+     * Applies changes already staged in Room to the account-scoped metadata catalog.
+     * This is manual only; it does not create playable tracks or download audio files.
+     */
+    suspend fun applyStagedLibraryChanges(limit: Int = 100): Result<Int> {
+        val account = accountState.value
+        if (!account.isCloudAccount || !account.isCloudConfigured || account.userId.isBlank()) {
+            return Result.failure(IllegalStateException("Sign in to a configured cloud account first"))
+        }
+        return libraryInboxApplier.applyPending(account.userId, limit)
+    }
 
     fun exportProfileCode(): String = prefs.exportProfileCode()
 
