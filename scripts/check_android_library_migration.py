@@ -9,9 +9,14 @@ ROOT = Path(__file__).resolve().parents[1]
 DB = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/AppDatabase.kt").read_text(encoding="utf-8")
 PLAYLIST = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/PlaylistEntity.kt").read_text(encoding="utf-8")
 STATS = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/StatsAndQueueEntities.kt").read_text(encoding="utf-8")
+TRACK = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/TrackEntity.kt").read_text(encoding="utf-8")
 
 checks = {
-    "Room version advanced to 8": bool(re.search(r"version\s*=\s*8\s*,", DB)),
+    "Room version advanced to 9": bool(re.search(r"version\s*=\s*9\s*,", DB)),
+    "8->9 migration declared": "Migration(8, 9)" in DB,
+    "8->9 migration registered": "MIGRATION_8_9)" in DB,
+    "remote provider column added": "ALTER TABLE tracks ADD COLUMN remoteProvider TEXT NOT NULL DEFAULT ''" in DB,
+    "TrackEntity persists an explicit provider": 'val remoteProvider: String = ""' in TRACK and '@ColumnInfo(defaultValue = "''")' in TRACK,
     "destructive fallback is disabled": "fallbackToDestructiveMigration()" not in DB,
     "6->7 migration declared": "Migration(6, 7)" in DB,
     "6->7 migration registered": "MIGRATION_6_7" in DB,
@@ -112,3 +117,27 @@ print("Android Room 6->7 SQLite fixture migration checks passed.")
 
 # The 7->8 sync queue and mapping tables are checked separately by
 # scripts/check_android_library_sync_outbox.py.
+
+
+# 8->9 is additive. Existing raw IDs remain unqualified because a YouTube video ID
+# cannot be used to distinguish regular YouTube from YouTube Music.
+provider_db = sqlite3.connect(":memory:")
+provider_db.executescript("""
+CREATE TABLE tracks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  title TEXT NOT NULL,
+  artist TEXT NOT NULL,
+  remoteId TEXT
+);
+INSERT INTO tracks(id, title, artist, remoteId) VALUES
+  (1, 'Legacy YouTube-shaped ID', 'Artist', 'dQw4w9WgXcQ'),
+  (2, 'Legacy iTunes ID', 'Artist', 'itunes_321');
+ALTER TABLE tracks ADD COLUMN remoteProvider TEXT NOT NULL DEFAULT '';
+""")
+assert provider_db.execute(
+    "SELECT id, remoteId, remoteProvider FROM tracks ORDER BY id"
+).fetchall() == [
+    (1, "dQw4w9WgXcQ", ""),
+    (2, "itunes_321", ""),
+]
+print("Android Room 8->9 explicit-provider migration fixture checks passed.")

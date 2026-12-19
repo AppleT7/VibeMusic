@@ -85,8 +85,8 @@ For a new device, start from revision 0 and replay the per-user change feed. The
 
 ### Android
 - Keep the Room auto-increment TrackEntity.id, PlaylistEntity.id and cross-reference keys unchanged.
-- Add separate stable UUIDs for playlists, playlist items and play events in Room migration 6→7; keep the auto-increment primary keys and foreign-key relations unchanged. Room migration 7→8 now adds account-scoped sync cursors, provider-to-cloud mappings and a durable outbox. No outbox producer or network sync adapter is connected yet.
-- Normalize a downloaded remoteId only when its source is known: itunes_ + numeric ID → itunes; YouTube Music search result video ID → youtube_music. Ordinary YouTube IDs use youtube and must not be inferred from that raw field.
+- Add separate stable UUIDs for playlists, playlist items and play events in Room migration 6→7; keep the auto-increment primary keys and foreign-key relations unchanged. Room migration 7→8 adds account-scoped sync cursors, provider-to-cloud mappings and a durable outbox. Room migration 8→9 adds an explicit `remoteProvider` field to downloaded tracks; legacy values stay blank rather than being guessed.
+- Normalize a downloaded remote ID only when its original search provider is known: iTunes `itunes_` + numeric ID → `itunes`; YouTube Music video IDs → `youtube_music`; ordinary YouTube video IDs → `youtube`. An unqualified legacy 11-character ID is not a sync identity. The search result model carries provider metadata into the download record.
 - Local MediaStore uri/filePath-only tracks remain local and are never uploaded.
 - A dedicated SQLite migration fixture is run in CI. Room no longer uses fallbackToDestructiveMigration(): an unsupported database version must fail visibly rather than silently erase a user's library. Add an explicit migration for every future version.
 

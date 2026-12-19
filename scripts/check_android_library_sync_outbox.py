@@ -8,7 +8,8 @@ DB = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/AppDatabase.kt").re
 ENTITIES = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/LibrarySyncEntities.kt").read_text(encoding="utf-8")
 
 checks = {
-    "Room version 8": "version = 8" in DB,
+    "Room version 9": "version = 9" in DB,
+    "8->9 migration registered": "MIGRATION_8_9)" in DB,
     "7->8 migration declared": "Migration(7, 8)" in DB,
     "7->8 migration registered": "MIGRATION_7_8)" in DB,
     "sync-state table created": "CREATE TABLE IF NOT EXISTS library_sync_state" in DB,

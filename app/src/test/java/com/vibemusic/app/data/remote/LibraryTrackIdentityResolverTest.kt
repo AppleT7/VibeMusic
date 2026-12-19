@@ -16,11 +16,24 @@ class LibraryTrackIdentityResolverTest {
     }
 
     @Test
-    fun mapsYoutubeVideoIdsToYoutubeMusicProvider() {
+    fun mapsYoutubeMusicIdsOnlyWhenTheProviderIsExplicit() {
         assertEquals(
             LibraryTrackIdentity("youtube_music", "dQw4w9WgXcQ"),
-            LibraryTrackIdentityResolver.fromDownloadedRemoteId("dQw4w9WgXcQ")
+            LibraryTrackIdentityResolver.fromDownloadedRemoteId("youtube_music", "dQw4w9WgXcQ")
         )
+    }
+
+    @Test
+    fun mapsOrdinaryYoutubeIdsToTheSeparateYoutubeProvider() {
+        assertEquals(
+            LibraryTrackIdentity("youtube", "dQw4w9WgXcQ"),
+            LibraryTrackIdentityResolver.fromDownloadedRemoteId("youtube", "dQw4w9WgXcQ")
+        )
+    }
+
+    @Test
+    fun rejectsAmbiguousYoutubeIdsWithoutAProvider() {
+        assertNull(LibraryTrackIdentityResolver.fromDownloadedRemoteId("dQw4w9WgXcQ"))
     }
 
     @Test
@@ -50,7 +63,8 @@ class LibraryTrackIdentityResolverTest {
             uri = "file:///data/music/song.mp3",
             filePath = "/data/music/song.mp3",
             source = TrackSource.DOWNLOADED,
-            remoteId = "itunes_321"
+            remoteId = "itunes_321",
+            remoteProvider = "itunes"
         )
         assertEquals(
             LibraryTrackIdentity("itunes", "321"),

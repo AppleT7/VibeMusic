@@ -6,8 +6,9 @@ import java.util.UUID
 
 /**
  * Converts only explicit, provider-backed Android IDs into cross-platform identities.
- * Local MediaStore URIs, file paths, titles, artists and direct playback URLs are never
- * used as identity keys. Unknown IDs deliberately remain local-only.
+ * YouTube and YouTube Music share the same 11-character ID shape, so the provider must
+ * come from the original search result and be persisted with the downloaded track.
+ * Legacy iTunes IDs remain unambiguous because their local prefix is explicit.
  */
 data class LibraryTrackIdentity(
     val provider: String,
@@ -15,24 +16,35 @@ data class LibraryTrackIdentity(
 )
 
 object LibraryTrackIdentityResolver {
-    private val itunesId = Regex("^itunes_([1-9][0-9]*)$")
-    private val youtubeMusicVideoId = Regex("^[A-Za-z0-9_-]{11}$")
+    private val numericId = Regex("^[1-9][0-9]*$")
+    private val youtubeVideoId = Regex("^[A-Za-z0-9_-]{11}$")
 
     fun fromDownloadedTrack(track: TrackEntity): LibraryTrackIdentity? {
         if (track.source != TrackSource.DOWNLOADED) return null
-        return fromDownloadedRemoteId(track.remoteId)
+        return fromDownloadedRemoteId(track.remoteProvider, track.remoteId)
     }
 
-    fun fromDownloadedRemoteId(remoteId: String?): LibraryTrackIdentity? {
+    /** Legacy helper: only the namespaced iTunes form is unambiguous without provider metadata. */
+    fun fromDownloadedRemoteId(remoteId: String?): LibraryTrackIdentity? =
+        fromDownloadedRemoteId(provider = "", remoteId = remoteId)
+
+    fun fromDownloadedRemoteId(provider: String?, remoteId: String?): LibraryTrackIdentity? {
         val id = remoteId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val itunesMatch = itunesId.matchEntire(id)
-        if (itunesMatch != null) {
-            return LibraryTrackIdentity("itunes", itunesMatch.groupValues[1])
+        val source = provider?.trim()?.lowercase().orEmpty()
+
+        return when (source) {
+            "itunes" -> {
+                val numeric = id.removePrefix("itunes_")
+                if (numericId.matches(numeric) && (id == numeric || id == "itunes_$numeric")) {
+                    LibraryTrackIdentity("itunes", numeric)
+                } else null
+            }
+            "youtube_music" -> if (youtubeVideoId.matches(id)) LibraryTrackIdentity("youtube_music", id) else null
+            "youtube" -> if (youtubeVideoId.matches(id)) LibraryTrackIdentity("youtube", id) else null
+            "community" -> fromCommunityTrackId(id)
+            else -> Regex("^itunes_([1-9][0-9]*)$").matchEntire(id)
+                ?.let { LibraryTrackIdentity("itunes", it.groupValues[1]) }
         }
-        if (youtubeMusicVideoId.matches(id)) {
-            return LibraryTrackIdentity("youtube_music", id)
-        }
-        return null
     }
 
     fun fromCommunityTrackId(rawId: String?): LibraryTrackIdentity? {

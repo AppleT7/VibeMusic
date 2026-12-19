@@ -491,7 +491,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     album = track.album,
                     durationMs = track.durationMs,
                     thumbnailUrl = track.artworkUri.orEmpty(),
-                    fallbackPreviewUrl = if (track.uri.startsWith("http")) track.uri else ""
+                    fallbackPreviewUrl = if (track.uri.startsWith("http")) track.uri else "",
+                    provider = track.remoteProvider
                 )
             } else {
                 repository.searchOnline("${track.artist} - ${track.title}").getOrNull()?.firstOrNull()
@@ -802,7 +803,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         album = track.album,
                         durationMs = track.durationMs,
                         thumbnailUrl = track.artworkUri.orEmpty(),
-                        fallbackPreviewUrl = if (track.uri.startsWith("http")) track.uri else ""
+                        fallbackPreviewUrl = if (track.uri.startsWith("http")) track.uri else "",
+                        provider = track.remoteProvider
                     )
                     performDownload(item)
                     return@launch

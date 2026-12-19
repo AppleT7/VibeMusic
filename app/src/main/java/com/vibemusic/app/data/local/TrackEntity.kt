@@ -1,5 +1,6 @@
 package com.vibemusic.app.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -21,6 +22,9 @@ data class TrackEntity(
     val artworkUri: String? = null,
     val source: TrackSource = TrackSource.LOCAL,
     val remoteId: String? = null,
+    // Preserve the actual search provider. Legacy rows remain blank rather than guessed.
+    @ColumnInfo(defaultValue = "''")
+    val remoteProvider: String = "",
     val isFavorite: Boolean = false,
     val playCount: Int = 0,
     val addedAt: Long = System.currentTimeMillis(),
