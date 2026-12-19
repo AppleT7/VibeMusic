@@ -5,6 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ANDROID = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
+ANDROID_MANIFEST = (ROOT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
 DESKTOP = (ROOT / "desktop/build.gradle.kts").read_text(encoding="utf-8")
 DESKTOP_PATHS = (ROOT / "desktop/src/main/kotlin/com/vibemusic/desktop/core/DesktopAppPaths.kt").read_text(encoding="utf-8")
 DESKTOP_STORE = (ROOT / "desktop/src/main/kotlin/com/vibemusic/desktop/core/DesktopLibraryStore.kt").read_text(encoding="utf-8")
@@ -16,9 +17,11 @@ IOS_PLIST = (ROOT / "ios/VibeMusic/Info.plist").read_text(encoding="utf-8")
 WORKFLOW = (ROOT / ".github/workflows/library-sync-staging.yml").read_text(encoding="utf-8")
 
 checks = {
+    "Android staging variant is registered with the Kotlin DSL": 'create("staging")' in ANDROID,
     "Android staging variant has a distinct application ID": 'applicationIdSuffix = ".staging"' in ANDROID,
     "Android staging variant is visibly labelled": 'resValue("string", "app_name", "VibeMusic STAGING")' in ANDROID,
     "Android staging variant inherits the debug signing/configuration": 'initWith(getByName("debug"))' in ANDROID,
+    "Android FileProvider authority follows the variant application ID": 'android:authorities="${applicationId}.fileprovider"' in ANDROID_MANIFEST,
     "Desktop staging distribution has a distinct installer name": 'if (stagingDistribution) "VibeMusic-Staging" else "VibeMusic"' in DESKTOP,
     "Desktop staging package has a distinct Linux package ID": 'if (stagingDistribution) "vibemusic-staging" else "vibemusic"' in DESKTOP,
     "Desktop staging launcher sets an isolated profile flag": 'jvmArgs += "-Dvibemusic.staging=true"' in DESKTOP,
