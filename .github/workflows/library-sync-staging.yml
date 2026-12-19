@@ -1,0 +1,43 @@
+name: Library sync · staging RLS and change feed
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Confirm that the credentials below point to a disposable staging Supabase project
+        type: choice
+        options:
+          - staging
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: library-sync-staging-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  two-account-staging-smoke-test:
+    name: Two-account staging RLS and sync smoke test
+    if: inputs.target == 'staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Verify two-account staging isolation and sync feed
+        env:
+          SUPABASE_STAGING_URL: ${{ secrets.SUPABASE_STAGING_URL }}
+          SUPABASE_STAGING_ANON_KEY: ${{ secrets.SUPABASE_STAGING_ANON_KEY }}
+          SUPABASE_STAGING_USER_A_ID: ${{ secrets.SUPABASE_STAGING_USER_A_ID }}
+          SUPABASE_STAGING_USER_A_ACCESS_TOKEN: ${{ secrets.SUPABASE_STAGING_USER_A_ACCESS_TOKEN }}
+          SUPABASE_STAGING_USER_B_ID: ${{ secrets.SUPABASE_STAGING_USER_B_ID }}
+          SUPABASE_STAGING_USER_B_ACCESS_TOKEN: ${{ secrets.SUPABASE_STAGING_USER_B_ACCESS_TOKEN }}
+        run: python3 scripts/test_library_sync_staging.py
