@@ -197,6 +197,18 @@ def main() -> int:
     ))
     check(all(row.get("user_id") == user_a for row in own_a), "User A received another account's sync state")
     check(all(row.get("user_id") == user_b for row in own_b), "User B received another account's sync state")
+    hidden_before_a = rows(api.request(
+        token_a, "GET", "user_library_sync_state",
+        filters={"user_id": "eq." + user_b},
+        select="user_id,current_revision",
+    ))
+    hidden_before_b = rows(api.request(
+        token_b, "GET", "user_library_sync_state",
+        filters={"user_id": "eq." + user_a},
+        select="user_id,current_revision",
+    ))
+    check(not hidden_before_a and not hidden_before_b,
+          "An account can read the other account's sync state before the test starts")
 
     baseline_rows = rows(api.request(
         token_a, "GET", "user_library_changes",
