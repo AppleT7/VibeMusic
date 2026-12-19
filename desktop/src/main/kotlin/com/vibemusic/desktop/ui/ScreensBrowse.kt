@@ -402,6 +402,10 @@ private fun OnlineRow(track: OnlineTrack, c: AppController, pal: VibePalette) {
             ActionButton(if (resolving) "Поток…" else "▶ Играть", pal, primary = true, enabled = !resolving) {
                 c.playOnline(track)
             }
+            Spacer(Modifier.width(6.dp))
+            ActionButton(if (c.isFavorite(track.id)) "♥" else "♡", pal) {
+                c.toggleFavorite(track)
+            }
             Spacer(Modifier.width(8.dp))
             ActionButton("Скачать", pal) { c.downloadOnline(track) }
         }
