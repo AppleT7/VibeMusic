@@ -235,11 +235,10 @@ def main() -> int:
         filters={
             "user_id": "eq." + user_a,
             "server_revision": "gt." + str(baseline_revision),
+            "order": "server_revision.asc",
         },
         select="server_revision,entity_type,entity_id,operation,payload",
-        # Ask PostgREST for the same stable revision order consumed by clients.
     ))
-    # The query parameters below are added by the shared REST request helper.
     revisions = [int(row["server_revision"]) for row in feed]
     check(revisions == sorted(revisions) and len(revisions) == len(set(revisions)),
           "The user change feed contains duplicate or unordered revisions")
