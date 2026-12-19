@@ -11,6 +11,12 @@ struct MoreView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 profileCard
+                NavigationLink {
+                    LibraryCollectionView()
+                } label: {
+                    menuRow(icon: "heart.fill", title: "Моя музыка", subtitle: "Избранное, плейлисты и история")
+                }
+                .buttonStyle(.plain)
                 if store.isLoggedIn {
                     NavigationLink {
                         ThemesView()

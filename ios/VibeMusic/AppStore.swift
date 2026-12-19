@@ -33,6 +33,245 @@ final class AppStore: ObservableObject {
     @Published var favorites: Set<String> = []
     @Published var toast: VMToast? = nil
 
+    // Device-local collection. These records are never uploaded to the account.
+    @Published var favoriteTracks: [VMTrack] = []
+    @Published var playlists: [VMPlaylist] = []
+    @Published var playHistory: [VMPlayHistoryEntry] = []
+    @Published var librarySyncBusy: Bool = false
+    @Published var librarySyncPending: Int = 0
+    private var collectionRevision: Int = 0
+
+    private var librarySyncEngine: LibrarySyncEngine { LibrarySyncEngine(api: api) }
+
+    var legacyFavoriteCount: Int {
+        favorites.subtracting(Set(favoriteTracks.map { $0.id })).count
+    }
+
+    private static func loadStored<T: Decodable>(_ type: T.Type, key: String) -> T? {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
+    @discardableResult
+    private func persistCollection(mutations: [VMCollectionSyncMutation] = []) -> Bool {
+        let encoder = JSONEncoder()
+        guard let favoriteData = try? encoder.encode(favoriteTracks),
+              let playlistsData = try? encoder.encode(playlists),
+              let historyData = try? encoder.encode(playHistory) else {
+            return false
+        }
+
+        if let userId = api.session?.userId, !mutations.isEmpty {
+            librarySyncEngine.enqueue(mutations, userId: userId)
+            librarySyncPending = librarySyncEngine.pendingCount(userId: userId)
+        }
+        let defaults = UserDefaults.standard
+        defaults.set(favoriteData, forKey: "vm.favoriteTracks")
+        defaults.set(playlistsData, forKey: "vm.playlists")
+        defaults.set(historyData, forKey: "vm.playHistory")
+        defaults.set(Array(favorites).sorted(), forKey: "vm.favorites")
+        collectionRevision += 1
+        return true
+    }
+
+    private func favoriteMutation(_ track: VMTrack, operation: String) -> VMCollectionSyncMutation? {
+        guard let snapshot = VMSyncTrackSnapshot.from(track) else { return nil }
+        return VMCollectionSyncMutation(entityType: "favorite", operation: operation, track: snapshot)
+    }
+
+    private func playlistItemMutation(
+        playlist: VMPlaylist, track: VMTrack, operation: String
+    ) -> VMCollectionSyncMutation? {
+        guard let snapshot = VMSyncTrackSnapshot.from(track),
+              let membershipId = track.membershipId,
+              UUID(uuidString: membershipId) != nil else { return nil }
+        return VMCollectionSyncMutation(
+            entityType: "playlist_item", operation: operation, track: snapshot,
+            playlistId: playlist.id, playlistName: playlist.name,
+            itemId: membershipId, position: track.position
+        )
+    }
+
+    private func historyMutation(_ entry: VMPlayHistoryEntry, operation: String) -> VMCollectionSyncMutation? {
+        guard let snapshot = VMSyncTrackSnapshot.from(entry.track),
+              UUID(uuidString: entry.id) != nil else { return nil }
+        return VMCollectionSyncMutation(
+            entityType: "history_event", operation: operation, track: snapshot,
+            eventId: entry.id, playedAt: entry.playedAt
+        )
+    }
+
+    private func normalizeCollectionSyncIDs() {
+        var changed = false
+        for playlistIndex in playlists.indices {
+            if UUID(uuidString: playlists[playlistIndex].id) != nil,
+               playlists[playlistIndex].id != playlists[playlistIndex].id.lowercased() {
+                playlists[playlistIndex].id = playlists[playlistIndex].id.lowercased()
+                changed = true
+            }
+            for trackIndex in playlists[playlistIndex].tracks.indices {
+                if let membershipId = playlists[playlistIndex].tracks[trackIndex].membershipId,
+                   UUID(uuidString: membershipId) != nil {
+                    let canonical = membershipId.lowercased()
+                    if canonical != membershipId {
+                        playlists[playlistIndex].tracks[trackIndex].membershipId = canonical
+                        changed = true
+                    }
+                } else {
+                    playlists[playlistIndex].tracks[trackIndex].membershipId = UUID().uuidString.lowercased()
+                    changed = true
+                }
+                if playlists[playlistIndex].tracks[trackIndex].position == nil {
+                    playlists[playlistIndex].tracks[trackIndex].position = trackIndex * 1024
+                    changed = true
+                }
+            }
+        }
+        for index in playHistory.indices {
+            if UUID(uuidString: playHistory[index].id) != nil {
+                let canonical = playHistory[index].id.lowercased()
+                if canonical != playHistory[index].id {
+                    playHistory[index].id = canonical
+                    changed = true
+                }
+            }
+        }
+        if changed { persistCollection() }
+    }
+
+    func syncLibrary() {
+        guard let userId = api.session?.userId, api.isLoggedIn else {
+            showAuth(.login)
+            return
+        }
+        guard !librarySyncBusy else { return }
+        librarySyncBusy = true
+        let baselineRevision = collectionRevision
+        let baselineFavorites = favoriteTracks
+        let baselinePlaylists = playlists
+        let baselineHistory = playHistory
+        Task { @MainActor in
+            do {
+                let result = try await librarySyncEngine.syncOnce(
+                    userId: userId,
+                    favorites: baselineFavorites,
+                    playlists: baselinePlaylists,
+                    history: baselineHistory
+                )
+                guard api.session?.userId.lowercased() == userId.lowercased() else {
+                    throw vmError("Аккаунт изменился во время синхронизации. Облачные изменения не применены к текущей библиотеке.")
+                }
+                let concurrentChanges = collectionRevision != baselineRevision
+                if concurrentChanges {
+                    let merged = mergeConcurrentCollectionChanges(
+                        baselineFavorites: baselineFavorites,
+                        baselinePlaylists: baselinePlaylists,
+                        baselineHistory: baselineHistory,
+                        localFavorites: favoriteTracks,
+                        localPlaylists: playlists,
+                        localHistory: playHistory,
+                        remoteFavorites: result.favorites,
+                        remotePlaylists: result.playlists,
+                        remoteHistory: result.history
+                    )
+                    favoriteTracks = merged.favorites
+                    playlists = merged.playlists
+                    playHistory = merged.history
+                } else {
+                    favoriteTracks = result.favorites
+                    playlists = result.playlists
+                    playHistory = result.history
+                }
+                let baselineFavoriteIDs = Set(baselineFavorites.map { $0.id })
+                let currentLocalFavoriteIDs = Set(favoriteTracks.map { $0.id })
+                let removedDuringSync = baselineFavoriteIDs.subtracting(currentLocalFavoriteIDs)
+                let legacyOrNewIDs = favorites.subtracting(baselineFavoriteIDs)
+                favorites = Set(favoriteTracks.map { $0.id })
+                    .union(legacyOrNewIDs)
+                    .subtracting(removedDuringSync)
+                guard persistCollection() else {
+                    throw vmError("Не удалось сохранить библиотеку. Входящие облачные изменения оставлены в очереди для повторного применения.")
+                }
+                if let inboxThroughRevision = result.inboxThroughRevision {
+                    try librarySyncEngine.acknowledgeAppliedInbox(
+                        userId: userId, throughRevision: inboxThroughRevision
+                    )
+                }
+                librarySyncPending = librarySyncEngine.pendingCount(userId: userId)
+                showToast(
+                    "Синхронизация: отправлено \(result.outcome.pushed), получено \(result.outcome.applied), без provider ID: \(result.outcome.skippedLocalOnly)"
+                )
+            } catch {
+                librarySyncPending = librarySyncEngine.pendingCount(userId: userId)
+                showToast(error.localizedDescription, isError: true)
+            }
+            librarySyncBusy = false
+        }
+    }
+
+    private func mergeConcurrentCollectionChanges(
+        baselineFavorites: [VMTrack], baselinePlaylists: [VMPlaylist], baselineHistory: [VMPlayHistoryEntry],
+        localFavorites: [VMTrack], localPlaylists: [VMPlaylist], localHistory: [VMPlayHistoryEntry],
+        remoteFavorites: [VMTrack], remotePlaylists: [VMPlaylist], remoteHistory: [VMPlayHistoryEntry]
+    ) -> (favorites: [VMTrack], playlists: [VMPlaylist], history: [VMPlayHistoryEntry]) {
+        let baselineFavoriteIDs = Set(baselineFavorites.map(\.id))
+        let localFavoriteIDs = Set(localFavorites.map(\.id))
+        let removedFavorites = baselineFavoriteIDs.subtracting(localFavoriteIDs)
+        let addedFavorites = localFavorites.filter { !baselineFavoriteIDs.contains($0.id) }
+        var mergedFavorites = remoteFavorites.filter { !removedFavorites.contains($0.id) }
+        for track in addedFavorites.reversed() where !mergedFavorites.contains(where: { $0.id == track.id }) {
+            mergedFavorites.insert(track, at: 0)
+        }
+
+        let baselineByID = Dictionary(uniqueKeysWithValues: baselinePlaylists.map { ($0.id, $0) })
+        let localByID = Dictionary(uniqueKeysWithValues: localPlaylists.map { ($0.id, $0) })
+        let removedPlaylistIDs = Set(baselineByID.keys).subtracting(Set(localByID.keys))
+        var mergedPlaylists = remotePlaylists.filter { !removedPlaylistIDs.contains($0.id) }
+        for local in localPlaylists {
+            guard let baseline = baselineByID[local.id] else {
+                if !mergedPlaylists.contains(where: { $0.id == local.id }) { mergedPlaylists.append(local) }
+                continue
+            }
+            guard let remoteIndex = mergedPlaylists.firstIndex(where: { $0.id == local.id }) else {
+                mergedPlaylists.append(local)
+                continue
+            }
+            var merged = mergedPlaylists[remoteIndex]
+            if local.name != baseline.name { merged.name = local.name }
+            let baseMemberships = Dictionary(uniqueKeysWithValues: baseline.tracks.compactMap { track in
+                track.membershipId.map { ($0, track) }
+            })
+            let localMemberships = Dictionary(uniqueKeysWithValues: local.tracks.compactMap { track in
+                track.membershipId.map { ($0, track) }
+            })
+            let removed = Set(baseMemberships.keys).subtracting(Set(localMemberships.keys))
+            merged.tracks.removeAll { track in
+                guard let id = track.membershipId else { return false }
+                return removed.contains(id)
+            }
+            for (id, track) in localMemberships where baseMemberships[id] == nil ||
+                baseMemberships[id] != track {
+                if let index = merged.tracks.firstIndex(where: { $0.membershipId == id }) {
+                    merged.tracks[index] = track
+                } else {
+                    merged.tracks.append(track)
+                }
+            }
+            merged.tracks.sort { ($0.position ?? 0) < ($1.position ?? 0) }
+            mergedPlaylists[remoteIndex] = merged
+        }
+
+        let baselineHistoryIDs = Set(baselineHistory.map { $0.id })
+        let localHistoryIDs = Set(localHistory.map { $0.id })
+        let removedHistoryIDs = baselineHistoryIDs.subtracting(localHistoryIDs)
+        let addedHistory = localHistory.filter { !baselineHistoryIDs.contains($0.id) }
+        var mergedHistory = remoteHistory.filter { !removedHistoryIDs.contains($0.id) }
+        for entry in addedHistory.reversed() where !mergedHistory.contains(where: { $0.id == entry.id }) {
+            mergedHistory.insert(entry, at: 0)
+        }
+        return (mergedFavorites, mergedPlaylists, Array(mergedHistory.prefix(100)))
+    }
+
     // Charts
     @Published var chartRegion: String = "Мир"
     @Published var chartItems: [VMTrack] = []
@@ -79,9 +318,14 @@ final class AppStore: ObservableObject {
            let t = try? VMTheme.importVm(saved) {
             theme = t
         }
-        if let favs = UserDefaults.standard.stringArray(forKey: "vm.favorites") {
-            favorites = Set(favs)
-        }
+        let defaults = UserDefaults.standard
+        if let favs = defaults.stringArray(forKey: "vm.favorites") { favorites = Set(favs) }
+        favoriteTracks = Self.loadStored([VMTrack].self, key: "vm.favoriteTracks") ?? []
+        playlists = Self.loadStored([VMPlaylist].self, key: "vm.playlists") ?? []
+        playHistory = Self.loadStored([VMPlayHistoryEntry].self, key: "vm.playHistory") ?? []
+        normalizeCollectionSyncIDs()
+        librarySyncPending = librarySyncEngine.pendingCount(userId: api.session?.userId)
+        favorites.formUnion(favoriteTracks.map { $0.id })
         isLoggedIn = api.isLoggedIn
         profile = api.cachedProfile
         player.onTrackChanged = { [weak self] track in
@@ -89,6 +333,9 @@ final class AppStore: ObservableObject {
             Task { @MainActor in
                 await self.api.syncNowPlaying(title: track.title, artist: track.artist)
             }
+        }
+        player.onPlaybackStarted = { [weak self] track in
+            Task { @MainActor in self?.recordPlayback(track) }
         }
         if isLoggedIn {
             Task { await restoreAuth() }
@@ -329,14 +576,101 @@ final class AppStore: ObservableObject {
 
     func toggleFavorite() {
         guard let cur = player.current else { return }
-        if favorites.contains(cur.id) {
+        let wasFavorite = favorites.contains(cur.id)
+        if wasFavorite {
             favorites.remove(cur.id)
+            favoriteTracks.removeAll { $0.id == cur.id }
             showToast("Удалено из избранного")
         } else {
             favorites.insert(cur.id)
+            favoriteTracks.removeAll { $0.id == cur.id }
+            favoriteTracks.insert(cur, at: 0)
+            if favoriteTracks.count > 500 { favoriteTracks = Array(favoriteTracks.prefix(500)) }
             showToast("Добавлено в избранное")
         }
-        UserDefaults.standard.set(Array(favorites), forKey: "vm.favorites")
+        persistCollection(mutations: [favoriteMutation(cur, operation: wasFavorite ? "delete" : "upsert")].compactMap { $0 })
+    }
+
+    func removeFavorite(trackID: String) {
+        let removed = favoriteTracks.first { $0.id == trackID }
+        favorites.remove(trackID)
+        favoriteTracks.removeAll { $0.id == trackID }
+        let mutations = removed.flatMap { favoriteMutation($0, operation: "delete") }.map { [$0] } ?? []
+        persistCollection(mutations: mutations)
+    }
+
+    @discardableResult
+    func createPlaylist(name: String) -> Bool {
+        let cleanName = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+        guard !cleanName.isEmpty, playlists.count < 50 else { return false }
+        let now = Date()
+        let playlist = VMPlaylist(id: UUID().uuidString.lowercased(), name: cleanName, tracks: [], createdAt: now, updatedAt: now)
+        playlists.append(playlist)
+        persistCollection(mutations: [
+            VMCollectionSyncMutation(entityType: "playlist", operation: "upsert", playlistId: playlist.id, playlistName: playlist.name)
+        ])
+        return true
+    }
+
+    func deletePlaylist(id: String) {
+        guard let playlist = playlists.first(where: { $0.id == id }) else { return }
+        let itemMutations = playlist.tracks.compactMap {
+            playlistItemMutation(playlist: playlist, track: $0, operation: "delete")
+        }
+        playlists.removeAll { $0.id == id }
+        persistCollection(mutations: itemMutations + [
+            VMCollectionSyncMutation(entityType: "playlist", operation: "delete", playlistId: playlist.id, playlistName: playlist.name)
+        ])
+    }
+
+    @discardableResult
+    func addCurrentTrack(to playlistID: String) -> Bool {
+        guard let current = player.current,
+              let index = playlists.firstIndex(where: { $0.id == playlistID }),
+              playlists[index].tracks.count < 500,
+              !playlists[index].tracks.contains(where: { $0.id == current.id }) else { return false }
+        let position = playlists[index].tracks.count * 1024
+        var item = current
+        item.membershipId = UUID().uuidString.lowercased()
+        item.position = position
+        playlists[index].tracks.append(item)
+        playlists[index].updatedAt = Date()
+        let playlist = playlists[index]
+        let mutation = playlistItemMutation(playlist: playlist, track: item, operation: "upsert")
+        persistCollection(mutations: mutation.map { [$0] } ?? [])
+        return true
+    }
+
+    func removeTrack(trackID: String, from playlistID: String) {
+        guard let index = playlists.firstIndex(where: { $0.id == playlistID }),
+              let removed = playlists[index].tracks.first(where: { $0.id == trackID }) else { return }
+        let playlist = playlists[index]
+        playlists[index].tracks.removeAll { $0.id == trackID }
+        playlists[index].updatedAt = Date()
+        let mutation = playlistItemMutation(playlist: playlist, track: removed, operation: "delete")
+        persistCollection(mutations: mutation.map { [$0] } ?? [])
+    }
+
+    func clearPlayHistory() {
+        let mutations = playHistory.compactMap { historyMutation($0, operation: "delete") }
+        playHistory = []
+        persistCollection(mutations: mutations)
+    }
+
+    private func recordPlayback(_ track: VMTrack) {
+        let now = Date()
+        if let latest = playHistory.first,
+           latest.track.id == track.id,
+           now.timeIntervalSince(latest.playedAt) >= 0,
+           now.timeIntervalSince(latest.playedAt) < 60 { return }
+        playHistory.removeAll {
+            $0.track.id == track.id && now.timeIntervalSince($0.playedAt) >= 0 && now.timeIntervalSince($0.playedAt) < 60
+        }
+        let entry = VMPlayHistoryEntry(id: UUID().uuidString.lowercased(), track: track, playedAt: now)
+        playHistory.insert(entry, at: 0)
+        if playHistory.count > 100 { playHistory = Array(playHistory.prefix(100)) }
+        let mutation = historyMutation(entry, operation: "upsert")
+        persistCollection(mutations: mutation.map { [$0] } ?? [])
     }
 
     // MARK: Community

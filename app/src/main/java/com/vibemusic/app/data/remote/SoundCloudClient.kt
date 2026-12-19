@@ -168,7 +168,8 @@ class SoundCloudClient {
             durationMs = durationMs,
             thumbnailUrl = art,
             watchUrl = permalink,
-            fallbackPreviewUrl = orderedUrls.joinToString("|")
+            fallbackPreviewUrl = orderedUrls.joinToString("|"),
+            provider = "soundcloud"
         )
     }
 

@@ -17,7 +17,9 @@ data class ChartEntry(
     val artworkUrl: String? = null,
     val previewUrl: String? = null,
     val source: String = "Apple Music",
-    val region: String = "Мир"
+    val region: String = "Мир",
+    val provider: String? = null,
+    val providerTrackId: String? = null
 )
 
 data class OnlineTrack(
@@ -29,7 +31,9 @@ data class OnlineTrack(
     val streamUrl: String? = null,
     val durationMs: Long = 0L,
     val source: String = "YouTube",
-    val webpageUrl: String? = null
+    val webpageUrl: String? = null,
+    val provider: String? = null,
+    val providerTrackId: String? = null
 )
 
 data class CommunityTrack(

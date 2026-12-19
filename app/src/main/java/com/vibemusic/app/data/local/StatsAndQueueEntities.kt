@@ -1,5 +1,6 @@
 package com.vibemusic.app.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Entity
@@ -7,9 +8,14 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
+import java.util.UUID
 
-@Entity(tableName = "play_events")
+@Entity(
+    tableName = "play_events",
+    indices = [androidx.room.Index(value = ["syncId"], unique = true)]
+)
 data class PlayEventEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
@@ -18,7 +24,9 @@ data class PlayEventEntity(
     val artist: String,
     val startedAt: Long = System.currentTimeMillis(),
     val listenedMs: Long = 0L,
-    val completed: Boolean = false
+    val completed: Boolean = false,
+    @ColumnInfo(defaultValue = "''")
+    val syncId: String = UUID.randomUUID().toString()
 )
 
 @Entity(tableName = "saved_queues")
@@ -51,8 +59,20 @@ interface StatsDao {
     @Insert
     suspend fun insertEvent(event: PlayEventEntity): Long
 
+    @Update
+    suspend fun updateEvent(event: PlayEventEntity)
+
+    @Delete
+    suspend fun deleteEvent(event: PlayEventEntity)
+
+    @Query("SELECT * FROM play_events WHERE syncId = :syncId LIMIT 1")
+    suspend fun getEventBySyncId(syncId: String): PlayEventEntity?
+
     @Query("SELECT * FROM play_events WHERE startedAt >= :sinceMs AND (listenedMs >= 15000 OR completed = 1) ORDER BY startedAt DESC")
     suspend fun getEventsSince(sinceMs: Long): List<PlayEventEntity>
+
+    @Query("SELECT * FROM play_events WHERE listenedMs >= 15000 OR completed = 1 ORDER BY startedAt DESC LIMIT 200")
+    suspend fun getEligibleEventsForLibrarySync(): List<PlayEventEntity>
 
     @Query("SELECT * FROM play_events ORDER BY startedAt DESC")
     fun observeAllEvents(): Flow<List<PlayEventEntity>>

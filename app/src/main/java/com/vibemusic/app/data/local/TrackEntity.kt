@@ -1,11 +1,14 @@
 package com.vibemusic.app.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
 enum class TrackSource {
     LOCAL,
-    DOWNLOADED
+    DOWNLOADED,
+    // Metadata-only row mirrored from another signed-in device; never a playable source.
+    SYNCED
 }
 
 @Entity(tableName = "tracks")
@@ -21,6 +24,9 @@ data class TrackEntity(
     val artworkUri: String? = null,
     val source: TrackSource = TrackSource.LOCAL,
     val remoteId: String? = null,
+    // Preserve the actual search provider. Legacy rows remain blank rather than guessed.
+    @ColumnInfo(defaultValue = "''")
+    val remoteProvider: String = "",
     val isFavorite: Boolean = false,
     val playCount: Int = 0,
     val addedAt: Long = System.currentTimeMillis(),

@@ -50,13 +50,17 @@
           if ((String(at.type || '').startsWith('audio/') || /\.(m4a|mp3|aac)(\?|$)/i.test(href)) && !preview) preview = href;
           if (!page && /music\.apple\.com/i.test(href)) page = href;
         }
-        const rawId = (e.id && e.id.attributes && e.id.attributes['im:id']) || (e.id && e.id.label) || String(i);
+        const rssId = String((e.id && e.id.attributes && e.id.attributes['im:id']) || '').trim();
+        const stableItunesId = /^[1-9][0-9]*$/.test(rssId) ? rssId : '';
+        const rawId = rssId || (e.id && e.id.label) || String(i);
         if (title && artist) {
           items.push({
             id: 'chart:' + rawId, rank: items.length + 1, title, artist,
             album: (e['im:collection'] && e['im:collection']['im:name'] && e['im:collection']['im:name'].label) || '',
             artworkUrl: upsampleArt(art), streamUrl: preview, durationMs: 30000,
             source: 'iTunes Charts', webpageUrl: page, isPreview: true,
+            provider: stableItunesId ? 'itunes' : '',
+            providerTrackId: stableItunesId,
           });
         }
       });
@@ -67,11 +71,17 @@
     try {
       const data = await fetchJson('https://rss.marketingtools.apple.com/api/v2/' + code + '/music/most-played/50/songs.json');
       const results = (data && data.feed && data.feed.results) || [];
-      const items = results.map((o, i) => ({
-        id: 'chart-am:' + (o.id || i), rank: i + 1, title: o.name || '', artist: o.artistName || '',
+      const items = results.map((o, i) => {
+        const appleId = String(o.id || '').trim();
+        const stableAppleId = /^[A-Za-z0-9._-]{1,512}$/.test(appleId) ? appleId : '';
+        return {
+        id: 'chart-am:' + (appleId || i), rank: i + 1, title: o.name || '', artist: o.artistName || '',
         album: o.collectionName || '', artworkUrl: upsampleArt(o.artworkUrl100 || ''),
         streamUrl: '', durationMs: 30000, source: 'Apple Music Charts', webpageUrl: o.url || '', isPreview: true,
-      })).filter((x) => x.title && x.artist);
+        provider: stableAppleId ? 'apple_music' : '',
+        providerTrackId: stableAppleId,
+      };
+      }).filter((x) => x.title && x.artist);
       if (!items.length) throw new Error('Пустой чарт');
       return items;
     } catch (e) {
@@ -84,8 +94,11 @@
     if (!q) return [];
     const data = await fetchJson('https://itunes.apple.com/search?term=' + encodeURIComponent(q) + '&media=music&entity=song&limit=25');
     const results = (data && data.results) || [];
-    return results.map((r) => ({
-      id: 'itunes:' + (r.trackId || r.previewUrl || Math.random()),
+    return results.map((r) => {
+      const rawTrackId = String(r.trackId || '').trim();
+      const stableTrackId = /^[1-9][0-9]*$/.test(rawTrackId) ? rawTrackId : '';
+      return {
+      id: 'itunes:' + (rawTrackId || r.previewUrl || Math.random()),
       title: r.trackName || '',
       artist: r.artistName || '',
       album: r.collectionName || '',
@@ -95,7 +108,10 @@
       source: 'iTunes (превью 30с)',
       webpageUrl: r.trackViewUrl || '',
       isPreview: true,
-    })).filter((x) => x.title && x.artist && x.streamUrl);
+      provider: stableTrackId ? 'itunes' : '',
+      providerTrackId: stableTrackId,
+      };
+    }).filter((x) => x.title && x.artist && x.streamUrl);
   };
 
   // ---------- Player state & queue ----------
@@ -136,7 +152,11 @@
     return match.streamUrl;
   };
 
-  VM.normalizeCommunityTrack = (t) => ({
+  VM.normalizeCommunityTrack = (t) => {
+    const communityId = String(t.id || '').trim();
+    const stableCommunityId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(communityId)
+      ? communityId.toLowerCase() : '';
+    return {
     id: 'community:' + t.id,
     title: t.title || 'Без названия',
     artist: t.artist || 'Неизвестный автор',
@@ -148,7 +168,10 @@
     webpageUrl: t.socialLink || '',
     isPreview: false,
     communityId: t.id,
-  });
+    provider: stableCommunityId ? 'community' : '',
+    providerTrackId: stableCommunityId,
+    };
+  };
 
   function updateMediaSession() {
     if (!('mediaSession' in navigator)) return;
@@ -379,6 +402,7 @@
     a.addEventListener('loadedmetadata', () => { updateProgressDom(); setMediaPosition(); });
     a.addEventListener('durationchange', () => updateProgressDom());
     a.addEventListener('play', () => {
+      if (typeof VM.onTrackPlay === 'function' && player.current) VM.onTrackPlay(player.current);
       player.playing = true;
       updateMediaSession();
       emit();

@@ -2,6 +2,7 @@ package com.vibemusic.app.data.repository
 
 import android.content.Context
 import android.media.MediaMetadataRetriever
+import androidx.room.withTransaction
 import com.vibemusic.app.data.local.AiTrackDetector
 import com.vibemusic.app.data.local.AppDatabase
 import com.vibemusic.app.data.local.CommunityTrackEntity
@@ -26,6 +27,7 @@ import com.vibemusic.app.data.remote.ChartsClient
 import com.vibemusic.app.data.remote.DiscoveryCategory
 import com.vibemusic.app.data.remote.GenreDiscoveryClient
 import com.vibemusic.app.data.remote.LyricsClient
+import com.vibemusic.app.data.remote.LibraryTrackIdentityResolver
 import com.vibemusic.app.data.remote.MetadataEnricher
 import com.vibemusic.app.data.remote.Mp4SidxMerger
 import com.vibemusic.app.data.remote.MusicVideoResolver
@@ -48,7 +50,10 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
-class MusicRepository(context: Context) {
+class MusicRepository(
+    context: Context,
+    currentUserId: () -> String? = { null }
+) {
 
     private val appContext = context.applicationContext
     private val db = AppDatabase.getInstance(context)
@@ -57,6 +62,7 @@ class MusicRepository(context: Context) {
     private val statsDao = db.statsDao()
     private val savedQueueDao = db.savedQueueDao()
     private val communityTrackDao = db.communityTrackDao()
+    private val libraryOutbox = LibrarySyncOutboxProducer(db, currentUserId)
     private val prefs = AppPreferences(context)
     private val scanner = MediaStoreScanner(context)
     private val searchClient = YouTubeMusicSearchClient()
@@ -83,6 +89,25 @@ class MusicRepository(context: Context) {
 
     fun observePlaylist(playlistId: Long): Flow<PlaylistWithTracks?> =
         playlistDao.observePlaylistWithTracks(playlistId)
+
+    /**
+     * Resolve metadata-only cloud entries to downloaded local copies by exact provider ID.
+     * No title/artist matching or synthetic playable URL is used.
+     */
+    suspend fun resolvePlayableTracks(tracks: List<TrackEntity>): List<Pair<Int, TrackEntity>> {
+        val downloaded = trackDao.getAllTracksOnce().filter { it.source == TrackSource.DOWNLOADED }
+        return tracks.mapIndexedNotNull { index, track ->
+            if (track.source != TrackSource.SYNCED) index to track
+            else {
+                val identity = LibraryTrackIdentityResolver.fromDownloadedTrack(track)
+                    ?: return@mapIndexedNotNull null
+                val match = downloaded.firstOrNull {
+                    LibraryTrackIdentityResolver.fromDownloadedTrack(it) == identity
+                } ?: return@mapIndexedNotNull null
+                index to match
+            }
+        }
+    }
 
     suspend fun scanDeviceMusic(): Int {
         val hiddenUris = prefs.getHiddenUris()
@@ -260,7 +285,9 @@ class MusicRepository(context: Context) {
                     lastPlayedAt = maxOf(kept.lastPlayedAt, dup.lastPlayedAt),
                     artworkUri = chosenArtwork,
                     album = kept.album.ifBlank { dup.album },
-                    remoteId = kept.remoteId ?: dup.remoteId
+                    remoteId = kept.remoteId ?: dup.remoteId,
+                    // Preserve provider metadata for whichever remote ID wins the merge.
+                    remoteProvider = if (!kept.remoteId.isNullOrBlank()) kept.remoteProvider else dup.remoteProvider
                 )
                 if (merged != kept) {
                     trackDao.update(merged)
@@ -359,7 +386,8 @@ class MusicRepository(context: Context) {
         val cKey = TrackMetadataCleaner.coreTitleKey(cleanTitle, cleanArtist)
         if (cKey.isBlank()) return null
         return list.firstOrNull { item ->
-            TrackMetadataCleaner.coreTitleKey(item.title, item.artist) == cKey &&
+            item.source != TrackSource.SYNCED &&
+                TrackMetadataCleaner.coreTitleKey(item.title, item.artist) == cKey &&
                 (artistsCompatible(item.artist, cleanArtist) ||
                     (item.source == TrackSource.LOCAL && item.artworkUri?.contains("/meta_") == true && !hasEmbeddedArtistTag(item.filePath)))
         }
@@ -670,7 +698,7 @@ class MusicRepository(context: Context) {
                                 trackDao.update(alreadyInLib.copy(artist = expectedArtist))
                             }
                             if (toFavorites) {
-                                trackDao.setFavorite(alreadyInLib.id, true)
+                                setFavorite(alreadyInLib.id, true)
                             } else if (playlistId != null) {
                                 addTrackToPlaylist(playlistId, alreadyInLib.id)
                             }
@@ -696,7 +724,7 @@ class MusicRepository(context: Context) {
                                 ) {}
                                 dlRes.onSuccess { savedTrack ->
                                     if (toFavorites) {
-                                        trackDao.setFavorite(savedTrack.id, true)
+                                        setFavorite(savedTrack.id, true)
                                     } else if (playlistId != null) {
                                         addTrackToPlaylist(playlistId, savedTrack.id)
                                     }
@@ -716,26 +744,34 @@ class MusicRepository(context: Context) {
         return Result.success(Triple(targetName, importedCount.get(), parsed.truncatedAt100))
     }
 
-    suspend fun toggleFavorite(track: TrackEntity): Boolean {
+    suspend fun toggleFavorite(track: TrackEntity): Boolean = db.withTransaction {
         val fresh = when {
             track.id > 0L -> trackDao.getById(track.id) ?: trackDao.getByUri(track.uri)
             track.uri.isNotBlank() -> trackDao.getByUri(track.uri)
                 ?: track.remoteId?.takeIf { it.isNotBlank() }?.let { trackDao.getByRemoteId(it) }
             else -> null
-        } ?: return false
-        val nextFav = !fresh.isFavorite
-        trackDao.setFavorite(fresh.id, nextFav)
-        return nextFav
+        } ?: return@withTransaction false
+        val nextFavorite = !fresh.isFavorite
+        trackDao.setFavorite(fresh.id, nextFavorite)
+        libraryOutbox.favorite(fresh.copy(isFavorite = nextFavorite), nextFavorite)
+        nextFavorite
     }
 
     suspend fun setFavorite(trackId: Long, favorite: Boolean) {
-        if (trackId > 0L) {
+        if (trackId <= 0L) return
+        db.withTransaction {
+            val current = trackDao.getById(trackId) ?: return@withTransaction
             trackDao.setFavorite(trackId, favorite)
+            libraryOutbox.favorite(current.copy(isFavorite = favorite), favorite)
         }
     }
 
     suspend fun markAllAsFavorites() {
-        trackDao.markAllFavorites()
+        db.withTransaction {
+            val tracksToFavorite = trackDao.getAllTracksOnce().filterNot { it.isFavorite }
+            trackDao.markAllFavorites()
+            tracksToFavorite.forEach { libraryOutbox.favorite(it.copy(isFavorite = true), true) }
+        }
     }
 
     suspend fun markPlayed(trackId: Long) {
@@ -802,49 +838,79 @@ class MusicRepository(context: Context) {
         return deleted
     }
 
-    suspend fun createPlaylist(name: String, description: String = ""): Long {
-        return playlistDao.insertPlaylist(
+    suspend fun createPlaylist(name: String, description: String = ""): Long = db.withTransaction {
+        val id = playlistDao.insertPlaylist(
             PlaylistEntity(name = name.trim(), description = description.trim())
         )
+        playlistDao.getPlaylistById(id)?.let { libraryOutbox.playlist(it) }
+        id
     }
 
     suspend fun deletePlaylist(playlist: PlaylistEntity) {
-        playlistDao.deletePlaylist(playlist)
+        db.withTransaction {
+            val current = playlistDao.getPlaylistById(playlist.id) ?: return@withTransaction
+            val references = playlistDao.getCrossRefsForPlaylist(current.id)
+            references.forEach { reference ->
+                val track = trackDao.getById(reference.trackId) ?: return@forEach
+                libraryOutbox.playlistItem(current, reference, track, deleted = true)
+            }
+            libraryOutbox.playlist(current, deleted = true)
+            playlistDao.deletePlaylist(current)
+        }
     }
 
     suspend fun renamePlaylist(playlist: PlaylistEntity, newName: String) {
-        playlistDao.updatePlaylist(playlist.copy(name = newName.trim()))
+        db.withTransaction {
+            val current = playlistDao.getPlaylistById(playlist.id) ?: return@withTransaction
+            val updated = current.copy(name = newName.trim())
+            playlistDao.updatePlaylist(updated)
+            libraryOutbox.playlist(updated, previousName = current.name)
+        }
     }
 
     suspend fun addTrackToPlaylist(playlistId: Long, trackId: Long) {
-        val pos = playlistDao.nextPosition(playlistId)
-        playlistDao.addTrackToPlaylist(
-            PlaylistTrackCrossRef(playlistId = playlistId, trackId = trackId, position = pos)
-        )
+        db.withTransaction {
+            val currentPlaylist = playlistDao.getPlaylistById(playlistId) ?: return@withTransaction
+            val track = trackDao.getById(trackId) ?: return@withTransaction
+            val position = playlistDao.nextPosition(playlistId)
+            playlistDao.addTrackToPlaylist(
+                PlaylistTrackCrossRef(playlistId = playlistId, trackId = trackId, position = position)
+            )
+            val reference = playlistDao.getCrossRef(playlistId, trackId) ?: return@withTransaction
+            libraryOutbox.playlistItem(currentPlaylist, reference, track)
+        }
     }
 
     suspend fun removeTrackFromPlaylist(playlistId: Long, trackId: Long) {
-        playlistDao.removeTrackFromPlaylist(playlistId, trackId)
+        db.withTransaction {
+            val currentPlaylist = playlistDao.getPlaylistById(playlistId) ?: return@withTransaction
+            val reference = playlistDao.getCrossRef(playlistId, trackId) ?: return@withTransaction
+            val track = trackDao.getById(trackId) ?: return@withTransaction
+            libraryOutbox.playlistItem(currentPlaylist, reference, track, deleted = true)
+            playlistDao.removeTrackFromPlaylist(playlistId, trackId)
+        }
     }
 
-    suspend fun recordListenSession(track: TrackEntity, listenedMs: Long, completed: Boolean) {
-        if (listenedMs < 10_000L && !completed) return
-        statsDao.insertEvent(
-            PlayEventEntity(
+    suspend fun recordListenSession(track: TrackEntity, listenedMs: Long, completed: Boolean): PlayEventEntity? =
+        db.withTransaction {
+            if (listenedMs < 10_000L && !completed) return@withTransaction null
+            val event = PlayEventEntity(
                 trackId = track.id,
                 title = track.title,
                 artist = track.artist,
                 listenedMs = listenedMs,
                 completed = completed
             )
-        )
-        if (track.id > 0L) {
-            trackDao.addListenTime(track.id, listenedMs)
-            if (!completed && track.durationMs > 25_000L && listenedMs < (track.durationMs * 0.30f)) {
-                trackDao.incrementSkipCount(track.id)
+            statsDao.insertEvent(event)
+            if (track.id > 0L) {
+                trackDao.addListenTime(track.id, listenedMs)
+                if (!completed && track.durationMs > 25_000L && listenedMs < (track.durationMs * 0.30f)) {
+                    trackDao.incrementSkipCount(track.id)
+                }
             }
+            libraryOutbox.history(event, track)
+            event
         }
-    }
 
     suspend fun updateWaveform(trackId: Long, waveformJson: String) {
         if (trackId > 0L) trackDao.updateWaveform(trackId, waveformJson)

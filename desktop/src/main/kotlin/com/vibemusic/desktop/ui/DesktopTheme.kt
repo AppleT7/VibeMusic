@@ -49,6 +49,7 @@ fun DesktopRoot(controller: AppController) {
         "charts" -> "Чарты мира и РФ"
         "search" -> "Поиск и загрузка через yt-dlp"
         "library" -> "Локальная библиотека"
+        "collection" -> "Моя музыка • избранное, плейлисты и история"
         "community" -> "Выложенные здесь • анти-фейк проверка"
         "social" -> "Друзья и чат"
         "account" -> "Аккаунт VibeMusic"
@@ -67,6 +68,7 @@ fun DesktopRoot(controller: AppController) {
                         "charts" -> ChartsScreen(controller, pal)
                         "search" -> SearchScreen(controller, pal)
                         "library" -> LibraryScreen(controller, pal)
+                        "collection" -> CollectionScreen(controller, pal)
                         "community" -> CommunityScreen(controller, pal)
                         "social" -> SocialScreen(controller, pal)
                         "account" -> AccountScreen(controller, pal)

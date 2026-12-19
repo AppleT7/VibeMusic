@@ -14,8 +14,10 @@ import com.vibemusic.app.data.remote.CloudAuthSession
 import com.vibemusic.app.data.remote.CloudSignUpResult
 import com.vibemusic.app.data.remote.EmailDomainValidator
 import com.vibemusic.app.data.remote.SupabaseSocialClient
+import com.vibemusic.app.data.remote.SupabaseLibrarySyncClient
 import com.vibemusic.app.data.remote.TrackVerificationResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -23,12 +25,27 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
+data class LibrarySyncSummary(
+    val pushed: Int,
+    val staged: Int,
+    val applied: Int,
+    val pushQueueRemaining: Boolean,
+    val blockedOperations: Int,
+    val pullLimitReached: Boolean
+)
+
 class SocialRepository(private val appContext: Context) {
     private val db = AppDatabase.getInstance(appContext)
     private val socialDao = db.socialDao()
     private val communityDao = db.communityTrackDao()
     private val prefs = SocialPreferences(appContext)
     private val cloud = SupabaseSocialClient()
+    private val librarySyncClient = SupabaseLibrarySyncClient()
+    private val libraryInboxApplier = LibrarySyncInboxApplier(db)
+    private val libraryOutboxProducer = LibrarySyncOutboxProducer(db) {
+        val account = accountState.value
+        account.userId.takeIf { account.isCloudAccount && account.isCloudConfigured && it.isNotBlank() }
+    }
     private val verificationGuard = ArtistVerificationGuard()
 
     val accountState: StateFlow<SocialAccountState> = prefs.state
@@ -43,7 +60,185 @@ class SocialRepository(private val appContext: Context) {
     fun observeMessages(peerId: String): Flow<List<ChatMessageEntity>> =
         socialDao.observeMessagesForPeer(peerId)
 
+    /**
+     * Applies changes already staged in Room to the account-scoped metadata catalog.
+     * This is manual only; it does not create playable tracks or download audio files.
+     */
+    suspend fun applyStagedLibraryChanges(
+        limit: Int = 100,
+        expectedUserId: String? = null
+    ): Result<Int> {
+        val account = accountState.value
+        if (!account.isCloudAccount || !account.isCloudConfigured || account.userId.isBlank() ||
+            (expectedUserId != null && account.userId != expectedUserId)
+        ) {
+            return Result.failure(IllegalStateException("Sign in to a configured cloud account first"))
+        }
+        return libraryInboxApplier.applyPending(account.userId, limit)
+    }
+
     fun exportProfileCode(): String = prefs.exportProfileCode()
+
+    /**
+     * Flushes pending Android collection mutations to the prepared Supabase schema.
+     * This method is invoked only by the explicit Library screen sync action; it is
+     * never scheduled on login, app launch or network reconnect.
+     */
+    suspend fun flushLibraryOutbox(
+        limit: Int = 50,
+        expectedUserId: String? = null
+    ): Result<Int> {
+        val account = accountState.value
+        if (!account.isCloudAccount || !account.isCloudConfigured ||
+            account.userId.isBlank() || account.accessToken.isBlank() ||
+            (expectedUserId != null && account.userId != expectedUserId)
+        ) {
+            return Result.failure(IllegalStateException("Sign in to a configured cloud account first"))
+        }
+        try {
+            // Queue the pre-existing local collection once before draining ordinary
+            // mutations. The snapshot marker and all operations share a Room transaction.
+            libraryOutboxProducer.bootstrapExistingLibrary(account.userId)
+        } catch (failure: Throwable) {
+            return Result.failure(failure)
+        }
+        return withFreshToken { token ->
+            val current = accountState.value
+            if (!current.isCloudAccount || current.userId != account.userId) {
+                Result.failure(IllegalStateException("Account changed while preparing library sync; retry from the active account"))
+            } else {
+                librarySyncClient.pushPending(
+                    baseUrl = account.supabaseUrl,
+                    anonKey = account.supabaseAnonKey,
+                    accessToken = token,
+                    userId = account.userId,
+                    dao = db.librarySyncDao(),
+                    limit = limit
+                )
+            }
+        }
+    }
+
+    /**
+     * Runs one explicit, bounded library sync cycle for the currently signed-in account.
+     * This is intentionally called only from the user's manual sync action.
+     */
+    suspend fun syncLibraryOnce(
+        pushBatchSize: Int = 50,
+        pullPageSize: Int = 100,
+        maxPushBatches: Int = 100,
+        maxPullPages: Int = 100
+    ): Result<LibrarySyncSummary> {
+        val startingAccount = accountState.value
+        val userId = startingAccount.userId
+        if (!startingAccount.isCloudAccount || !startingAccount.isCloudConfigured ||
+            userId.isBlank() || startingAccount.accessToken.isBlank()
+        ) {
+            return Result.failure(IllegalStateException("Войдите в облачный аккаунт и настройте Supabase"))
+        }
+
+        fun verifyAccount() {
+            val current = accountState.value
+            check(current.isCloudAccount && current.isCloudConfigured && current.userId == userId) {
+                "Аккаунт изменился во время синхронизации. Повторите операцию."
+            }
+        }
+
+        return try {
+            var pushed = 0
+            var pushBatches = 0
+            val safePushSize = pushBatchSize.coerceIn(1, 200)
+            while (pushBatches < maxPushBatches.coerceIn(1, 200)) {
+                verifyAccount()
+                val count = flushLibraryOutbox(safePushSize, userId).getOrThrow()
+                pushed += count
+                pushBatches++
+                if (count < safePushSize) break
+            }
+            verifyAccount()
+            val syncDao = db.librarySyncDao()
+            val pushQueueRemaining = syncDao.getPending(userId, 1).isNotEmpty()
+            val blockedOperations = syncDao.getBlockedCount(userId)
+
+            var staged = 0
+            var applied = 0
+            var pullPages = 0
+            var lastPulledCount = 0
+            val safePageSize = pullPageSize.coerceIn(1, 500)
+            val pageLimit = maxPullPages.coerceIn(1, 200)
+
+            suspend fun drainStagedInbox(): Int {
+                var total = 0
+                while (true) {
+                    verifyAccount()
+                    val count = applyStagedLibraryChanges(safePageSize, userId).getOrThrow()
+                    total += count
+                    if (count < safePageSize) return total
+                }
+            }
+
+            // Recover any page staged by an earlier run before asking the server for newer rows.
+            applied += drainStagedInbox()
+            while (pullPages < pageLimit) {
+                verifyAccount()
+                val count = stageLibraryChangePage(safePageSize, userId).getOrThrow()
+                if (count == 0) break
+                lastPulledCount = count
+                staged += count
+                applied += drainStagedInbox()
+                pullPages++
+                if (count < safePageSize) break
+            }
+            val pullLimitReached = pullPages == pageLimit && lastPulledCount == safePageSize
+            verifyAccount()
+            Result.success(
+                LibrarySyncSummary(
+                    pushed = pushed,
+                    staged = staged,
+                    applied = applied,
+                    pushQueueRemaining = pushQueueRemaining,
+                    blockedOperations = blockedOperations,
+                    pullLimitReached = pullLimitReached
+                )
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            Result.failure(failure)
+        }
+    }
+
+    /**
+     * Stages one ordered server change page in Room. Visible collection rows are not
+     * mutated here; the durable inbox is consumed by the follow-up Room applier.
+     */
+    suspend fun stageLibraryChangePage(
+        limit: Int = 100,
+        expectedUserId: String? = null
+    ): Result<Int> {
+        val account = accountState.value
+        if (!account.isCloudAccount || !account.isCloudConfigured ||
+            account.userId.isBlank() || account.accessToken.isBlank() ||
+            (expectedUserId != null && account.userId != expectedUserId)
+        ) {
+            return Result.failure(IllegalStateException("Sign in to a configured cloud account first"))
+        }
+        return withFreshToken { token ->
+            val current = accountState.value
+            if (!current.isCloudAccount || current.userId != account.userId) {
+                Result.failure(IllegalStateException("Аккаунт изменился во время синхронизации. Повторите операцию."))
+            } else {
+                librarySyncClient.pullAndStageChanges(
+                    baseUrl = account.supabaseUrl,
+                    anonKey = account.supabaseAnonKey,
+                    accessToken = token,
+                    userId = account.userId,
+                    db = db,
+                    limit = limit
+                )
+            }
+        }
+    }
 
     suspend fun ensureSelfNotesEntry() {
         val acc = accountState.value
@@ -520,6 +715,7 @@ class SocialRepository(private val appContext: Context) {
                         existing.copy(
                             playsCount = maxOf(existing.playsCount, remote.playsCount),
                             likesCount = remote.likesCount,
+                            isLikedByMe = if (acc.isCloudAccount) remote.isLikedByMe else existing.isLikedByMe,
                             moderationStatus = remote.moderationStatus,
                             isArtistVerified = remote.isArtistVerified,
                             uploaderPublicId = remote.uploaderPublicId.ifBlank { existing.uploaderPublicId },
@@ -583,7 +779,6 @@ class SocialRepository(private val appContext: Context) {
                     url = acc.supabaseUrl,
                     anonKey = acc.supabaseAnonKey,
                     accessToken = token,
-                    uploaderId = acc.userId,
                     title = localEntity.title,
                     artist = localEntity.artist,
                     genre = localEntity.genre,
@@ -647,26 +842,28 @@ class SocialRepository(private val appContext: Context) {
     suspend fun syncCommunityPlays(track: CommunityTrackEntity) {
         val acc = accountState.value
         if (track.remoteId.isNotBlank() && acc.isCloudConfigured) {
-            cloud.updateCloudCommunityStats(
+            // Play counts are public aggregate metrics; the RPC performs an atomic increment.
+            cloud.incrementCloudCommunityPlay(
                 url = acc.supabaseUrl,
                 anonKey = acc.supabaseAnonKey,
-                accessToken = acc.accessToken.takeIf { it.isNotBlank() },
-                remoteId = track.remoteId,
-                playsCount = track.playsCount + 1
+                accessToken = null,
+                remoteId = track.remoteId
             )
         }
     }
 
-    suspend fun syncCommunityLike(track: CommunityTrackEntity, nextLikesCount: Int) {
+    suspend fun syncCommunityLike(track: CommunityTrackEntity, isLiked: Boolean) {
         val acc = accountState.value
-        if (track.remoteId.isNotBlank() && acc.isCloudConfigured) {
-            cloud.updateCloudCommunityStats(
-                url = acc.supabaseUrl,
-                anonKey = acc.supabaseAnonKey,
-                accessToken = acc.accessToken.takeIf { it.isNotBlank() },
-                remoteId = track.remoteId,
-                likesCount = nextLikesCount
-            )
+        if (track.remoteId.isNotBlank() && acc.isCloudAccount && acc.isCloudConfigured) {
+            withFreshToken { token ->
+                cloud.setCloudCommunityLike(
+                    url = acc.supabaseUrl,
+                    anonKey = acc.supabaseAnonKey,
+                    accessToken = token,
+                    remoteId = track.remoteId,
+                    isLiked = isLiked
+                )
+            }
         }
     }
 

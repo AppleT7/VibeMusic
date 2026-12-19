@@ -61,6 +61,10 @@ class ChartsClient {
             val links = o["link"]?.let { l ->
                 runCatching { l.jsonArray }.getOrElse { listOf(l) }
             } ?: emptyList()
+            val rawItunesId = o["id"]?.jsonObject
+                ?.get("attributes")?.jsonObject
+                ?.get("im:id")?.jsonPrimitive?.contentOrNull
+                ?.takeIf { it.toLongOrNull()?.let { id -> id > 0L } == true }
             val preview = links.firstNotNullOfOrNull { link ->
                 val at = link.jsonObject["attributes"]?.jsonObject ?: return@firstNotNullOfOrNull null
                 val href = at["href"]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -76,7 +80,9 @@ class ChartsClient {
                 artworkUrl = art,
                 previewUrl = preview,
                 source = "iTunes Charts",
-                region = region
+                region = region,
+                provider = rawItunesId?.let { "itunes" },
+                providerTrackId = rawItunesId
             )
         }
     }
@@ -92,13 +98,17 @@ class ChartsClient {
             val art = o["artworkUrl100"]?.jsonPrimitive?.contentOrNull
                 ?.replace("100x100", "400x400")
             if (name.isBlank() || artist.isBlank()) return@mapIndexedNotNull null
+            val appleId = o["id"]?.jsonPrimitive?.contentOrNull
+                ?.takeIf { it.matches(Regex("^[A-Za-z0-9._-]{1,512}$")) }
             ChartEntry(
                 rank = idx + 1,
                 title = name,
                 artist = artist,
                 artworkUrl = art,
                 source = "Apple Music RSS",
-                region = region
+                region = region,
+                provider = appleId?.let { "apple_music" },
+                providerTrackId = appleId
             )
         }
     }
@@ -113,8 +123,10 @@ class ChartsClient {
             results.mapNotNull { el ->
                 val o = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
                 val preview = o["previewUrl"]?.jsonPrimitive?.contentOrNull
+                val rawTrackId = o["trackId"]?.jsonPrimitive?.contentOrNull
+                val stableTrackId = rawTrackId?.takeIf { it.toLongOrNull()?.let { id -> id > 0L } == true }
                 OnlineTrack(
-                    id = "itunes:" + (o["trackId"]?.jsonPrimitive?.contentOrNull ?: preview.orEmpty()),
+                    id = "itunes:" + (rawTrackId ?: preview.orEmpty()),
                     title = o["trackName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                     artist = o["artistName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                     album = o["collectionName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
@@ -122,7 +134,9 @@ class ChartsClient {
                     streamUrl = preview,
                     durationMs = o["trackTimeMillis"]?.jsonPrimitive?.longOrNull ?: 30000L,
                     source = "iTunes (превью 30с)",
-                    webpageUrl = o["trackViewUrl"]?.jsonPrimitive?.contentOrNull
+                    webpageUrl = o["trackViewUrl"]?.jsonPrimitive?.contentOrNull,
+                    provider = stableTrackId?.let { "itunes" },
+                    providerTrackId = stableTrackId
                 ).takeIf { it.title.isNotBlank() && it.artist.isNotBlank() }
             }
         }

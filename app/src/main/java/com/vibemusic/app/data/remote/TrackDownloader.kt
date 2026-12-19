@@ -220,7 +220,8 @@ class TrackDownloader(
                 filePath = finalFile.absolutePath,
                 artworkUri = localCoverPath ?: cleanThumb.takeIf { it.isNotBlank() },
                 source = TrackSource.DOWNLOADED,
-                remoteId = track.videoId
+                remoteId = track.videoId,
+                remoteProvider = track.provider
             )
         }.onFailure {
             Log.e("TrackDownloader", "Download failed for ${track.videoId}", it)

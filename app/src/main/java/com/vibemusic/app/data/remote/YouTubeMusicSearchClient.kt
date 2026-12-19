@@ -26,7 +26,9 @@ data class OnlineTrackResult(
     val durationMs: Long = 0L,
     val thumbnailUrl: String = "",
     val watchUrl: String = "https://music.youtube.com/watch?v=$videoId",
-    val fallbackPreviewUrl: String = ""
+    val fallbackPreviewUrl: String = "",
+    // The provider must be carried from the source parser; raw video IDs are ambiguous.
+    val provider: String = ""
 )
 
 data class ResolvedVideoStream(
@@ -344,7 +346,8 @@ class YouTubeMusicSearchClient {
                                 durationText = if (durMs > 0) String.format("%d:%02d", (durMs / 1000) / 60, (durMs / 1000) % 60) else "",
                                 durationMs = durMs,
                                 thumbnailUrl = art,
-                                fallbackPreviewUrl = preview
+                                fallbackPreviewUrl = preview,
+                                provider = "itunes"
                             )
                         )
                     }
@@ -390,7 +393,8 @@ class YouTubeMusicSearchClient {
                                     artist = artist,
                                     durationText = if (durSec > 0) String.format("%d:%02d", durSec / 60, durSec % 60) else "",
                                     durationMs = durSec * 1000L,
-                                    thumbnailUrl = thumb
+                                    thumbnailUrl = thumb,
+                                    provider = "youtube_music"
                                 )
                             )
                         }
@@ -836,7 +840,8 @@ class YouTubeMusicSearchClient {
             album = album,
             durationText = durationPart,
             durationMs = parseDurationMs(durationPart),
-            thumbnailUrl = thumbUrl
+            thumbnailUrl = thumbUrl,
+            provider = "youtube_music"
         )
     }
 
@@ -874,7 +879,9 @@ class YouTubeMusicSearchClient {
                         artist = artist,
                         durationText = durationText,
                         durationMs = durationMs,
-                        thumbnailUrl = thumbUrl
+                        thumbnailUrl = thumbUrl,
+                        watchUrl = "https://www.youtube.com/watch?v=$videoId",
+                        provider = "youtube"
                     )
                 )
             }

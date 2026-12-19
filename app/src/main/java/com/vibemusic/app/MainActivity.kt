@@ -288,6 +288,7 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
     val isLoadingDiscovery by vm.isLoadingDiscovery.collectAsState()
     val communityTracks by vm.communityTracks.collectAsState()
     val accountState by vm.accountState.collectAsState()
+    val isLibrarySyncing by vm.isLibrarySyncing.collectAsState()
     val friends by vm.friends.collectAsState()
     val cloudSearchResults by vm.cloudUserSearchResults.collectAsState()
     val isSocialLoading by vm.isSocialLoading.collectAsState()
@@ -1060,7 +1061,10 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                 },
                                 onOpenDuplicateCleaner = { showDuplicateCleaner = true },
                                 onScanDevice = { vm.scanDeviceMusic() },
-                                onBlockArtist = { vm.blockArtist(it) }
+                                onBlockArtist = { vm.blockArtist(it) },
+                                canSyncLibrary = accountState.isCloudAccount && accountState.isCloudConfigured,
+                                isLibrarySyncing = isLibrarySyncing,
+                                onSyncLibrary = { vm.syncLibrary() }
                             )
                         }
                         target == BottomTab.PROFILE.name -> {

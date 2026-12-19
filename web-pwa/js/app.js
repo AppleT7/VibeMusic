@@ -5,6 +5,26 @@
   VM.DONATE_URL = VM.DONATE_URL || 'https://boosty.to/vibemusic';
   const esc = VM.esc;
   const icon = VM.icon;
+  VM.collection = VM.createCollectionStore({
+    load: () => VM.lsGet('vm.collection', null),
+    save: (value) => VM.lsSet('vm.collection', value),
+    loadLegacyFavorites: () => VM.lsGet('vm.favorites', []),
+  });
+  VM.collectionSync = VM.createCollectionSync({
+    api: VM.api,
+    getUserId: () => VM.isLoggedIn() ? VM.session.userId : '',
+    collection: VM.collection,
+    load: (userId) => VM.lsGet('vm.librarySync.' + userId, null),
+    save: (userId, value) => VM.lsSet('vm.librarySync.' + userId, value),
+    onStatus: (value) => {
+      if (VM.state) VM.state.collectionSyncStatus = value;
+    },
+  });
+  VM.collection.subscribeMutations((mutation) => VM.collectionSync.enqueue(mutation));
+  VM.migrateLegacyFavorites(VM.collection,
+    (data) => VM.lsSet('vm.collection', data),
+    () => VM.lsDel('vm.favorites')
+  );
 
   // ---------- State ----------
   function loadTheme() {
@@ -47,9 +67,12 @@
     chatDraft: '',
     sleepMinutes: 0,
     sleepTimeout: null,
+    collectionTab: 'favorites',
+    collectionSyncBusy: false,
+    collectionSyncStatus: null,
   });
 
-  const ROUTES = ['home', 'charts', 'search', 'community', 'social', 'chat', 'themes', 'more', 'player'];
+  const ROUTES = ['home', 'charts', 'search', 'community', 'social', 'chat', 'themes', 'more', 'collection', 'player'];
 
   function saveTheme() { VM.lsSet('vm.theme', state.theme); }
   function applyAndSaveTheme() { VM.applyTheme(state.theme); saveTheme(); }
@@ -430,16 +453,8 @@
   function toggleFavorite() {
     const cur = VM.player.current;
     if (!cur) return;
-    let favs = VM.lsGet('vm.favorites', []) || [];
-    if (!Array.isArray(favs)) favs = [];
-    if (favs.includes(cur.id)) {
-      favs = favs.filter((x) => x !== cur.id);
-      VM.toast('Удалено из избранного');
-    } else {
-      favs.push(cur.id);
-      VM.toast('Добавлено в избранное');
-    }
-    VM.lsSet('vm.favorites', favs);
+    const added = VM.collection.toggleFavorite(cur);
+    VM.toast(added ? 'Добавлено в избранное' : 'Удалено из избранного');
     render();
   }
 
@@ -748,6 +763,68 @@
       case 'player-speed': VM.cycleSpeed(); break;
       case 'player-timer': cycleSleepTimer(); break;
       case 'player-favorite': toggleFavorite(); break;
+      case 'collection-sync': {
+        if (!VM.isLoggedIn()) { VM.modals.openAuth('login'); break; }
+        if (!VM.isConfigured()) { VM.toast('Синхронизация пока не настроена', true); break; }
+        if (state.collectionSyncBusy) break;
+        state.collectionSyncBusy = true;
+        render();
+        try {
+          const result = await VM.collectionSync.syncOnce();
+          const skipped = result.skippedLocalOnly ? '; локальных треков без стабильного ID: ' + result.skippedLocalOnly : '';
+          VM.toast('Синхронизация завершена: отправлено ' + result.pushed + ', получено ' + result.applied + skipped);
+        } catch (error) {
+          VM.toast(error.message || 'Не удалось синхронизировать библиотеку', true);
+        } finally {
+          state.collectionSyncBusy = false;
+          render();
+        }
+        break;
+      }
+      case 'collection-tab':
+        state.collectionTab = ['favorites', 'playlists', 'history'].includes(el.dataset.tab) ? el.dataset.tab : 'favorites';
+        render();
+        break;
+      case 'collection-play': {
+        let list = [];
+        if (el.dataset.source === 'favorites') list = VM.collection.getFavorites();
+        else if (el.dataset.source === 'history') list = VM.collection.getHistory();
+        else if (el.dataset.source === 'playlist') {
+          const playlist = VM.collection.getPlaylists().find((item) => item.id === el.dataset.playlistId);
+          list = playlist ? playlist.tracks : [];
+        }
+        const index = Math.max(0, parseInt(el.dataset.index || '0', 10) || 0);
+        if (list.length) VM.playQueue(list, Math.min(index, list.length - 1));
+        else VM.toast('В этом списке пока нет треков', true);
+        break;
+      }
+      case 'collection-remove-favorite': {
+        const track = VM.collection.getFavorites().find((item) => item.id === el.dataset.trackId);
+        if (track) VM.collection.toggleFavorite(track);
+        render();
+        break;
+      }
+      case 'collection-add-current': {
+        const current = VM.player.current;
+        if (!current) { VM.toast('Сначала включите трек', true); break; }
+        const added = VM.collection.addToPlaylist(el.dataset.playlistId, current);
+        VM.toast(added ? 'Трек добавлен в плейлист' : 'Трек уже есть в плейлисте или список недоступен', !added);
+        render();
+        break;
+      }
+      case 'collection-remove-playlist-track':
+        VM.collection.removeFromPlaylist(el.dataset.playlistId, el.dataset.trackId);
+        render();
+        break;
+      case 'collection-delete-playlist':
+        VM.collection.deletePlaylist(el.dataset.playlistId);
+        render();
+        break;
+      case 'collection-clear-history':
+        VM.collection.clearHistory();
+        render();
+        VM.toast('История очищена');
+        break;
       case 'player-toast': VM.toast(el.dataset.msg || ''); break;
       default: break;
     }
@@ -823,6 +900,15 @@
             state.chatDraft = '';
             await afterSendChat();
           } finally { if (btn) btn.disabled = false; }
+          return;
+        }
+        if (kind === 'collection-create') {
+          const fd = new FormData(form);
+          const playlist = VM.collection.createPlaylist(String(fd.get('name') || ''));
+          if (!playlist) { VM.toast('Введите название (до 60 символов) или освободите место', true); return; }
+          state.collectionTab = 'playlists';
+          render();
+          VM.toast('Плейлист создан');
           return;
         }
         if (kind === 'theme-import') {
@@ -949,6 +1035,7 @@
   function init() {
     VM.applyTheme(state.theme);
     VM.initPlayer();
+    VM.onTrackPlay = (track) => { VM.collection.recordPlay(track); };
     VM.onPlayerChange = () => { render(); };
     bindEvents();
     registerServiceWorker();

@@ -658,6 +658,7 @@
       <section>
         <div class="section-head"><h2>Разделы</h2></div>
         <div class="more-grid">
+          ${tile('heart', 'Моя музыка', 'Избранное, плейлисты и история', 'nav', 'data-route="collection"')}
           ${tile('palette', 'Оформление и темы', '5 оболочек, цвета и VM2', 'nav', 'data-route="themes"')}
           ${tile('music', 'Общий чарт', 'Треки независимых авторов', 'nav', 'data-route="community"')}
           ${tile('friends', 'Друзья и чат', 'VM-XXXXXX, VMU, треки и темы', 'nav', 'data-route="social"')}
@@ -705,7 +706,8 @@
   }
 
   function favoriteIds() {
-    return VM.lsGet('vm.favorites', []) || [];
+    const saved = VM.collection.getData();
+    return saved.favorites.map((track) => track.id).concat(saved.legacyFavoriteIds);
   }
 
   function playerStandard(cur) {
@@ -875,6 +877,7 @@
       case 'chat': return views.chat();
       case 'themes': return views.themes();
       case 'more': return views.more();
+      case 'collection': return views.collection();
       case 'player': return views.player();
       case 'home':
       default: return views.home();
