@@ -924,7 +924,6 @@ class SupabaseSocialClient {
         url: String,
         anonKey: String,
         accessToken: String,
-        uploaderId: String,
         title: String,
         artist: String,
         genre: String,
@@ -937,7 +936,6 @@ class SupabaseSocialClient {
         runCatching {
             val base = baseUrl(url)
             val obj = JSONObject().apply {
-                put("uploader_id", uploaderId)
                 put("title", title)
                 put("artist", artist)
                 put("genre", genre)
@@ -946,7 +944,6 @@ class SupabaseSocialClient {
                 put("duration_ms", durationMs)
                 put("audio_url", audioUrl)
                 put("cover_url", coverUrl ?: JSONObject.NULL)
-                put("likes_count", 0)
             }
             val req = Request.Builder()
                 .url("$base/rest/v1/community_tracks")
