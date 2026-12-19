@@ -171,7 +171,13 @@ final class AppStore: ObservableObject {
                     playlists = result.playlists
                     playHistory = result.history
                 }
-                favorites.formUnion(favoriteTracks.map { $0.id })
+                let baselineFavoriteIDs = Set(baselineFavorites.map { $0.id })
+                let currentLocalFavoriteIDs = Set(favoriteTracks.map { $0.id })
+                let removedDuringSync = baselineFavoriteIDs.subtracting(currentLocalFavoriteIDs)
+                let legacyOrNewIDs = favorites.subtracting(baselineFavoriteIDs)
+                favorites = Set(favoriteTracks.map { $0.id })
+                    .union(legacyOrNewIDs)
+                    .subtracting(removedDuringSync)
                 persistCollection()
                 librarySyncPending = result.outcome.pending
                 showToast(
