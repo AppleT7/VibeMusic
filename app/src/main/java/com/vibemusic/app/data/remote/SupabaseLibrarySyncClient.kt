@@ -3,6 +3,7 @@ package com.vibemusic.app.data.remote
 import com.vibemusic.app.data.local.LibrarySyncDao
 import com.vibemusic.app.data.local.LibrarySyncOutboxEntity
 import com.vibemusic.app.data.local.LibraryTrackMappingEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -46,7 +47,7 @@ class SupabaseLibrarySyncClient {
         dao: LibrarySyncDao,
         limit: Int = 50
     ): Result<Int> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val base = baseUrl.trim().trimEnd('/')
             val key = anonKey.trim()
             val token = accessToken.trim()
@@ -67,8 +68,9 @@ class SupabaseLibrarySyncClient {
                     check(removed == 1) { "Outbox acknowledgement was not persisted" }
                     acknowledged++
                 } catch (failure: Throwable) {
+                    if (failure is CancellationException) throw failure
                     val status = when {
-                        failure is HttpFailure && failure.code in setOf(401, 408, 409, 425, 429) -> "pending"
+                        failure is HttpFailure && failure.code in setOf(401, 404, 408, 425, 429) -> "pending"
                         failure is HttpFailure && failure.code >= 500 -> "pending"
                         else -> "blocked"
                     }
@@ -81,7 +83,11 @@ class SupabaseLibrarySyncClient {
                     throw failure
                 }
             }
-            acknowledged
+            Result.success(acknowledged)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            Result.failure(failure)
         }
     }
 
