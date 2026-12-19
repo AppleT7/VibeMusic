@@ -334,9 +334,12 @@
         let row = await getOne(userId, 'user_library_playlist_items', 'id,playlist_id,track_id,position,deleted_at', filters);
         if (!row) {
           try {
-            await post(userId, 'user_library_playlist_items', {
+            row = firstRow(await post(userId, 'user_library_playlist_items', {
               id: item.syncId, playlist_id: playlist.id, track_id: trackRow.id, position
-            });
+            }));
+            if (!row) {
+              row = await getOne(userId, 'user_library_playlist_items', 'id,playlist_id,track_id,position,deleted_at', filters);
+            }
           } catch (error) {
             if (!isConflict(error)) throw error;
             row = await getOne(userId, 'user_library_playlist_items', 'id,playlist_id,track_id,position,deleted_at', filters);
@@ -350,11 +353,14 @@
         }
         return 'sent';
       }
-      const row = await getOne(userId, 'user_library_playlist_items', 'id,deleted_at',
-        { user_id: 'eq.' + userId, id: 'eq.' + item.syncId });
+      const trackRow = await resolveTrack(userId, item);
+      if (!trackRow) return 'sent';
+      const row = await getOne(userId, 'user_library_playlist_items', 'id,playlist_id,track_id,deleted_at',
+        { user_id: 'eq.' + userId, id: 'eq.' + item.syncId, playlist_id: 'eq.' + playlist.id });
+      if (row && row.track_id !== trackRow.id) throw new Error('Playlist item identity conflict; remote row preserved');
       if (row && !row.deleted_at) {
         await patch(userId, 'user_library_playlist_items', {
-          user_id: 'eq.' + userId, id: 'eq.' + item.syncId, deleted_at: 'is.null'
+          user_id: 'eq.' + userId, id: 'eq.' + item.syncId, playlist_id: 'eq.' + playlist.id, deleted_at: 'is.null'
         }, { deleted_at: new Date().toISOString() });
       }
       return 'sent';
