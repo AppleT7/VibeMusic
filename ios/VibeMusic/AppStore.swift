@@ -52,18 +52,26 @@ final class AppStore: ObservableObject {
         return try? JSONDecoder().decode(type, from: data)
     }
 
-    private func persistCollection(mutations: [VMCollectionSyncMutation] = []) {
+    @discardableResult
+    private func persistCollection(mutations: [VMCollectionSyncMutation] = []) -> Bool {
+        let encoder = JSONEncoder()
+        guard let favoriteData = try? encoder.encode(favoriteTracks),
+              let playlistsData = try? encoder.encode(playlists),
+              let historyData = try? encoder.encode(playHistory) else {
+            return false
+        }
+
         if let userId = api.session?.userId, !mutations.isEmpty {
             librarySyncEngine.enqueue(mutations, userId: userId)
             librarySyncPending = librarySyncEngine.pendingCount(userId: userId)
         }
         let defaults = UserDefaults.standard
-        let encoder = JSONEncoder()
-        if let data = try? encoder.encode(favoriteTracks) { defaults.set(data, forKey: "vm.favoriteTracks") }
-        if let data = try? encoder.encode(playlists) { defaults.set(data, forKey: "vm.playlists") }
-        if let data = try? encoder.encode(playHistory) { defaults.set(data, forKey: "vm.playHistory") }
+        defaults.set(favoriteData, forKey: "vm.favoriteTracks")
+        defaults.set(playlistsData, forKey: "vm.playlists")
+        defaults.set(historyData, forKey: "vm.playHistory")
         defaults.set(Array(favorites).sorted(), forKey: "vm.favorites")
         collectionRevision += 1
+        return true
     }
 
     private func favoriteMutation(_ track: VMTrack, operation: String) -> VMCollectionSyncMutation? {
@@ -181,8 +189,15 @@ final class AppStore: ObservableObject {
                 favorites = Set(favoriteTracks.map { $0.id })
                     .union(legacyOrNewIDs)
                     .subtracting(removedDuringSync)
-                persistCollection()
-                librarySyncPending = result.outcome.pending
+                guard persistCollection() else {
+                    throw vmError("Не удалось сохранить библиотеку. Входящие облачные изменения оставлены в очереди для повторного применения.")
+                }
+                if let inboxThroughRevision = result.inboxThroughRevision {
+                    try librarySyncEngine.acknowledgeAppliedInbox(
+                        userId: userId, throughRevision: inboxThroughRevision
+                    )
+                }
+                librarySyncPending = librarySyncEngine.pendingCount(userId: userId)
                 showToast(
                     "Синхронизация: отправлено \(result.outcome.pushed), получено \(result.outcome.applied), без provider ID: \(result.outcome.skippedLocalOnly)"
                 )
