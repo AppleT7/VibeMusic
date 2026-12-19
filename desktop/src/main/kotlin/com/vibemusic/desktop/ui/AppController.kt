@@ -406,13 +406,10 @@ class AppController {
     }
 
     private fun recordPlay(item: PlayItem) {
-        val record = item.toRecord()
-        val updated = if (collection.history.firstOrNull()?.id == record.id) {
-            collection.history
-        } else {
-            (listOf(record) + collection.history.filterNot { it.id == record.id }).take(200)
-        }
-        saveCollection(collection.copy(history = updated))
+        // History is an event list, not a set: replaying the same song should create
+        // another entry. Give every play a unique event key while preserving its source.
+        val record = item.toRecord().copy(id = "${item.id}@${System.currentTimeMillis()}")
+        saveCollection(collection.copy(history = (listOf(record) + collection.history).take(200)))
     }
 
     fun playLocalQueue(track: LocalTrack) {
