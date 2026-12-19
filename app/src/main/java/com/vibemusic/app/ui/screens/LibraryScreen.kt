@@ -151,7 +151,10 @@ fun LibraryScreen(
     onOpenWifiTransfer: () -> Unit = {},
     onOpenDuplicateCleaner: () -> Unit = {},
     onScanDevice: () -> Unit,
-    onBlockArtist: (String) -> Unit = {}
+    onBlockArtist: (String) -> Unit = {},
+    canSyncLibrary: Boolean = false,
+    isLibrarySyncing: Boolean = false,
+    onSyncLibrary: () -> Unit = {}
 ) {
     val filter = selectedFilter
     var sortBy by remember { mutableStateOf(LibrarySort.RECENT) }
@@ -276,6 +279,27 @@ fun LibraryScreen(
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (canSyncLibrary) {
+                            VibeCircleGlassButton(
+                                onClick = { if (!isLibrarySyncing) onSyncLibrary() },
+                                tint = SpotifyGreen.copy(alpha = 0.22f)
+                            ) {
+                                if (isLibrarySyncing) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        color = SpotifyGreen,
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        Icons.Default.CloudDownload,
+                                        contentDescription = "Синхронизировать медиатеку",
+                                        tint = SpotifyGreen,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
                         Box {
                             VibeCircleGlassButton(onClick = { showSortMenu = true }) {
                                 Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Сортировка", tint = SpotifyTextPrimary, modifier = Modifier.size(20.dp))
