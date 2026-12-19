@@ -726,7 +726,7 @@ final class LibrarySyncEngine {
     private func pullPage(
         userId: String, state: inout VMCollectionSyncState, limit: Int
     ) async throws -> Int {
-        guard state.inbox.isEmpty else { return 0 }
+        // Keep prior inbox entries durable while continuing to collect bounded pages.
         let result = try await getRows(
             "user_library_changes",
             select: "server_revision,entity_type,entity_id,operation,payload,created_at",
@@ -764,7 +764,7 @@ final class LibrarySyncEngine {
         }
         guard !page.isEmpty else { return 0 }
         guard state.inbox.count + page.count <= maxInbox else {
-            throw vmError("Входящая очередь переполнена; сначала примените ожидающие изменения.")
+            throw vmError("Входящая очередь переполнена; синхронизация остановлена для сохранения ожидающих изменений.")
         }
         state.inbox.append(contentsOf: page)
         state.lastServerRevision = previous
