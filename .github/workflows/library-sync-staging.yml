@@ -22,6 +22,7 @@ jobs:
     name: Two-account staging RLS and sync smoke test
     if: inputs.target == 'staging'
     runs-on: ubuntu-latest
+    environment: staging
     timeout-minutes: 10
     steps:
       - name: Checkout
