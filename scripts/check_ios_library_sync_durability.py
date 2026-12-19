@@ -33,6 +33,11 @@ apply_inbox = section(ENGINE, "    private func applyInbox(", "    private func 
 assert "nextState.inbox.removeAll()" not in apply_inbox
 assert "Keep the durable inbox until AppStore confirms collection persistence." in apply_inbox
 
+playlist_item = section(ENGINE, '            case "playlist_item":', '            case "history_event":')
+assert "if deleted {" in playlist_item
+assert "if let idx = nextPlaylists.firstIndex" in playlist_item
+assert "let snapshot = nextState.tracks[cloudTrackId.lowercased()]" in playlist_item
+
 ack = section(ENGINE, "    func acknowledgeAppliedInbox(", "    private func bootstrapOperationKey(")
 assert "state.inbox.filter { $0.serverRevision > throughRevision }" in ack
 assert "JSONEncoder().encode(state)" in ack
