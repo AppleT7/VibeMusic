@@ -1,0 +1,100 @@
+package com.vibemusic.app.data.local
+
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+import java.util.UUID
+
+/**
+ * Local sync metadata is scoped to the Supabase auth user ID.
+ * No credentials, local media paths or playable URLs are stored here.
+ */
+@Entity(tableName = "library_sync_state")
+data class LibrarySyncStateEntity(
+    @PrimaryKey
+    val userId: String,
+    val lastServerRevision: Long = 0L,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "library_track_mappings",
+    primaryKeys = ["userId", "provider", "providerTrackId"],
+    indices = [Index(value = ["userId", "localTrackId"], unique = true)]
+)
+data class LibraryTrackMappingEntity(
+    val userId: String,
+    val provider: String,
+    val providerTrackId: String,
+    val cloudTrackId: String,
+    val localTrackId: Long? = null,
+    val serverRevision: Long = 0L,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "library_sync_outbox",
+    indices = [
+        Index(value = ["userId", "status", "createdAt"]),
+        Index(value = ["userId", "entityType"])
+    ]
+)
+data class LibrarySyncOutboxEntity(
+    @PrimaryKey
+    val operationId: String = UUID.randomUUID().toString(),
+    val userId: String,
+    val entityType: String,
+    val entityId: String,
+    val operation: String,
+    val payloadJson: String,
+    val baseServerRevision: Long? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val attemptCount: Int = 0,
+    val lastError: String? = null,
+    val status: String = "pending"
+)
+
+@Dao
+interface LibrarySyncDao {
+    @Query("SELECT * FROM library_sync_state WHERE userId = :userId")
+    suspend fun getState(userId: String): LibrarySyncStateEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertState(state: LibrarySyncStateEntity)
+
+    @Query("UPDATE library_sync_state SET lastServerRevision = :revision, updatedAt = :updatedAt WHERE userId = :userId")
+    suspend fun advanceCursor(userId: String, revision: Long, updatedAt: Long = System.currentTimeMillis()): Int
+
+    @Query("SELECT * FROM library_track_mappings WHERE userId = :userId AND provider = :provider AND providerTrackId = :providerTrackId")
+    suspend fun getMapping(userId: String, provider: String, providerTrackId: String): LibraryTrackMappingEntity?
+
+    @Query("SELECT * FROM library_track_mappings WHERE userId = :userId AND localTrackId = :localTrackId")
+    suspend fun getMappingForLocalTrack(userId: String, localTrackId: Long): LibraryTrackMappingEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertMapping(mapping: LibraryTrackMappingEntity): Long
+
+    @Update
+    suspend fun updateMapping(mapping: LibraryTrackMappingEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun enqueue(operation: LibrarySyncOutboxEntity): Long
+
+    @Query("SELECT * FROM library_sync_outbox WHERE userId = :userId AND status = 'pending' ORDER BY createdAt ASC, operationId ASC LIMIT :limit")
+    suspend fun getPending(userId: String, limit: Int = 100): List<LibrarySyncOutboxEntity>
+
+    @Query("SELECT COUNT(*) FROM library_sync_outbox WHERE userId = :userId AND status = 'pending'")
+    fun observePendingCount(userId: String): Flow<Int>
+
+    @Query("UPDATE library_sync_outbox SET attemptCount = attemptCount + 1, lastError = :error, status = :status WHERE userId = :userId AND operationId = :operationId")
+    suspend fun recordAttempt(userId: String, operationId: String, error: String?, status: String = "pending"): Int
+
+    @Query("DELETE FROM library_sync_outbox WHERE userId = :userId AND operationId = :operationId")
+    suspend fun acknowledge(userId: String, operationId: String): Int
+}

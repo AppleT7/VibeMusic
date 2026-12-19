@@ -145,3 +145,11 @@ The current Android client also PATCHes absolute `plays_count` / `likes_count` v
 - Desktop online records preserve iTunes, Apple Music, ordinary YouTube/yt-dlp and community provider metadata. Local scanner records remain local-only.
 - PWA and iOS preserve provider metadata from stable source fields only. iTunes RSS fallback labels/row positions and preview URLs are not accepted as provider identity.
 - The SQL allowlist distinguishes ordinary YouTube (youtube) from YouTube Music (youtube_music). None of this metadata is being sent to Supabase yet.
+
+
+## Android account-scoped sync storage (branch only)
+
+- Room migration 7→8 creates a per-user server cursor table, provider-to-cloud track mapping table and durable per-user outbox with stable operation IDs.
+- The outbox DAO filters every read/update by userId; mappings are also keyed by userId + provider + providerTrackId. Duplicate retries reuse operationId.
+- No access tokens, refresh tokens, local file paths, stream URLs or audio payloads are stored in the sync tables.
+- This remains storage plumbing only: no code queues actual library mutations or sends them to Supabase yet. A device/emulator migration test and a network adapter are still pending.

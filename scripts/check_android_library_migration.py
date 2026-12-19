@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static and SQLite-fixture checks for Android Room migration 6 -> 7."""
+"""Static and SQLite-fixture checks for Android Room migrations 6 -> 7 -> 8."""
 from pathlib import Path
 import re
 import sqlite3
@@ -11,9 +11,11 @@ PLAYLIST = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/PlaylistEntit
 STATS = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/StatsAndQueueEntities.kt").read_text(encoding="utf-8")
 
 checks = {
-    "Room version advanced to 7": bool(re.search(r"version\s*=\s*7\s*,", DB)),
+    "Room version advanced to 8": bool(re.search(r"version\s*=\s*8\s*,", DB)),
     "6->7 migration declared": "Migration(6, 7)" in DB,
-    "6->7 migration registered": "MIGRATION_6_7)" in DB,
+    "6->7 migration registered": "MIGRATION_6_7" in DB,
+    "7->8 migration declared": "Migration(7, 8)" in DB,
+    "7->8 migration registered": "MIGRATION_7_8)" in DB,
     "playlist UUID backfill": "UPDATE playlists SET syncId = ? WHERE id = ?" in DB,
     "playlist-item UUID backfill": "UPDATE playlist_tracks SET syncId = ? WHERE playlistId = ? AND trackId = ?" in DB,
     "play-event UUID backfill": "UPDATE play_events SET syncId = ? WHERE id = ?" in DB,
@@ -105,3 +107,7 @@ for table in ("playlists", "playlist_tracks", "play_events"):
     assert all(values) and len(values) == len(set(values)), f"{table} UUID backfill is incomplete or duplicated"
 
 print("Android Room 6->7 SQLite fixture migration checks passed.")
+
+
+# The 7->8 sync queue and mapping tables are checked separately by
+# scripts/check_android_library_sync_outbox.py.

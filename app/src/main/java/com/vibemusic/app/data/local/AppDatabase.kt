@@ -28,9 +28,12 @@ class Converters {
         SavedQueueEntity::class,
         CommunityTrackEntity::class,
         FriendEntity::class,
-        ChatMessageEntity::class
+        ChatMessageEntity::class,
+        LibrarySyncStateEntity::class,
+        LibraryTrackMappingEntity::class,
+        LibrarySyncOutboxEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -41,6 +44,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun savedQueueDao(): SavedQueueDao
     abstract fun communityTrackDao(): CommunityTrackDao
     abstract fun socialDao(): SocialDao
+    abstract fun librarySyncDao(): LibrarySyncDao
 
     companion object {
         @Volatile
@@ -210,6 +214,76 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+
+        /**
+         * Creates an account-scoped cursor, provider-to-cloud mapping table and durable
+         * outbox. No existing music rows are copied or rewritten by this migration.
+         */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS library_sync_state (
+                        userId TEXT NOT NULL,
+                        lastServerRevision INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        PRIMARY KEY(userId)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS library_track_mappings (
+                        userId TEXT NOT NULL,
+                        provider TEXT NOT NULL,
+                        providerTrackId TEXT NOT NULL,
+                        cloudTrackId TEXT NOT NULL,
+                        localTrackId INTEGER,
+                        serverRevision INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        PRIMARY KEY(userId, provider, providerTrackId)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE UNIQUE INDEX IF NOT EXISTS index_library_track_mappings_userId_localTrackId
+                    ON library_track_mappings(userId, localTrackId)
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS library_sync_outbox (
+                        operationId TEXT NOT NULL,
+                        userId TEXT NOT NULL,
+                        entityType TEXT NOT NULL,
+                        entityId TEXT NOT NULL,
+                        operation TEXT NOT NULL,
+                        payloadJson TEXT NOT NULL,
+                        baseServerRevision INTEGER,
+                        createdAt INTEGER NOT NULL,
+                        attemptCount INTEGER NOT NULL,
+                        lastError TEXT,
+                        status TEXT NOT NULL,
+                        PRIMARY KEY(operationId)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE INDEX IF NOT EXISTS index_library_sync_outbox_userId_status_createdAt
+                    ON library_sync_outbox(userId, status, createdAt)
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE INDEX IF NOT EXISTS index_library_sync_outbox_userId_entityType
+                    ON library_sync_outbox(userId, entityType)
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -217,7 +291,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "vibemusic.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { INSTANCE = it }

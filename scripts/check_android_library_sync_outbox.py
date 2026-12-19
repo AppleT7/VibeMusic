@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Static + SQLite-fixture guard for Android Room sync outbox migration 7 -> 8."""
+from pathlib import Path
+import sqlite3
+
+ROOT = Path(__file__).resolve().parents[1]
+DB = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/AppDatabase.kt").read_text(encoding="utf-8")
+ENTITIES = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/LibrarySyncEntities.kt").read_text(encoding="utf-8")
+
+checks = {
+    "Room version 8": "version = 8" in DB,
+    "7->8 migration declared": "Migration(7, 8)" in DB,
+    "7->8 migration registered": "MIGRATION_7_8)" in DB,
+    "sync-state table created": "CREATE TABLE IF NOT EXISTS library_sync_state" in DB,
+    "provider mapping table created": "CREATE TABLE IF NOT EXISTS library_track_mappings" in DB,
+    "outbox table created": "CREATE TABLE IF NOT EXISTS library_sync_outbox" in DB,
+    "cursor DAO is user-scoped": "WHERE userId = :userId" in ENTITIES,
+    "pending outbox DAO is user-scoped": "WHERE userId = :userId AND status = 'pending'" in ENTITIES,
+    "mapping DAO is user-scoped": "WHERE userId = :userId AND provider = :provider" in ENTITIES,
+    "retry uses stable operation ID": "operationId" in ENTITIES,
+    "entity source excludes token and media paths": all(x not in ENTITIES for x in ("accessToken", "refreshToken", "localPath", "filePath", "audioUrl")),
+    "state entity exists": "data class LibrarySyncStateEntity" in ENTITIES,
+    "mapping entity exists": "data class LibraryTrackMappingEntity" in ENTITIES,
+    "outbox entity exists": "data class LibrarySyncOutboxEntity" in ENTITIES,
+}
+for label, ok in checks.items():
+    print(("PASS" if ok else "FAIL") + ": " + label)
+if not all(checks.values()):
+    raise SystemExit(1)
+
+db = sqlite3.connect(":memory:")
+db.executescript("""
+CREATE TABLE library_sync_state (
+  userId TEXT NOT NULL PRIMARY KEY,
+  lastServerRevision INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE TABLE library_track_mappings (
+  userId TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  providerTrackId TEXT NOT NULL,
+  cloudTrackId TEXT NOT NULL,
+  localTrackId INTEGER,
+  serverRevision INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL,
+  PRIMARY KEY(userId, provider, providerTrackId)
+);
+CREATE UNIQUE INDEX index_library_track_mappings_userId_localTrackId
+  ON library_track_mappings(userId, localTrackId);
+CREATE TABLE library_sync_outbox (
+  operationId TEXT NOT NULL PRIMARY KEY,
+  userId TEXT NOT NULL,
+  entityType TEXT NOT NULL,
+  entityId TEXT NOT NULL,
+  operation TEXT NOT NULL,
+  payloadJson TEXT NOT NULL,
+  baseServerRevision INTEGER,
+  createdAt INTEGER NOT NULL,
+  attemptCount INTEGER NOT NULL,
+  lastError TEXT,
+  status TEXT NOT NULL
+);
+CREATE INDEX index_library_sync_outbox_userId_status_createdAt
+  ON library_sync_outbox(userId, status, createdAt);
+CREATE INDEX index_library_sync_outbox_userId_entityType
+  ON library_sync_outbox(userId, entityType);
+""")
+db.execute("INSERT INTO library_sync_state VALUES(?,?,?)", ("user-a", 12, 100))
+db.execute("INSERT INTO library_sync_state VALUES(?,?,?)", ("user-b", 3, 110))
+db.execute(
+    "INSERT INTO library_track_mappings VALUES(?,?,?,?,?,?,?)",
+    ("user-a", "itunes", "123", "cloud-a", 7, 12, 100),
+)
+db.execute(
+    "INSERT INTO library_track_mappings VALUES(?,?,?,?,?,?,?)",
+    ("user-b", "itunes", "123", "cloud-b", 7, 3, 110),
+)
+db.execute(
+    "INSERT INTO library_sync_outbox VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+    ("op-a-1", "user-a", "favorite", "track-a", "upsert", "{}", 12, 100, 0, None, "pending"),
+)
+db.execute(
+    "INSERT INTO library_sync_outbox VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+    ("op-b-1", "user-b", "favorite", "track-b", "upsert", "{}", 3, 110, 0, None, "pending"),
+)
+pending_a = db.execute(
+    "SELECT operationId FROM library_sync_outbox WHERE userId = ? AND status = 'pending' ORDER BY createdAt",
+    ("user-a",),
+).fetchall()
+assert pending_a == [("op-a-1",)]
+assert db.execute(
+    "SELECT cloudTrackId FROM library_track_mappings WHERE userId = ? AND provider = ? AND providerTrackId = ?",
+    ("user-a", "itunes", "123"),
+).fetchone() == ("cloud-a",)
+assert db.execute(
+    "SELECT cloudTrackId FROM library_track_mappings WHERE userId = ? AND provider = ? AND providerTrackId = ?",
+    ("user-b", "itunes", "123"),
+).fetchone() == ("cloud-b",)
+try:
+    db.execute(
+        "INSERT INTO library_sync_outbox VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        ("op-a-1", "user-a", "favorite", "other", "delete", "{}", 12, 101, 0, None, "pending"),
+    )
+    raise AssertionError("Outbox operation ID must be unique for idempotent retry")
+except sqlite3.IntegrityError:
+    pass
+
+print("Android Room 7->8 outbox/account-isolation SQLite fixture checks passed.")

@@ -90,6 +90,7 @@ jobs:
           node --test web-pwa/tests/collection.test.cjs
           python3 scripts/check_library_sync_schema.py
           python3 scripts/check_android_library_migration.py
+          python3 scripts/check_android_library_sync_outbox.py
 
   ios:
     name: iOS · simulator build
