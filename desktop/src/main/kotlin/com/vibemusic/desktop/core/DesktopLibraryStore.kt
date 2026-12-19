@@ -154,6 +154,8 @@ object DesktopLibraryIds {
         return runCatching { UUID.fromString(raw).toString() }.getOrNull()
     }
 
+    fun isUuid(value: String?): Boolean = canonicalUuid(value) != null
+
     fun providerKey(snapshot: DesktopSyncTrackSnapshot): String =
         snapshot.provider + "|" + snapshot.providerTrackId
 }
