@@ -1,5 +1,6 @@
 package com.vibemusic.desktop.core
 
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.nio.file.Files
 
