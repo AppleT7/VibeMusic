@@ -14,6 +14,7 @@ MIGRATION = ROOT / "supabase/migrations/20261219200444_library_sync_foundation.s
 SCHEMA = ROOT / "supabase_schema.sql"
 STAGING_WORKFLOW = ROOT / ".github/workflows/library-sync-staging.yml"
 STAGING_TEST = ROOT / "scripts/test_library_sync_staging.py"
+PUBLIC_API_HARDENING = ROOT / "supabase/migrations/20261220010000_public_api_privilege_hardening.sql"
 
 MIGRATIONS_DIR = ROOT / "supabase/migrations"
 migration_files = sorted(MIGRATIONS_DIR.glob("*.sql"))
@@ -32,12 +33,20 @@ migration = MIGRATION.read_text(encoding="utf-8")
 schema = SCHEMA.read_text(encoding="utf-8")
 staging_workflow = STAGING_WORKFLOW.read_text(encoding="utf-8")
 staging_test = STAGING_TEST.read_text(encoding="utf-8")
+public_api_hardening = PUBLIC_API_HARDENING.read_text(encoding="utf-8")
 
 start = "-- 7. User-owned cross-platform library sync foundation (see LIBRARY_SYNC_CONTRACT.md)"
 if schema.count(start) != 1:
     raise SystemExit("Fresh-install schema must contain exactly one library-sync block marker")
 
-schema_block = schema.split(start, 1)[1].strip()
+hardening_marker = "-- Public API role privilege hardening"
+if schema.count(hardening_marker) != 1:
+    raise SystemExit("Fresh-install schema must contain exactly one public API hardening block marker")
+
+schema_after_library = schema.split(start, 1)[1]
+if hardening_marker not in schema_after_library:
+    raise SystemExit("Public API hardening block must follow the library-sync schema block")
+schema_block = schema_after_library.split(hardening_marker, 1)[0].strip()
 if not schema_block.startswith("begin;") or not schema_block.endswith("commit;"):
     raise SystemExit("Fresh-install library-sync block must be transactional")
 
@@ -179,6 +188,31 @@ if "enable row level security" not in migration.lower():
     raise SystemExit("RLS enablement not found")
 if re.search(r"grant\s+delete", migration, re.IGNORECASE):
     raise SystemExit("Hard DELETE grant is not permitted; use tombstones")
+
+# Public API hardening must remain represented in both migration and bootstrap schema.
+hardening_required = (
+    "revoke truncate, references, trigger on table",
+    "from public, anon, authenticated",
+    "public.guard_community_track_insert()",
+    "public.guard_community_track_update()",
+    "public.guard_profile_privilege_columns()",
+    "public.handle_track_report_insert()",
+    "public.reset_community_track_counters_before_insert()",
+    "public.generate_vibe_public_id()",
+    "public.normalize_artist_slug(text)",
+    "revoke all on function public.delete_my_account() from public, anon",
+    "grant execute on function public.delete_my_account() to authenticated",
+    "security invoker",
+    'create policy "Authenticated users read community tracks"',
+    'using ((select auth.uid()) = user_id)',
+    'with check ((select auth.uid()) = requester_id)',
+)
+for token in hardening_required:
+    if token not in public_api_hardening:
+        raise SystemExit(f"Public API hardening migration is missing: {token}")
+hardening_schema_block = schema.split(hardening_marker, 1)[1]
+if public_api_hardening.strip() not in hardening_schema_block:
+    raise SystemExit("Fresh-install schema must include the complete public API hardening migration")
 
 # The live RLS check is deliberately manual and protected by a dedicated environment.
 workflow_required = (
