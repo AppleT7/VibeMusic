@@ -72,10 +72,10 @@ for token in required:
 for sql_name, sql_text in (("migration", migration), ("fresh-install schema", schema)):
     for function_name in ("stamp_user_library_revision", "append_user_library_change"):
         pattern = (
-            rf"create\\s+or\\s+replace\\s+function\\s+public\\.{function_name}\\s*\\(\\s*\\)"
-            rf"\\s*returns\\s+trigger\\s+language\\s+plpgsql"
-            rf"\\s+security\\s+definer\\s+set\\s+search_path\\s*=\\s*public\\s*,\\s*pg_temp"
-            rf"\\s+as\\s+\\$\\$"
+            rf"create\s+or\s+replace\s+function\s+public\.{function_name}\s*\(\s*\)"
+            rf"\s*returns\s+trigger\s+language\s+plpgsql"
+            rf"\s+security\s+definer\s+set\s+search_path\s*=\s*public\s*,\s*pg_temp"
+            rf"\s+as\s+\$\$"
         )
         if not re.search(pattern, sql_text, re.IGNORECASE | re.DOTALL):
             raise SystemExit(
