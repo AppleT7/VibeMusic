@@ -198,6 +198,12 @@ hardening_required = (
     "public.guard_profile_privilege_columns()",
     "public.handle_track_report_insert()",
     "public.reset_community_track_counters_before_insert()",
+    "public.generate_vibe_public_id()",
+    "public.normalize_artist_slug(text)",
+    "revoke all on function public.delete_my_account() from public, anon",
+    "grant execute on function public.delete_my_account() to authenticated",
+    "security invoker",
+    'create policy "Authenticated users read community tracks"',
     'using ((select auth.uid()) = user_id)',
     'with check ((select auth.uid()) = requester_id)',
 )
