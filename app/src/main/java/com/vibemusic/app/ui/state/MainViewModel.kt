@@ -1009,7 +1009,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (newName.isBlank()) return
         viewModelScope.launch {
             repository.renamePlaylist(playlist, newName)
-            socialRepository.enqueuePlaylistSync(playlist.copy(name = newName.trim()))
+            socialRepository.enqueuePlaylistSync(
+                playlist.copy(name = newName.trim()),
+                previousName = playlist.name
+            )
         }
     }
 
