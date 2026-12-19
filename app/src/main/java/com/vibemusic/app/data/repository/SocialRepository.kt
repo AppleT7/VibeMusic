@@ -584,7 +584,6 @@ class SocialRepository(private val appContext: Context) {
                     url = acc.supabaseUrl,
                     anonKey = acc.supabaseAnonKey,
                     accessToken = token,
-                    uploaderId = acc.userId,
                     title = localEntity.title,
                     artist = localEntity.artist,
                     genre = localEntity.genre,
