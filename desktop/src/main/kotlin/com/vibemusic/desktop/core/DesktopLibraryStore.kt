@@ -393,7 +393,7 @@ object DesktopLibrarySyncMerge {
 }
 
 class DesktopLibraryStore(
-    private val file: File = File(System.getProperty("user.home"), ".vibemusic/library.json")
+    private val file: File = DesktopAppPaths.libraryFile
 ) {
     private val json = Json {
         ignoreUnknownKeys = true

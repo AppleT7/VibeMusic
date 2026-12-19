@@ -15,6 +15,9 @@ group = "com.vibemusic"
 version = "1.2.0"
 
 val appVersion = "1.2.0"
+val stagingDistribution = providers.gradleProperty("vibemusicStaging").orNull == "true"
+val appDistributionName = if (stagingDistribution) "VibeMusic-Staging" else "VibeMusic"
+val desktopPackageName = if (stagingDistribution) "vibemusic-staging" else "vibemusic"
 
 kotlin {
     jvmToolchain(21)
@@ -79,8 +82,11 @@ compose.desktop {
 
         jvmArgs += listOf(
             "-Dfile.encoding=UTF-8",
-            "-Dapple.awt.application.name=VibeMusic"
+            "-Dapple.awt.application.name=${if (stagingDistribution) "VibeMusic STAGING" else "VibeMusic"}"
         )
+        if (stagingDistribution) {
+            jvmArgs += "-Dvibemusic.staging=true"
+        }
 
         nativeDistributions {
             appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
@@ -90,7 +96,7 @@ compose.desktop {
                 TargetFormat.Deb,
                 TargetFormat.AppImage
             )
-            packageName = "VibeMusic"
+            packageName = appDistributionName
             packageVersion = appVersion
             description = "VibeMusic — free music player with cloud accounts, charts, yt-dlp and HUD themes"
             copyright = "© 2026 VibeMusic"
@@ -108,7 +114,7 @@ compose.desktop {
 
             linux {
                 iconFile.set(project.file("src/main/resources/vibemusic.png"))
-                packageName = "vibemusic"
+                packageName = desktopPackageName
                 debMaintainer = "support@vibemusic.local"
                 menuGroup = "AudioVideo"
                 appCategory = "AudioVideo"
@@ -127,12 +133,16 @@ tasks.register("packageAppImageFile") {
     dependsOn("packageAppImage")
     doLast {
         val mainDir = layout.buildDirectory.dir("compose/binaries/main").get().asFile
-        val sourceAppDir = File(mainDir, "app/VibeMusic")
-        check(sourceAppDir.isDirectory) { "App image not found at $sourceAppDir (run packageAppImage first)" }
+        val sourceAppDir = listOf(
+            File(mainDir, "app/$appDistributionName"),
+            File(mainDir, "app/VibeMusic"),
+            File(mainDir, "app/$desktopPackageName")
+        ).firstOrNull { it.isDirectory }
+            ?: error("App image not found in $mainDir/app (run packageAppImage first)")
 
         val outDir = File(mainDir, "appimage")
         outDir.mkdirs()
-        val appDir = File(outDir, "VibeMusic.AppDir")
+        val appDir = File(outDir, "$appDistributionName.AppDir")
         appDir.deleteRecursively()
         val sourcePath = sourceAppDir.toPath()
         Files.walk(sourcePath).use { paths ->
@@ -146,15 +156,19 @@ tasks.register("packageAppImageFile") {
                 }
             }
         }
-        val launcher = File(appDir, "bin/VibeMusic")
-        check(launcher.isFile) { "Launcher missing in app image: $launcher" }
+        val launcher = listOf(
+            File(appDir, "bin/$appDistributionName"),
+            File(appDir, "bin/$desktopPackageName"),
+            File(appDir, "bin/VibeMusic")
+        ).firstOrNull { it.isFile } ?: error("Launcher missing in app image: $appDir/bin")
+
         launcher.setExecutable(true, false)
 
         val appRun = File(appDir, "AppRun")
         appRun.writeText(
             "#!/bin/sh\n" +
                 "HERE=\"\$(dirname \"\$(readlink -f \"\$0\")\")\"\n" +
-                "exec \"\$HERE/bin/VibeMusic\" \"\$@\"\n"
+                "exec \"\$HERE/bin/${launcher.name}\" \"\$@\"\n"
         )
         appRun.setExecutable(true)
 
@@ -162,13 +176,13 @@ tasks.register("packageAppImageFile") {
             """
             [Desktop Entry]
             Type=Application
-            Name=VibeMusic
-            Comment=VibeMusic — free music player with cloud accounts, charts, yt-dlp and HUD themes
-            Exec=VibeMusic %U
+            Name=$appDistributionName
+            Comment=$appDistributionName — free music player with cloud accounts, charts, yt-dlp and HUD themes
+            Exec=${launcher.name} %U
             Icon=vibemusic
             Terminal=false
             Categories=AudioVideo;Audio;Player;
-            StartupWMClass=VibeMusic
+            StartupWMClass=$appDistributionName
             """.trimIndent() + "\n"
         )
 
@@ -190,7 +204,7 @@ tasks.register("packageAppImageFile") {
         }
         tool.setExecutable(true)
 
-        val outputFile = File(outDir, "VibeMusic-${appVersion}-x86_64.AppImage")
+        val outputFile = File(outDir, "$appDistributionName-${appVersion}-x86_64.AppImage")
         if (outputFile.exists()) outputFile.delete()
         val process = ProcessBuilder(
             tool.absolutePath, "--no-appstream", appDir.absolutePath, outputFile.absolutePath

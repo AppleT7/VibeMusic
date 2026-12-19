@@ -9,6 +9,7 @@ import com.vibemusic.desktop.core.ChartEntry
 import com.vibemusic.desktop.core.ChatMessage
 import com.vibemusic.desktop.core.CommunityTrack
 import com.vibemusic.desktop.core.DesktopPrefs
+import com.vibemusic.desktop.core.DesktopAppPaths
 import com.vibemusic.desktop.core.DesktopSettings
 import com.vibemusic.desktop.core.DesktopLibraryData
 import com.vibemusic.desktop.core.DesktopLibraryStore
@@ -120,7 +121,7 @@ class AppController {
     private var currentPreparedFile: File? = null
     private val preloadedFiles = mutableMapOf<String, File>()
     private val streamCacheDir: File by lazy {
-        File(System.getProperty("user.home"), ".vibemusic/stream-cache").apply { mkdirs() }
+        DesktopAppPaths.streamCacheDir
     }
     var currentScreen by mutableStateOf(prefs.settings.lastScreen.ifBlank { "home" })
 

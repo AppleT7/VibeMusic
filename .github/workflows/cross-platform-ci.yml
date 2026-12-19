@@ -39,7 +39,7 @@ jobs:
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
 
       - name: Assemble debug APK and run provider identity tests
-        run: gradle :app:assembleDebug :app:testDebugUnitTest --no-daemon
+        run: gradle :app:assembleDebug :app:testDebugUnitTest :app:assembleStaging :app:testStagingUnitTest --no-daemon
 
   desktop:
     name: Desktop · compileKotlin
@@ -64,6 +64,8 @@ jobs:
           set -euo pipefail
           gradle -p desktop compileKotlin --no-daemon
           gradle -p desktop collectionTest --no-daemon
+          gradle -p desktop -PvibemusicStaging=true compileKotlin --no-daemon
+          gradle -p desktop -PvibemusicStaging=true collectionTest --no-daemon
 
   pwa:
     name: PWA · JavaScript syntax
@@ -92,6 +94,7 @@ jobs:
           python3 scripts/check_library_sync_schema.py
           python3 scripts/check_android_library_migration.py
           python3 scripts/check_android_library_sync_outbox.py
+          python3 scripts/check_staging_build_isolation.py
 
   ios:
     name: iOS · simulator build
@@ -127,3 +130,27 @@ jobs:
             SUPABASE_URL="" \
             SUPABASE_ANON_KEY="" \
             build
+
+      - name: Build iOS staging identity for Simulator
+        working-directory: ios
+        run: |
+          xcodebuild \
+            -project VibeMusic.xcodeproj \
+            -scheme VibeMusic \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug \
+            -derivedDataPath build-staging \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            PRODUCT_BUNDLE_IDENTIFIER=com.vibemusic.ios.staging \
+            VM_APP_DISPLAY_NAME="VibeMusic STAGING" \
+            SUPABASE_URL="" \
+            SUPABASE_ANON_KEY="" \
+            build
+          INFO_PLIST="build-staging/Build/Products/Debug-iphonesimulator/VibeMusic.app/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$INFO_PLIST")" = "com.vibemusic.ios.staging"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$INFO_PLIST")" = "VibeMusic STAGING"
+
