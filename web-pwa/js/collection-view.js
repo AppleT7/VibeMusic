@@ -71,6 +71,12 @@
         <div><h1>Моя музыка</h1><p class="note" style="margin-top:4px">Сохранено на этом устройстве</p></div>
         <button class="icon-btn" type="button" data-action="nav" data-route="more" aria-label="Назад">${icon('arrowleft')}</button>
       </div>
+      <div class="row wrap between">
+        <p class="note">${VM.isLoggedIn() ? 'Облачная синхронизация запускается вручную.' : 'Войдите, чтобы подготовить синхронизацию между устройствами.'}</p>
+        <button class="btn small" type="button" data-action="collection-sync" ${VM.state.collectionSyncBusy ? 'disabled' : ''}>
+          ${icon('refresh-cw')} ${VM.state.collectionSyncBusy ? 'Синхронизация…' : (VM.isLoggedIn() ? 'Синхронизировать' : 'Войти')}
+        </button>
+      </div>
       <div class="collection-tabs">
         ${tabButton('favorites', 'Избранное', favorites.length + legacyCount)}
         ${tabButton('playlists', 'Плейлисты', playlists.length)}
@@ -78,7 +84,7 @@
       </div>
       ${tab === 'favorites' ? favoritesContent : (tab === 'playlists' ? playlistsContent : historyContent)}
       ${tab === 'favorites' && legacyCount ? `<p class="note">Сохранены ${legacyCount} старых отметок избранного. В прежней версии хранились только ID треков, поэтому названия и обложки для них восстановить автоматически нельзя. Новые отметки сохраняются полностью.</p>` : ''}
-      <p class="note">Избранное, плейлисты и история не загружаются в облако. Для воспроизведения онлайн-треков может понадобиться интернет; файлы аудио PWA пока не скачивает.</p>
+      <p class="note">Локальная библиотека сохраняется и работает офлайн. Синхронизация доступна вручную для треков с проверенным ID провайдера; аудиофайлы и временные ссылки не загружаются. Файлы аудио PWA пока не скачивает.</p>
     </div>`;
   };
 })();
