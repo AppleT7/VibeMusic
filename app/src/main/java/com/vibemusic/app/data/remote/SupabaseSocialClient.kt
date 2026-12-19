@@ -946,7 +946,7 @@ class SupabaseSocialClient {
                 put("duration_ms", durationMs)
                 put("audio_url", audioUrl)
                 put("cover_url", coverUrl ?: JSONObject.NULL)
-                put("likes_count", 1)
+                put("likes_count", 0)
             }
             val req = Request.Builder()
                 .url("$base/rest/v1/community_tracks")
