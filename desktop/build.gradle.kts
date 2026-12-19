@@ -158,6 +158,7 @@ tasks.register("packageAppImageFile") {
         }
         val launcher = listOf(
             File(appDir, "bin/$appDistributionName"),
+            File(appDir, "bin/$desktopPackageName"),
             File(appDir, "bin/VibeMusic")
         ).firstOrNull { it.isFile } ?: error("Launcher missing in app image: $appDir/bin")
 
