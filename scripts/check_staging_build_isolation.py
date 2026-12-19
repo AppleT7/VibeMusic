@@ -6,6 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 ANDROID = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
 DESKTOP = (ROOT / "desktop/build.gradle.kts").read_text(encoding="utf-8")
+DESKTOP_PATHS = (ROOT / "desktop/src/main/kotlin/com/vibemusic/desktop/core/DesktopAppPaths.kt").read_text(encoding="utf-8")
 IOS_PROJECT = (ROOT / "ios/project.yml").read_text(encoding="utf-8")
 IOS_PLIST = (ROOT / "ios/VibeMusic/Info.plist").read_text(encoding="utf-8")
 WORKFLOW = (ROOT / ".github/workflows/library-sync-staging.yml").read_text(encoding="utf-8")
@@ -16,6 +17,8 @@ checks = {
     "Android staging variant inherits the debug signing/configuration": 'initWith(getByName("debug"))' in ANDROID,
     "Desktop staging distribution has a distinct installer name": 'if (stagingDistribution) "VibeMusic-Staging" else "VibeMusic"' in DESKTOP,
     "Desktop staging package has a distinct Linux package ID": 'if (stagingDistribution) "vibemusic-staging" else "vibemusic"' in DESKTOP,
+    "Desktop staging launcher sets an isolated profile flag": 'jvmArgs += "-Dvibemusic.staging=true"' in DESKTOP,
+    "Desktop staging local data and downloads use separate paths": '".vibemusic-staging"' in DESKTOP_PATHS and '"VibeMusic-Staging"' in DESKTOP_PATHS and 'DesktopAppPaths.appDataDir' in DESKTOP_PATHS,
     "Desktop AppImage uses the selected distribution name": 'File(mainDir, "app/$appDistributionName")' in DESKTOP and 'File(outDir, "$appDistributionName.AppDir")' in DESKTOP,
     "iOS app display name is supplied from a build setting": 'VM_APP_DISPLAY_NAME: "VibeMusic"' in IOS_PROJECT and '<string>$(VM_APP_DISPLAY_NAME)</string>' in IOS_PLIST,
     "Android workflow builds the isolated staging variant": ":app:assembleStaging" in WORKFLOW and ":app:testStagingUnitTest" in WORKFLOW,
