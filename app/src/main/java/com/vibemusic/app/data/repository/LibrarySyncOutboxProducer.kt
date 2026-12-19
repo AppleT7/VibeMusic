@@ -213,7 +213,7 @@ class LibrarySyncOutboxProducer(
      */
     suspend fun bootstrapExistingLibrary(userId: String): Int {
         val accountId = userId.trim().takeIf { it.isNotBlank() } ?: return 0
-        check(activeUserId()?.trim()?.equals(accountId, ignoreCase = true) == true) {
+        check(activeUserId()?.trim() == accountId) {
             "Account changed before the initial library snapshot was queued"
         }
         return db.withTransaction {
