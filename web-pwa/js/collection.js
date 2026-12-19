@@ -135,7 +135,7 @@
 
     function persist(mutations) {
       try {
-        if (typeof io.save === 'function') io.save(clone(data));
+        if (typeof io.save === 'function' && io.save(clone(data)) === false) return false;
         const events = Array.isArray(mutations) ? mutations : (mutations ? [mutations] : []);
         events.forEach((event) => {
           mutationListeners.forEach((listener) => {
@@ -151,6 +151,9 @@
       mutationListeners.add(listener);
       return () => mutationListeners.delete(listener);
     }
+
+    // Persist normalized UUIDs for legacy playlists, memberships and history entries once.
+    persist();
 
     function getData() { return clone(data); }
     function getFavorites() { return clone(data.favorites); }
