@@ -181,7 +181,7 @@ class LibrarySyncOutboxProducer(
 
     suspend fun history(event: PlayEventEntity, track: TrackEntity) {
         val userId = activeUserId() ?: return
-        historyForUser(userId, event, track, deduplicateExisting = true)
+        historyForUser(userId, event, track)
     }
 
     private suspend fun historyForUser(
@@ -270,7 +270,7 @@ class LibrarySyncOutboxProducer(
             events.forEach eventLoop@ { event ->
                 val track = tracksById[event.trackId] ?: db.trackDao().getById(event.trackId) ?: return@eventLoop
                 if (LibrarySyncSnapshotFactory.history(event, track) != null) {
-                    historyForUser(userId, event, track)
+                    historyForUser(userId, event, track, deduplicateExisting = true)
                     queuedRecords++
                 }
             }
