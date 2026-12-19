@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static and SQLite-fixture checks for Android Room migrations 6 -> 7 -> 8 -> 9 -> 10."""
+"""Static and SQLite-fixture checks for Android Room migrations 6 -> 7 -> 8 -> 9 -> 10 -> 11."""
 from pathlib import Path
 import re
 import sqlite3
@@ -11,13 +11,22 @@ PLAYLIST = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/PlaylistEntit
 STATS = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/StatsAndQueueEntities.kt").read_text(encoding="utf-8")
 TRACK = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/TrackEntity.kt").read_text(encoding="utf-8")
 SYNC = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/LibrarySyncEntities.kt").read_text(encoding="utf-8")
+PRODUCER = (ROOT / "app/src/main/java/com/vibemusic/app/data/repository/LibrarySyncOutboxProducer.kt").read_text(encoding="utf-8")
+REPOSITORY = (ROOT / "app/src/main/java/com/vibemusic/app/data/repository/SocialRepository.kt").read_text(encoding="utf-8")
 
 checks = {
-    "Room version advanced to 10": bool(re.search(r"version\s*=\s*10\s*,", DB)),
+    "Room version advanced to 11": bool(re.search(r"version\s*=\s*11\s*,", DB)),
     "8->9 migration declared": "Migration(8, 9)" in DB,
     "8->9 migration registered": "MIGRATION_8_9, MIGRATION_9_10" in DB,
     "9->10 migration declared": "Migration(9, 10)" in DB,
-    "9->10 migration registered": "MIGRATION_9_10)" in DB,
+    "9->10 migration registered": "MIGRATION_9_10, MIGRATION_10_11" in DB,
+    "10->11 migration declared": "Migration(10, 11)" in DB,
+    "10->11 migration registered": "MIGRATION_10_11)" in DB,
+    "first sync marker added additively": "ALTER TABLE library_sync_state ADD COLUMN initialSnapshotQueued INTEGER NOT NULL DEFAULT 0" in DB,
+    "first sync marker entity default": "val initialSnapshotQueued: Boolean = false" in SYNC and "@ColumnInfo(defaultValue = \"0\")" in SYNC,
+    "first sync marker account-scoped DAO update": "markInitialSnapshotQueued(userId: String, updatedAt: Long)" in SYNC and "WHERE userId = :userId AND initialSnapshotQueued = 0" in SYNC,
+    "Android producer queues initial local snapshot": "suspend fun bootstrapExistingLibrary(): Int" in PRODUCER and "db.withTransaction" in PRODUCER,
+    "manual push bootstraps before draining": "libraryOutboxProducer.bootstrapExistingLibrary()" in REPOSITORY and REPOSITORY.index("libraryOutboxProducer.bootstrapExistingLibrary()") < REPOSITORY.index("librarySyncClient.pushPending("),
     "sync inbox table created": "CREATE TABLE IF NOT EXISTS library_sync_inbox" in DB,
     "sync inbox index created": "index_library_sync_inbox_userId_appliedAt_serverRevision" in DB,
     "sync inbox entity uses account and revision key": 'primaryKeys = ["userId", "serverRevision"]' in SYNC,
@@ -27,7 +36,7 @@ checks = {
     "6->7 migration declared": "Migration(6, 7)" in DB,
     "6->7 migration registered": "MIGRATION_6_7" in DB,
     "7->8 migration declared": "Migration(7, 8)" in DB,
-    "7->8 migration registered": "MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10" in DB,
+    "7->8 migration registered": "MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11" in DB,
     "playlist UUID backfill": "UPDATE playlists SET syncId = ? WHERE id = ?" in DB,
     "playlist-item UUID backfill": "UPDATE playlist_tracks SET syncId = ? WHERE playlistId = ? AND trackId = ?" in DB,
     "play-event UUID backfill": "UPDATE play_events SET syncId = ? WHERE id = ?" in DB,
@@ -192,3 +201,34 @@ assert inbox_db.execute(
     ("user-b",),
 ).fetchone() == (None,)
 print("Android Room 9->10 durable inbox fixture checks passed.")
+
+
+# 10->11 adds one bootstrap marker without altering a user's existing cursor.
+bootstrap_db = sqlite3.connect(":memory:")
+bootstrap_db.executescript("""
+CREATE TABLE library_sync_state (
+    userId TEXT NOT NULL PRIMARY KEY,
+    lastServerRevision INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL
+);
+INSERT INTO library_sync_state(userId, lastServerRevision, updatedAt) VALUES
+    ('user-a', 42, 100), ('user-b', 9, 200);
+ALTER TABLE library_sync_state
+    ADD COLUMN initialSnapshotQueued INTEGER NOT NULL DEFAULT 0;
+""")
+assert bootstrap_db.execute(
+    "SELECT userId, lastServerRevision, updatedAt, initialSnapshotQueued FROM library_sync_state ORDER BY userId"
+).fetchall() == [
+    ("user-a", 42, 100, 0),
+    ("user-b", 9, 200, 0),
+]
+assert bootstrap_db.execute(
+    "UPDATE library_sync_state SET initialSnapshotQueued=1 WHERE userId='user-a' AND initialSnapshotQueued=0"
+).rowcount == 1
+assert bootstrap_db.execute(
+    "SELECT initialSnapshotQueued FROM library_sync_state WHERE userId='user-a'"
+).fetchone() == (1,)
+assert bootstrap_db.execute(
+    "SELECT initialSnapshotQueued FROM library_sync_state WHERE userId='user-b'"
+).fetchone() == (0,)
+print("Android Room 10->11 first-sync bootstrap marker fixture checks passed.")
