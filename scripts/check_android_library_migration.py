@@ -11,7 +11,7 @@ PLAYLIST = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/PlaylistEntit
 STATS = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/StatsAndQueueEntities.kt").read_text(encoding="utf-8")
 
 checks = {
-    "Room version advanced to 7": bool(re.search(r"version\\s*=\\s*7\\s*,", DB)),
+    "Room version advanced to 7": bool(re.search(r"version\s*=\s*7\s*,", DB)),
     "6->7 migration declared": "Migration(6, 7)" in DB,
     "6->7 migration registered": "MIGRATION_6_7)" in DB,
     "playlist UUID backfill": "UPDATE playlists SET syncId = ? WHERE id = ?" in DB,
@@ -20,10 +20,10 @@ checks = {
     "playlist unique UUID index": "index_playlists_syncId" in DB,
     "playlist-item unique UUID index": "index_playlist_tracks_syncId" in DB,
     "play-event unique UUID index": "index_play_events_syncId" in DB,
-    "playlist UUID entity default": bool(re.search(r"val syncId: String = UUID\\.randomUUID\\(\\)\\.toString\\(\\)", PLAYLIST)),
-    "play-event UUID entity default": bool(re.search(r"val syncId: String = UUID\\.randomUUID\\(\\)\\.toString\\(\\)", STATS)),
+    "playlist UUID entity default": bool(re.search(r"val syncId: String = UUID\.randomUUID\(\)\.toString\(\)", PLAYLIST)),
+    "play-event UUID entity default": bool(re.search(r"val syncId: String = UUID\.randomUUID\(\)\.toString\(\)", STATS)),
     "two playlist UUID SQL defaults": PLAYLIST.count("@ColumnInfo(defaultValue = \"''\")") == 2,
-    "play-event UUID SQL default": '@ColumnInfo(defaultValue = "''")' in STATS,
+    "play-event UUID SQL default": "@ColumnInfo(defaultValue = \"''\")" in STATS,
     "old playlist numeric primary key retained": "val id: Long = 0" in PLAYLIST,
     "old play-event numeric primary key retained": "val id: Long = 0" in STATS,
     "old cross-reference composite primary key retained": 'primaryKeys = ["playlistId", "trackId"]' in PLAYLIST,
