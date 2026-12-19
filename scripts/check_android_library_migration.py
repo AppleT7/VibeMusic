@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static and SQLite-fixture checks for Android Room migrations 6 -> 7 -> 8."""
+"""Static and SQLite-fixture checks for Android Room migrations 6 -> 7 -> 8 -> 9."""
 from pathlib import Path
 import re
 import sqlite3
@@ -16,12 +16,12 @@ checks = {
     "8->9 migration declared": "Migration(8, 9)" in DB,
     "8->9 migration registered": "MIGRATION_8_9)" in DB,
     "remote provider column added": "ALTER TABLE tracks ADD COLUMN remoteProvider TEXT NOT NULL DEFAULT ''" in DB,
-    "TrackEntity persists an explicit provider": 'val remoteProvider: String = ""' in TRACK and '@ColumnInfo(defaultValue = "''")' in TRACK,
+    "TrackEntity persists an explicit provider": 'val remoteProvider: String = ""' in TRACK and "@ColumnInfo(defaultValue = \"''\")" in TRACK,
     "destructive fallback is disabled": "fallbackToDestructiveMigration()" not in DB,
     "6->7 migration declared": "Migration(6, 7)" in DB,
     "6->7 migration registered": "MIGRATION_6_7" in DB,
     "7->8 migration declared": "Migration(7, 8)" in DB,
-    "7->8 migration registered": "MIGRATION_7_8)" in DB,
+    "7->8 migration registered": bool(re.search(r"\\.addMigrations\\([^)]*\\bMIGRATION_7_8\\b", DB)),
     "playlist UUID backfill": "UPDATE playlists SET syncId = ? WHERE id = ?" in DB,
     "playlist-item UUID backfill": "UPDATE playlist_tracks SET syncId = ? WHERE playlistId = ? AND trackId = ?" in DB,
     "play-event UUID backfill": "UPDATE play_events SET syncId = ? WHERE id = ?" in DB,

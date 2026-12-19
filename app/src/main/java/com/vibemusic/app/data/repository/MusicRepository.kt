@@ -260,7 +260,9 @@ class MusicRepository(context: Context) {
                     lastPlayedAt = maxOf(kept.lastPlayedAt, dup.lastPlayedAt),
                     artworkUri = chosenArtwork,
                     album = kept.album.ifBlank { dup.album },
-                    remoteId = kept.remoteId ?: dup.remoteId
+                    remoteId = kept.remoteId ?: dup.remoteId,
+                    // Preserve provider metadata for whichever remote ID wins the merge.
+                    remoteProvider = if (!kept.remoteId.isNullOrBlank()) kept.remoteProvider else dup.remoteProvider
                 )
                 if (merged != kept) {
                     trackDao.update(merged)
