@@ -33,6 +33,8 @@
 
 По вопросам, ошибкам и идеям — Telegram [@VAYRO012](https://t.me/VAYRO012).
 
+Поддержать автора: [Boosty](https://boosty.to/vibemusic) — добровольная поддержка разработки VibeMusic.
+
 ---
 
 <details>
