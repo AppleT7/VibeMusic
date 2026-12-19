@@ -16,6 +16,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.net.URLEncoder
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -23,11 +24,10 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /**
- * Uploads the Android account-scoped Room outbox to the additive Supabase library schema.
+ * Performs the Android side of manual account-scoped Supabase library sync.
  *
- * This is deliberately push-only. It does not advance the pull cursor or mutate local
- * library rows. Until a separately tested change applier is connected, remote changes
- * must not be discarded or presented as if bidirectional sync were complete.
+ * Outbox uploads and durable change-feed staging are separate from the Room inbox applier:
+ * downloaded changes are not considered visible until that applier commits them locally.
  */
 class SupabaseLibrarySyncClient {
     private val http = OkHttpClient.Builder()
@@ -73,11 +73,10 @@ class SupabaseLibrarySyncClient {
                     acknowledged++
                 } catch (failure: Throwable) {
                     if (failure is CancellationException) throw failure
-                    val status = when {
-                        failure is HttpFailure && failure.code in setOf(401, 404, 408, 425, 429) -> "pending"
-                        failure is HttpFailure && failure.code >= 500 -> "pending"
-                        else -> "blocked"
-                    }
+                    val status = librarySyncFailureStatus(
+                        failure = failure,
+                        httpStatusCode = (failure as? HttpFailure)?.code
+                    )
                     dao.recordAttempt(
                         userId = accountId,
                         operationId = operation.operationId,
