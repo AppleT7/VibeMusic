@@ -72,7 +72,8 @@
         version: 1, userId, lastServerRevision: 0,
         queue: [], inbox: [], appliedRevisions: [],
         mappings: {}, tracks: {}, skippedLocalOnly: 0,
-        lastSyncAt: 0
+        lastSyncAt: 0, initialSnapshotQueued: false,
+        bootstrapMutations: null, bootstrapCursor: 0
       };
     }
     function stateFor(userId) {
@@ -157,6 +158,59 @@
       const saved = persist(userId, state);
       if (!saved) state.queue.pop();
       return saved;
+    }
+
+    function buildBootstrapMutations() {
+      if (!io.collection || typeof io.collection.getData !== 'function') return [];
+      const data = io.collection.getData() || {};
+      const mutations = [];
+      (Array.isArray(data.favorites) ? data.favorites : []).forEach((track) => {
+        if (identityOf(track)) mutations.push({ entityType: 'favorite', operation: 'upsert', track });
+      });
+      (Array.isArray(data.playlists) ? data.playlists : []).forEach((playlist) => {
+        if (!playlist || !isUuid(playlist.id)) return;
+        mutations.push({
+          entityType: 'playlist', operation: 'upsert', playlist: { id: playlist.id, name: playlist.name }
+        });
+        (Array.isArray(playlist.tracks) ? playlist.tracks : []).forEach((item, index) => {
+          if (!item || !identityOf(item) || !isUuid(item.syncId)) return;
+          mutations.push({
+            entityType: 'playlist_item', operation: 'upsert',
+            playlist: { id: playlist.id, name: playlist.name },
+            item: Object.assign({}, item, { position: Math.max(0, Number(item.position) || index * 1024) })
+          });
+        });
+      });
+      (Array.isArray(data.history) ? data.history : []).forEach((event) => {
+        if (event && isUuid(event.eventId) && identityOf(event)) {
+          mutations.push({ entityType: 'history_event', operation: 'upsert', track: event, event });
+        }
+      });
+      return mutations.map(sanitizeMutation);
+    }
+
+    // Stores a fixed, URL-free snapshot once per account, then moves it into the
+    // regular outbox in bounded batches. Queue and cursor are committed atomically.
+    function seedInitialSnapshot(userId) {
+      const state = stateFor(userId);
+      if (state.initialSnapshotQueued) return true;
+      if (!Array.isArray(state.bootstrapMutations)) state.bootstrapMutations = buildBootstrapMutations();
+      const cursor = Math.max(0, Number(state.bootstrapCursor) || 0);
+      const capacity = Math.max(0, MAX_QUEUE - state.queue.length);
+      const batch = state.bootstrapMutations.slice(cursor, cursor + capacity);
+      batch.forEach((mutation) => state.queue.push({
+        operationId: makeUuid(), createdAt: Date.now(), attempts: 0,
+        mutation: sanitizeMutation(mutation)
+      }));
+      state.bootstrapCursor = cursor + batch.length;
+      const complete = state.bootstrapCursor >= state.bootstrapMutations.length;
+      if (complete) {
+        state.initialSnapshotQueued = true;
+        state.bootstrapMutations = null;
+        state.bootstrapCursor = 0;
+      }
+      if (!persist(userId, state)) throw new Error('Could not persist the initial library snapshot');
+      return complete;
     }
 
     async function request(userId, path, options) {
@@ -552,7 +606,19 @@
         const maxPages = Math.max(1, Math.min(20, Number(settings.maxPages) || 10));
         status({ type: 'busy', userId });
         try {
-          const pushed = await flushOutbox(userId);
+          let pushed = { sent: 0, skipped: 0, pending: 0 };
+          let bootstrapComplete = seedInitialSnapshot(userId);
+          while (!bootstrapComplete) {
+            const batch = await flushOutbox(userId);
+            pushed.sent += batch.sent;
+            pushed.skipped += batch.skipped;
+            pushed.pending = batch.pending;
+            bootstrapComplete = seedInitialSnapshot(userId);
+          }
+          const flushed = await flushOutbox(userId);
+          pushed.sent += flushed.sent;
+          pushed.skipped += flushed.skipped;
+          pushed.pending = flushed.pending;
           let applied = await applyInbox(userId, 500);
           let pulled = 0;
           for (let page = 0; page < maxPages; page++) {
