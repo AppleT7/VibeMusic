@@ -32,6 +32,10 @@ class SocialRepository(private val appContext: Context) {
     private val cloud = SupabaseSocialClient()
     private val librarySyncClient = SupabaseLibrarySyncClient()
     private val libraryInboxApplier = LibrarySyncInboxApplier(db)
+    private val libraryOutboxProducer = LibrarySyncOutboxProducer(db) {
+        val account = accountState.value
+        account.userId.takeIf { account.isCloudAccount && account.isCloudConfigured && it.isNotBlank() }
+    }
     private val verificationGuard = ArtistVerificationGuard()
 
     val accountState: StateFlow<SocialAccountState> = prefs.state
@@ -71,6 +75,13 @@ class SocialRepository(private val appContext: Context) {
             account.userId.isBlank() || account.accessToken.isBlank()
         ) {
             return Result.failure(IllegalStateException("Sign in to a configured cloud account first"))
+        }
+        try {
+            // Queue the pre-existing local collection once before draining ordinary
+            // mutations. The snapshot marker and all operations share a Room transaction.
+            libraryOutboxProducer.bootstrapExistingLibrary()
+        } catch (failure: Throwable) {
+            return Result.failure(failure)
         }
         return withFreshToken { token ->
             librarySyncClient.pushPending(
