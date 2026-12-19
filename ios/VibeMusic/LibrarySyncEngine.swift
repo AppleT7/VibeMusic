@@ -838,13 +838,20 @@ final class LibrarySyncEngine {
                 let cloudTrackId = payload.str("track_id")
                 guard itemId.lowercased() == change.entityId.lowercased(),
                       UUID(uuidString: itemId) != nil,
-                      let snapshot = nextState.tracks[cloudTrackId.lowercased()],
-                      let idx = nextPlaylists.firstIndex(where: { $0.id.lowercased() == playlistId.lowercased() }) else {
-                    throw vmError("Элемент плейлиста ссылается на отсутствующую запись.")
+                      UUID(uuidString: playlistId) != nil,
+                      UUID(uuidString: cloudTrackId) != nil else {
+                    throw vmError("Элемент плейлиста содержит некорректные идентификаторы.")
                 }
                 if deleted {
-                    nextPlaylists[idx].tracks.removeAll { $0.membershipId?.lowercased() == itemId.lowercased() }
+                    // A membership tombstone is already satisfied if its playlist was deleted.
+                    if let idx = nextPlaylists.firstIndex(where: { $0.id.lowercased() == playlistId.lowercased() }) {
+                        nextPlaylists[idx].tracks.removeAll { $0.membershipId?.lowercased() == itemId.lowercased() }
+                    }
                 } else {
+                    guard let idx = nextPlaylists.firstIndex(where: { $0.id.lowercased() == playlistId.lowercased() }),
+                          let snapshot = nextState.tracks[cloudTrackId.lowercased()] else {
+                        throw vmError("Элемент плейлиста ссылается на отсутствующий плейлист или трек.")
+                    }
                     let remote = snapshot.makeTrack()
                     let local = nextPlaylists[idx].tracks.first(where: { identityKey($0) == identityKey(snapshot) })
                         ?? nextFavorites.first(where: { identityKey($0) == identityKey(snapshot) })
