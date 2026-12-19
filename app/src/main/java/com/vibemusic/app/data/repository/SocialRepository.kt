@@ -33,6 +33,7 @@ class SocialRepository(private val appContext: Context) {
     private val playlistDao = db.playlistDao()
     private val prefs = SocialPreferences(appContext)
     private val cloud = SupabaseSocialClient()
+    private val librarySyncClient = SupabaseLibrarySyncClient()
     private val libraryOutbox = LibrarySyncOutboxProducer(db) {
         val account = prefs.state.value
         account.userId.takeIf {
@@ -96,6 +97,30 @@ class SocialRepository(private val appContext: Context) {
 
     suspend fun enqueuePlayHistorySync(event: PlayEventEntity, track: TrackEntity) {
         libraryOutbox.history(event, track)
+    }
+
+    /**
+     * Flushes pending Android collection mutations to the prepared Supabase schema.
+     * This method is intentionally not scheduled automatically: production sync stays
+     * disabled until the library migration is deployed and the pull/apply path is ready.
+     */
+    suspend fun flushLibraryOutbox(limit: Int = 50): Result<Int> {
+        val account = accountState.value
+        if (!account.isCloudAccount || !account.isCloudConfigured ||
+            account.userId.isBlank() || account.accessToken.isBlank()
+        ) {
+            return Result.failure(IllegalStateException("Sign in to a configured cloud account first"))
+        }
+        return withFreshToken { token ->
+            librarySyncClient.pushPending(
+                baseUrl = account.supabaseUrl,
+                anonKey = account.supabaseAnonKey,
+                accessToken = token,
+                userId = account.userId,
+                dao = db.librarySyncDao(),
+                limit = limit
+            )
+        }
     }
 
     suspend fun ensureSelfNotesEntry() {
