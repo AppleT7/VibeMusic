@@ -114,19 +114,27 @@ class SupabaseLibrarySyncClient {
             "favorite" -> {
                 val provider = requiredText(payload, "provider")
                 val providerTrackId = requiredText(payload, "provider_track_id")
-                val track = resolveTrack(base, anonKey, token, userId, dao, provider, providerTrackId)
-                syncFavorite(base, anonKey, token, userId, track, operation.operation)
+                val track = if (operation.operation == "delete") {
+                    findTrack(base, anonKey, token, userId, dao, provider, providerTrackId)
+                } else {
+                    resolveTrack(base, anonKey, token, userId, dao, provider, providerTrackId)
+                }
+                if (track != null) syncFavorite(base, anonKey, token, userId, track, operation.operation)
             }
             "playlist" -> syncPlaylist(
                 base, anonKey, token, userId, operation.operation,
                 requiredUuid(payload, "id"), requiredText(payload, "name")
             )
             "playlist_item" -> {
-                val track = resolveTrack(
-                    base, anonKey, token, userId, dao,
-                    requiredText(payload, "provider"),
-                    requiredText(payload, "provider_track_id")
-                )
+                val trackId = if (operation.operation == "delete") {
+                    null
+                } else {
+                    resolveTrack(
+                        base, anonKey, token, userId, dao,
+                        requiredText(payload, "provider"),
+                        requiredText(payload, "provider_track_id")
+                    ).getString("id")
+                }
                 syncPlaylistItem(
                     base = base,
                     anonKey = anonKey,
@@ -135,7 +143,7 @@ class SupabaseLibrarySyncClient {
                     operation = operation.operation,
                     itemId = requiredUuid(payload, "id"),
                     playlistId = requiredUuid(payload, "playlist_id"),
-                    trackId = track.getString("id"),
+                    trackId = trackId,
                     position = payload.optLong("position", 0L).coerceAtLeast(0L)
                 )
             }
@@ -201,6 +209,32 @@ class SupabaseLibrarySyncClient {
         throw failure(response)
     }
 
+    private fun findTrack(
+        base: String,
+        anonKey: String,
+        token: String,
+        userId: String,
+        dao: LibrarySyncDao,
+        provider: String,
+        providerTrackId: String
+    ): JSONObject? {
+        val mapping = dao.getMapping(userId, provider, providerTrackId)
+        if (mapping != null) {
+            val mapped = getOne(
+                base, anonKey, token, "user_library_tracks",
+                "select=id,server_revision,deleted_at&user_id=eq.${enc(userId)}&id=eq.${enc(mapping.cloudTrackId)}"
+            )
+            if (mapped != null) return mapped
+        }
+        val row = getOne(
+            base, anonKey, token, "user_library_tracks",
+            "select=id,server_revision,deleted_at&user_id=eq.${enc(userId)}" +
+                "&provider=eq.${enc(provider)}&provider_track_id=eq.${enc(providerTrackId)}"
+        ) ?: return null
+        saveMapping(dao, userId, provider, providerTrackId, row)
+        return row
+    }
+
     private fun resolveTrack(
         base: String,
         anonKey: String,
@@ -209,20 +243,9 @@ class SupabaseLibrarySyncClient {
         dao: LibrarySyncDao,
         provider: String,
         providerTrackId: String
-    ): JSONObject {
-        val mapping = dao.getMapping(userId, provider, providerTrackId)
-        if (mapping != null) {
-            val mapped = getOne(base, anonKey, token, "user_library_tracks",
-                "select=id,server_revision,deleted_at&user_id=eq.${enc(userId)}&id=eq.${enc(mapping.cloudTrackId)}")
-            if (mapped != null) return mapped
-        }
-        val row = getOne(base, anonKey, token, "user_library_tracks",
-            "select=id,server_revision,deleted_at&user_id=eq.${enc(userId)}" +
-                "&provider=eq.${enc(provider)}&provider_track_id=eq.${enc(providerTrackId)}")
+    ): JSONObject =
+        findTrack(base, anonKey, token, userId, dao, provider, providerTrackId)
             ?: error("Track must be uploaded before its collection relation")
-        saveMapping(dao, userId, provider, providerTrackId, row)
-        return row
-    }
 
     private fun saveMapping(
         dao: LibrarySyncDao,
@@ -328,7 +351,7 @@ class SupabaseLibrarySyncClient {
 
     private fun syncPlaylistItem(
         base: String, anonKey: String, token: String, userId: String,
-        operation: String, itemId: String, playlistId: String, trackId: String, position: Long
+        operation: String, itemId: String, playlistId: String, trackId: String?, position: Long
     ) {
         require(operation == "upsert" || operation == "delete") { "Unsupported playlist item operation" }
         val query = "select=id,playlist_id,track_id,position,deleted_at&user_id=eq.${enc(userId)}&id=eq.${enc(itemId)}"
@@ -351,9 +374,9 @@ class SupabaseLibrarySyncClient {
             throw failure(response)
         }
 
-        check(existing.optString("playlist_id") == playlistId && existing.optString("track_id") == trackId) {
-            "Playlist item identity conflict; remote row was preserved"
-        }
+        check(existing.optString("playlist_id") == playlistId &&
+            (trackId == null || existing.optString("track_id") == trackId)
+        ) { "Playlist item identity conflict; remote row was preserved" }
         if (operation == "delete") {
             if (existing.isNull("deleted_at")) {
                 patch(base, anonKey, token, "user_library_playlist_items",
@@ -362,6 +385,7 @@ class SupabaseLibrarySyncClient {
             }
             return
         }
+        check(trackId != null) { "A provider-resolved track is required for playlist items" }
         check(existing.optLong("position") == position) { "Playlist order conflict; remote order was preserved" }
         if (!existing.isNull("deleted_at")) {
             patch(base, anonKey, token, "user_library_playlist_items",
