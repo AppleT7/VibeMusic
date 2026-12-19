@@ -13,6 +13,10 @@ TRACKS = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/TrackEntity.kt"
 PLAYER = (ROOT / "app/src/main/java/com/vibemusic/app/player/PlayerController.kt").read_text(encoding="utf-8")
 MUSIC = (ROOT / "app/src/main/java/com/vibemusic/app/data/repository/MusicRepository.kt").read_text(encoding="utf-8")
 PRODUCER = (ROOT / "app/src/main/java/com/vibemusic/app/data/repository/LibrarySyncOutboxProducer.kt").read_text(encoding="utf-8")
+SOCIAL_REPOSITORY = (ROOT / "app/src/main/java/com/vibemusic/app/data/repository/SocialRepository.kt").read_text(encoding="utf-8")
+VIEW_MODEL = (ROOT / "app/src/main/java/com/vibemusic/app/ui/state/MainViewModel.kt").read_text(encoding="utf-8")
+LIBRARY_SCREEN = (ROOT / "app/src/main/java/com/vibemusic/app/ui/screens/LibraryScreen.kt").read_text(encoding="utf-8")
+MAIN_ACTIVITY = (ROOT / "app/src/main/java/com/vibemusic/app/MainActivity.kt").read_text(encoding="utf-8")
 
 checks = {
     "Room version 11": "version = 11" in DB,
@@ -65,6 +69,10 @@ checks = {
     "HTTP conflicts are blocked for explicit reconciliation": 'setOf(401, 404, 408, 425, 429)' in SYNC_CLIENT,
     "Supabase uploader never serializes local paths, stream URLs or auth secrets": all(x not in SYNC_CLIENT for x in ("filePath", "localPath", "streamUrl", "audioUrl", "refreshToken", "service_role")),
     "history payload matches server listening metadata": all(x in PRODUCER for x in ('"played_at"', '"listened_ms"', '"completed"')),
+    "manual sync orchestrates bounded push, pull and apply": "suspend fun syncLibraryOnce(" in SOCIAL_REPOSITORY and "flushLibraryOutbox(safePushSize, userId)" in SOCIAL_REPOSITORY and "stageLibraryChangePage(safePageSize, userId)" in SOCIAL_REPOSITORY and "applyStagedLibraryChanges(safePageSize, userId)" in SOCIAL_REPOSITORY,
+    "manual sync reports blocked and incomplete operations": "getBlockedCount(userId)" in SOCIAL_REPOSITORY and "pushQueueRemaining" in SOCIAL_REPOSITORY and "pullLimitReached" in SOCIAL_REPOSITORY,
+    "view model exposes an explicit sync action": "fun syncLibrary()" in VIEW_MODEL and "socialRepository.syncLibraryOnce()" in VIEW_MODEL and "_isLibrarySyncing" in VIEW_MODEL,
+    "library UI exposes sync only for a configured cloud account": "canSyncLibrary" in LIBRARY_SCREEN and "onSyncLibrary" in LIBRARY_SCREEN and "isLibrarySyncing" in LIBRARY_SCREEN and "canSyncLibrary = accountState.isCloudAccount && accountState.isCloudConfigured" in MAIN_ACTIVITY and "onSyncLibrary = { vm.syncLibrary() }" in MAIN_ACTIVITY,
     "nullable artwork is serialized as non-null text": '.put("artwork_url", snapshot.artworkUrl.orEmpty())' in PRODUCER,
     "Room inbox applier supports every synced collection entity": all(x in APPLIER for x in ('"track"', '"favorite"', '"playlist"', '"playlist_item"', '"history_event"')),
     "Room inbox changes and acknowledgements are applied in one transaction": "db.withTransaction" in APPLIER and "markChangeApplied" in APPLIER,
