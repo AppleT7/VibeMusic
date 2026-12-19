@@ -83,6 +83,30 @@ fun main() {
 
         val userA = "11111111-1111-4111-8111-111111111111"
         val userB = "22222222-2222-4222-8222-222222222222"
+        val bootstrap = DesktopLibrarySyncBootstrap.queueInitialSnapshot(expected, userA)
+        val bootstrapState = bootstrap.syncStates.getValue(userA)
+        check(bootstrapState.initialSnapshotQueued) {
+            "The first account sync should mark its local snapshot as queued"
+        }
+        check(bootstrapState.queue.map { it.entityType }.toSet() ==
+            setOf("favorite", "playlist", "playlist_item", "history_event")
+        ) { "Existing provider-backed favourites, playlists, memberships and history should be queued" }
+        val bootstrapCount = bootstrapState.queue.size
+        val repeatedBootstrap = DesktopLibrarySyncBootstrap.queueInitialSnapshot(bootstrap, userA)
+        check(repeatedBootstrap.syncStates.getValue(userA).queue.size == bootstrapCount) {
+            "The first-sync snapshot must not be queued twice"
+        }
+        val bootstrapWire = Json.encodeToString(
+            DesktopLibrarySyncState.serializer(),
+            bootstrapState
+        )
+        check(!bootstrapWire.contains("/private/music/local-copy.mp3")) {
+            "The durable first-sync outbox must not contain local file paths"
+        }
+        check(DesktopLibrarySyncBootstrap.queueInitialSnapshot(expected, "not-a-user") == expected) {
+            "A signed-out/invalid account must not bootstrap a cloud outbox"
+        }
+
         val mutationA = DesktopSyncMutation(
             entityType = "favorite",
             operation = "upsert",
