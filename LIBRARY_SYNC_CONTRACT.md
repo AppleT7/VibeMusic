@@ -59,11 +59,11 @@ The sync change feed has one cursor per account, not one cursor per table. This 
 
 - Do not use device wall-clock updatedAt as last-write-wins. Device clocks can be skewed or changed.
 - Every server row update receives a new monotonic server_revision.
-- Playlist metadata edits use optimistic concurrency: PATCH only when the stored server_revision still equals the revision last read. A zero-row update is a conflict; fetch the latest row and ask the user/reapply the edit. Do not blindly overwrite.
+- Playlist metadata edits require optimistic concurrency. The target Android push-only adapter currently uses compare-and-swap on the previous playlist name because it does not yet have a pulled playlist-revision baseline. If the remote name no longer matches that baseline, the operation is blocked; it never blindly overwrites. Full `server_revision`-conditional edits are required once pull/apply and per-entity revision tracking are connected.
 - Favourites are idempotent by (user_id, track_id); adding the same favourite from two devices must not create duplicates.
 - Playlist identity is UUID, never the playlist name. Two playlists may share a name.
 - Playlist membership has its own UUID. Active duplicate membership of the same track within one playlist is rejected by a unique index.
-- Playlist order uses a 64-bit position. New end-appends use max(position) + 1024; reads sort by position, id, so simultaneous inserts at the same position have a deterministic tie-break. Reorders use optimistic revision checks; if positions collide, re-space the list.
+- Playlist order uses a 64-bit position. New end-appends use max(position) + 1024; reads sort by position, id, so simultaneous inserts at the same position have a deterministic tie-break. The Android push-only adapter currently blocks a position mismatch rather than overwriting it. Full reorder support requires optimistic revision checks; if positions collide, re-space the list.
 - History is append-only. Every play gets a client-generated event UUID; retrying the same event reuses that UUID. played_at is display data, not a conflict-resolution clock.
 - Delete and clear operations create tombstones. Do not physically remove a row while an offline device may still hold an older copy.
 
@@ -119,7 +119,7 @@ Implementation boundary as of this revision:
 
 - Supabase SQL foundation, RLS, server revisions, tombstones and the ordered change feed are prepared but have not been applied to staging or production.
 - Android records eligible local mutations in its account-scoped Room outbox and contains a push-only REST adapter. The adapter is exposed through `SocialRepository.flushLibraryOutbox()` but is deliberately not called by login, app launch, connectivity callbacks or the UI.
-- Android push handles track snapshots, favourites, new/deleted playlists, playlist membership and history events. Stable track/provider IDs and UUIDs are used for retries. Unresolved playlist rename/reorder conflicts are blocked rather than silently overwriting the remote version.
+- Android push handles track snapshots, favourites, new/deleted playlists, playlist membership and history events. Stable track/provider IDs and UUIDs are used for retries. Playlist renames use the last observed name as a compare-and-swap baseline; unresolved rename/order conflicts are blocked. Stale playlist and membership uploads do not revive remote tombstones.
 - Pulling `user_library_changes`, applying complete pages into Room transactions, updating mappings/cursors only after commit, and reconciling server snapshots are NOT implemented. The current cursor is not advanced by the push adapter.
 - Desktop, PWA and iOS collections remain local-only; their cloud adapters are not implemented.
 - Do not enable the Android push method until the library migration is applied and verified in a staging Supabase project. Do not describe the product as cross-device synced until pull/apply and two-account tests pass.
