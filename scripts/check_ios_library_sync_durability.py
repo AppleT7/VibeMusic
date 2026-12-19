@@ -31,6 +31,9 @@ assert "appliedThroughRevision = state.inbox.map { $0.serverRevision }.max() ?? 
 pull_page = section(ENGINE, "    private func pullPage(", "    private func applyInbox(")
 assert "guard state.inbox.isEmpty else { return 0 }" not in pull_page
 assert "maxInbox" in pull_page
+assert "let availableCapacity = maxInbox - state.inbox.count" in pull_page
+assert "guard availableCapacity > 0 else { return 0 }" in pull_page
+assert "min(limit, availableCapacity)" in pull_page
 
 apply_inbox = section(ENGINE, "    private func applyInbox(", "    private func snapshotFromPayload(")
 assert "nextState.inbox.removeAll()" not in apply_inbox
