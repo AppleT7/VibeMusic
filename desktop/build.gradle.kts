@@ -84,6 +84,9 @@ compose.desktop {
             "-Dfile.encoding=UTF-8",
             "-Dapple.awt.application.name=VibeMusic"
         )
+        if (stagingDistribution) {
+            jvmArgs += "-Dvibemusic.staging=true"
+        }
 
         nativeDistributions {
             appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
