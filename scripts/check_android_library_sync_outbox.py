@@ -71,7 +71,7 @@ checks = {
         and "Track was deleted in the cloud library; stale upload was blocked" in SYNC_CLIENT
     ),
     "sync cancellation is rethrown rather than converted to a blocked operation": "catch (cancelled: CancellationException)" in SYNC_CLIENT and "if (failure is CancellationException)" in SYNC_CLIENT,
-    "HTTP conflicts are blocked for explicit reconciliation": "httpStatusCode in setOf(401, 404, 408, 425, 429)" in RETRY_POLICY,
+    "HTTP conflicts are blocked for explicit reconciliation": "httpStatusCode != null && httpStatusCode in setOf(401, 404, 408, 425, 429)" in RETRY_POLICY,
     "transport I/O failures remain retryable": "failure is IOException" in RETRY_POLICY and "librarySyncFailureStatus(" in SYNC_CLIENT,
     "Supabase uploader never serializes local paths, stream URLs or auth secrets": all(x not in SYNC_CLIENT for x in ("filePath", "localPath", "streamUrl", "audioUrl", "refreshToken", "service_role")),
     "history payload matches server listening metadata": all(x in PRODUCER for x in ('"played_at"', '"listened_ms"', '"completed"')),
