@@ -496,7 +496,9 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
                             if (track.durationMs > 0) {
                                 Text(formatMs(track.durationMs), color = pal.textColor.copy(alpha = 0.5f), fontSize = 12.sp)
                             }
-                            Spacer(Modifier.width(12.dp))
+                            Spacer(Modifier.width(8.dp))
+                            ActionButton(if (c.isFavorite(track.id)) "♥" else "♡", pal) { c.toggleFavorite(track) }
+                            Spacer(Modifier.width(6.dp))
                             Icon(Icons.Default.PlayArrow, null, tint = pal.accentColor, modifier = Modifier.size(24.dp))
                         }
                     }

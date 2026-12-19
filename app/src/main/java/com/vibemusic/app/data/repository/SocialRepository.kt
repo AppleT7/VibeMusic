@@ -520,6 +520,7 @@ class SocialRepository(private val appContext: Context) {
                         existing.copy(
                             playsCount = maxOf(existing.playsCount, remote.playsCount),
                             likesCount = remote.likesCount,
+                            isLikedByMe = if (acc.isCloudAccount) remote.isLikedByMe else existing.isLikedByMe,
                             moderationStatus = remote.moderationStatus,
                             isArtistVerified = remote.isArtistVerified,
                             uploaderPublicId = remote.uploaderPublicId.ifBlank { existing.uploaderPublicId },
@@ -583,7 +584,6 @@ class SocialRepository(private val appContext: Context) {
                     url = acc.supabaseUrl,
                     anonKey = acc.supabaseAnonKey,
                     accessToken = token,
-                    uploaderId = acc.userId,
                     title = localEntity.title,
                     artist = localEntity.artist,
                     genre = localEntity.genre,
@@ -647,26 +647,28 @@ class SocialRepository(private val appContext: Context) {
     suspend fun syncCommunityPlays(track: CommunityTrackEntity) {
         val acc = accountState.value
         if (track.remoteId.isNotBlank() && acc.isCloudConfigured) {
-            cloud.updateCloudCommunityStats(
+            // Play counts are public aggregate metrics; the RPC performs an atomic increment.
+            cloud.incrementCloudCommunityPlay(
                 url = acc.supabaseUrl,
                 anonKey = acc.supabaseAnonKey,
-                accessToken = acc.accessToken.takeIf { it.isNotBlank() },
-                remoteId = track.remoteId,
-                playsCount = track.playsCount + 1
+                accessToken = null,
+                remoteId = track.remoteId
             )
         }
     }
 
-    suspend fun syncCommunityLike(track: CommunityTrackEntity, nextLikesCount: Int) {
+    suspend fun syncCommunityLike(track: CommunityTrackEntity, isLiked: Boolean) {
         val acc = accountState.value
-        if (track.remoteId.isNotBlank() && acc.isCloudConfigured) {
-            cloud.updateCloudCommunityStats(
-                url = acc.supabaseUrl,
-                anonKey = acc.supabaseAnonKey,
-                accessToken = acc.accessToken.takeIf { it.isNotBlank() },
-                remoteId = track.remoteId,
-                likesCount = nextLikesCount
-            )
+        if (track.remoteId.isNotBlank() && acc.isCloudAccount && acc.isCloudConfigured) {
+            withFreshToken { token ->
+                cloud.setCloudCommunityLike(
+                    url = acc.supabaseUrl,
+                    anonKey = acc.supabaseAnonKey,
+                    accessToken = token,
+                    remoteId = track.remoteId,
+                    isLiked = isLiked
+                )
+            }
         }
     }
 

@@ -379,6 +379,7 @@
     a.addEventListener('loadedmetadata', () => { updateProgressDom(); setMediaPosition(); });
     a.addEventListener('durationchange', () => updateProgressDom());
     a.addEventListener('play', () => {
+      if (typeof VM.onTrackPlay === 'function' && player.current) VM.onTrackPlay(player.current);
       player.playing = true;
       updateMediaSession();
       emit();

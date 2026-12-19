@@ -924,7 +924,6 @@ class SupabaseSocialClient {
         url: String,
         anonKey: String,
         accessToken: String,
-        uploaderId: String,
         title: String,
         artist: String,
         genre: String,
@@ -937,7 +936,6 @@ class SupabaseSocialClient {
         runCatching {
             val base = baseUrl(url)
             val obj = JSONObject().apply {
-                put("uploader_id", uploaderId)
                 put("title", title)
                 put("artist", artist)
                 put("genre", genre)
@@ -946,7 +944,6 @@ class SupabaseSocialClient {
                 put("duration_ms", durationMs)
                 put("audio_url", audioUrl)
                 put("cover_url", coverUrl ?: JSONObject.NULL)
-                put("likes_count", 1)
             }
             val req = Request.Builder()
                 .url("$base/rest/v1/community_tracks")
@@ -990,13 +987,41 @@ class SupabaseSocialClient {
             client.newCall(req).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) error(extractError(body, resp.code))
+
+                // Likes are fetched through a user-scoped RLS view of the like table.
+                // Keep community browsing resilient while an older backend is awaiting migration.
+                val likedRemoteIds = if (!accessToken.isNullOrBlank()) {
+                    runCatching {
+                        val likesReq = Request.Builder()
+                            .url("$base/rest/v1/community_track_likes?select=track_id")
+                            .apply(authHeaders(anonKey, accessToken))
+                            .get()
+                            .build()
+                        client.newCall(likesReq).execute().use { likesResp ->
+                            val likesBody = likesResp.body?.string().orEmpty()
+                            if (!likesResp.isSuccessful) error(extractError(likesBody, likesResp.code))
+                            val likes = JSONArray(likesBody)
+                            buildSet {
+                                for (i in 0 until likes.length()) {
+                                    likes.optJSONObject(i)?.optString("track_id")
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?.let { add(it) }
+                                }
+                            }
+                        }
+                    }.getOrDefault(emptySet())
+                } else {
+                    emptySet()
+                }
+
                 val arr = JSONArray(body)
                 (0 until arr.length()).mapNotNull { i ->
                     val o = arr.optJSONObject(i) ?: return@mapNotNull null
                     val audio = o.optString("audio_url")
                     if (!audio.startsWith("http")) return@mapNotNull null
+                    val remoteId = o.optString("id")
                     CommunityTrackEntity(
-                        remoteId = o.optString("id"),
+                        remoteId = remoteId,
                         title = o.optString("title"),
                         artist = o.optString("artist"),
                         genre = o.optString("genre", "Независимый"),
@@ -1008,7 +1033,7 @@ class SupabaseSocialClient {
                         artworkUri = o.optString("cover_url", "").takeIf { it.startsWith("http") },
                         playsCount = o.optInt("plays_count", 0),
                         likesCount = o.optInt("likes_count", 0),
-                        isLikedByMe = false,
+                        isLikedByMe = remoteId in likedRemoteIds,
                         createdAt = parseIsoTimeMs(o.optString("created_at")),
                         uploaderId = o.optString("uploader_id", ""),
                         uploaderPublicId = o.optString("uploader_public_id", ""),
@@ -1057,15 +1082,17 @@ class SupabaseSocialClient {
         reason: String = ""
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            require(accessToken.isNotBlank()) { "Требуется активная сессия модератора" }
             val base = baseUrl(url)
-            val patch = JSONObject().apply {
-                put("moderation_status", if (approve) "approved" else "rejected")
-                put("moderation_reason", reason)
+            val payload = JSONObject().apply {
+                put("p_track_id", trackRemoteId)
+                put("p_approve", approve)
+                put("p_reason", reason)
             }
             val req = Request.Builder()
-                .url("$base/rest/v1/community_tracks?id=eq.${enc(trackRemoteId)}")
+                .url("$base/rest/v1/rpc/moderate_community_track")
                 .apply(authHeaders(anonKey, accessToken))
-                .patch(patch.toString().toRequestBody(jsonMediaType))
+                .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
             client.newCall(req).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
@@ -1074,27 +1101,52 @@ class SupabaseSocialClient {
         }
     }
 
-    suspend fun updateCloudCommunityStats(
+    suspend fun incrementCloudCommunityPlay(
         url: String,
         anonKey: String,
         accessToken: String?,
-        remoteId: String,
-        playsCount: Int? = null,
-        likesCount: Int? = null
-    ) = withContext(Dispatchers.IO) {
-        if (remoteId.isBlank()) return@withContext
+        remoteId: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            require(remoteId.isNotBlank()) { "Не указан трек" }
             val base = baseUrl(url)
-            val patch = JSONObject().apply {
-                if (playsCount != null) put("plays_count", playsCount)
-                if (likesCount != null) put("likes_count", likesCount)
+            val payload = JSONObject().put("p_track_id", remoteId)
+            val req = Request.Builder()
+                .url("$base/rest/v1/rpc/increment_community_track_play")
+                .apply(authHeaders(anonKey, accessToken))
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error(extractError(body, resp.code))
+            }
+        }
+    }
+
+    suspend fun setCloudCommunityLike(
+        url: String,
+        anonKey: String,
+        accessToken: String,
+        remoteId: String,
+        isLiked: Boolean
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(accessToken.isNotBlank()) { "Войдите в аккаунт, чтобы поставить отметку «Нравится»" }
+            require(remoteId.isNotBlank()) { "Не указан трек" }
+            val base = baseUrl(url)
+            val payload = JSONObject().apply {
+                put("p_track_id", remoteId)
+                put("p_is_liked", isLiked)
             }
             val req = Request.Builder()
-                .url("$base/rest/v1/community_tracks?id=eq.${enc(remoteId)}")
+                .url("$base/rest/v1/rpc/set_community_track_like")
                 .apply(authHeaders(anonKey, accessToken))
-                .patch(patch.toString().toRequestBody(jsonMediaType))
+                .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
-            client.newCall(req).execute().close()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error(extractError(body, resp.code))
+            }
         }
     }
 }

@@ -31,7 +31,7 @@ extension Dictionary where Key == String, Value == Any {
     }
 }
 
-struct VMTrack: Identifiable, Equatable {
+struct VMTrack: Identifiable, Equatable, Codable {
     var id: String
     var title: String
     var artist: String
@@ -43,6 +43,20 @@ struct VMTrack: Identifiable, Equatable {
     var webpageUrl: String = ""
     var isPreview: Bool = true
     var communityId: String? = nil
+}
+
+struct VMPlaylist: Identifiable, Codable, Equatable {
+    var id: String
+    var name: String
+    var tracks: [VMTrack]
+    var createdAt: Date
+    var updatedAt: Date
+}
+
+struct VMPlayHistoryEntry: Identifiable, Codable, Equatable {
+    var id: String
+    var track: VMTrack
+    var playedAt: Date
 }
 
 struct VMProfile: Identifiable, Equatable, Codable {

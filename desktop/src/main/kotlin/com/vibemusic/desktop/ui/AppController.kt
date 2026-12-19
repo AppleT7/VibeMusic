@@ -10,6 +10,10 @@ import com.vibemusic.desktop.core.ChatMessage
 import com.vibemusic.desktop.core.CommunityTrack
 import com.vibemusic.desktop.core.DesktopPrefs
 import com.vibemusic.desktop.core.DesktopSettings
+import com.vibemusic.desktop.core.DesktopLibraryData
+import com.vibemusic.desktop.core.DesktopLibraryStore
+import com.vibemusic.desktop.core.DesktopPlaylist
+import com.vibemusic.desktop.core.DesktopTrackRecord
 import com.vibemusic.desktop.core.FriendProfile
 import com.vibemusic.desktop.core.HudLayoutPayload
 import com.vibemusic.desktop.core.LibraryScanner
@@ -73,6 +77,8 @@ class AppController {
     var busyLabel by mutableStateOf("")
 
     var library by mutableStateOf<List<LocalTrack>>(emptyList())
+    private val libraryStore = DesktopLibraryStore()
+    var collection by mutableStateOf(libraryStore.load())
     var chartsRegion by mutableStateOf("Мир")
     var chartList by mutableStateOf<List<ChartEntry>>(emptyList())
     var chartLoading by mutableStateOf(false)
@@ -276,6 +282,147 @@ class AppController {
 
     fun refreshCommunity() = loadCommunity()
 
+    private fun saveCollection(next: DesktopLibraryData) {
+        collection = runCatching { libraryStore.save(next) }
+            .getOrElse {
+                notify("Не удалось сохранить медиатеку: ${it.message}", true)
+                collection
+            }
+    }
+
+    private fun LocalTrack.toRecord() = DesktopTrackRecord(
+        id = id,
+        title = title,
+        artist = artist,
+        album = album,
+        durationMs = durationMs,
+        artworkSource = artworkPath,
+        localPath = path,
+        source = "Локальная библиотека"
+    )
+
+    private fun PlayItem.toRecord() = DesktopTrackRecord(
+        id = id,
+        title = title,
+        artist = artist,
+        durationMs = durationMs,
+        artworkSource = localArtworkPath ?: artworkUrl,
+        localPath = localPath,
+        webpageUrl = webpageUrl,
+        source = source
+    )
+
+    private fun DesktopTrackRecord.toPlayItem() = PlayItem(
+        id = id,
+        title = title,
+        artist = artist,
+        artworkUrl = artworkSource?.takeIf { it.startsWith("http://") || it.startsWith("https://") },
+        localPath = localPath,
+        localArtworkPath = artworkSource?.takeUnless { it.startsWith("http://") || it.startsWith("https://") },
+        webpageUrl = webpageUrl,
+        source = source,
+        durationMs = durationMs
+    )
+
+    fun isFavorite(trackId: String): Boolean = collection.favorites.any { it.id == trackId }
+
+    fun toggleFavorite(track: LocalTrack) {
+        val current = collection.favorites
+        val next = if (current.any { it.id == track.id }) {
+            current.filterNot { it.id == track.id }
+        } else {
+            listOf(track.toRecord()) + current
+        }
+        saveCollection(collection.copy(favorites = next))
+        notify(if (next.any { it.id == track.id }) "Добавлено в избранное" else "Удалено из избранного")
+    }
+
+    fun createPlaylist(name: String): String? {
+        val clean = name.trim().take(80)
+        if (clean.isBlank()) {
+            notify("Введите название плейлиста", true)
+            return null
+        }
+        if (collection.playlists.any { it.name.equals(clean, ignoreCase = true) }) {
+            notify("Плейлист с таким названием уже существует", true)
+            return null
+        }
+        val playlist = DesktopPlaylist(
+            id = "playlist:${UUID.randomUUID()}",
+            name = clean
+        )
+        saveCollection(collection.copy(playlists = listOf(playlist) + collection.playlists))
+        notify("Плейлист «$clean» создан")
+        return playlist.id
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        val playlist = collection.playlists.firstOrNull { it.id == playlistId } ?: return
+        saveCollection(collection.copy(playlists = collection.playlists.filterNot { it.id == playlistId }))
+        notify("Плейлист «${playlist.name}» удалён")
+    }
+
+    fun addTrackToPlaylist(playlistId: String, track: LocalTrack) {
+        val snapshot = track.toRecord()
+        val target = collection.playlists.firstOrNull { it.id == playlistId } ?: return
+        if (target.tracks.any { it.id == track.id }) {
+            notify("Этот трек уже есть в плейлисте", true)
+            return
+        }
+        val updated = target.copy(
+            tracks = target.tracks + snapshot,
+            updatedAt = System.currentTimeMillis()
+        )
+        saveCollection(collection.copy(playlists = collection.playlists.map { if (it.id == playlistId) updated else it }))
+        notify("Добавлено в «${target.name}»")
+    }
+
+    fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
+        saveCollection(collection.copy(playlists = collection.playlists.map { playlist ->
+            if (playlist.id == playlistId) playlist.copy(
+                tracks = playlist.tracks.filterNot { it.id == trackId },
+                updatedAt = System.currentTimeMillis()
+            ) else playlist
+        }))
+    }
+
+    fun removeFavorite(trackId: String) {
+        saveCollection(collection.copy(favorites = collection.favorites.filterNot { it.id == trackId }))
+    }
+
+    fun clearHistory() {
+        saveCollection(collection.copy(history = emptyList()))
+        notify("История прослушивания очищена")
+    }
+
+    fun playSavedTrack(track: DesktopTrackRecord) {
+        val item = track.toPlayItem()
+        val localExists = !item.localPath.isNullOrBlank() && File(item.localPath).isFile
+        if (!localExists && item.webpageUrl.isNullOrBlank()) {
+            notify("Источник трека больше недоступен. Найдите его заново или добавьте локальный файл.", true)
+            return
+        }
+        playQueue(listOf(item), 0)
+    }
+
+    fun playSavedQueue(tracks: List<DesktopTrackRecord>) {
+        val items = tracks.map { it.toPlayItem() }.filter { item ->
+            (!item.localPath.isNullOrBlank() && File(item.localPath).isFile) || !item.webpageUrl.isNullOrBlank()
+        }
+        if (items.isEmpty()) {
+            notify("В этой подборке нет доступных для воспроизведения треков", true)
+            return
+        }
+        playQueue(items, 0)
+    }
+
+    private fun recordPlay(item: PlayItem) {
+        // History is an event list, not a set: replaying the same song should create
+        // another entry. Give every play a unique event key while preserving its source.
+        val record = item.toRecord().copy(id = "${item.id}@${System.currentTimeMillis()}")
+        saveCollection(collection.copy(history = (listOf(record) + collection.history).take(200)))
+    }
+
     fun playLocalQueue(track: LocalTrack) {
         val items = library.map {
             PlayItem(
@@ -370,7 +517,8 @@ class AppController {
                 if (resolvingId == id) {
                     val previous = currentPreparedFile
                     currentPreparedFile = file
-                    audio.play(file.absolutePath, item.title, item.artist, item.artworkUrl, item.durationMs)
+                    audio.play(file.absolutePath, item.title, item.artist, item.artworkUrl ?: item.localArtworkPath, item.durationMs)
+                    recordPlay(item)
                     updateNowPlaying(item)
                     if (previous != null && previous != file) runCatching { previous.delete() }
                     preloadNext()

@@ -26,6 +26,7 @@ final class PlayerService: NSObject, ObservableObject {
 
     /// Called when the active track changes (used for now-playing sync with Supabase).
     var onTrackChanged: ((VMTrack?) -> Void)?
+    var onPlaybackStarted: ((VMTrack) -> Void)?
 
     private let player = AVPlayer()
     private var timeObserver: Any?
@@ -141,6 +142,7 @@ final class PlayerService: NSObject, ObservableObject {
             if autoplay {
                 player.playImmediately(atRate: Float(speed))
                 isPlaying = true
+                onPlaybackStarted?(current ?? track)
             }
             configureAudioSession()
             updateNowPlayingInfo(forceArtwork: true)
@@ -176,6 +178,7 @@ final class PlayerService: NSObject, ObservableObject {
         configureAudioSession()
         player.playImmediately(atRate: Float(speed))
         isPlaying = true
+        if let current { onPlaybackStarted?(current) }
         updateNowPlayingInfo()
     }
 

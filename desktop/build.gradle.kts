@@ -217,3 +217,13 @@ tasks.register<JavaExec>("smokeTest") {
     mainClass.set("com.vibemusic.desktop.SmokeTestKt")
     workingDir = projectDir
 }
+
+
+// Deterministic local collection persistence test. It does not require VLC, network or user media.
+tasks.register<JavaExec>("collectionTest") {
+    group = "verification"
+    description = "Tests Desktop favourites, playlists and history JSON persistence"
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.vibemusic.desktop.core.DesktopLibraryStoreTestKt")
+}

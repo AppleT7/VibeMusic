@@ -550,3 +550,10 @@ input[type="color"] { width: 42px; height: 34px; padding: 0; border: 1px solid v
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }
+
+/* ---------- Local collection ---------- */
+.collection-tabs { display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
+.collection-tabs::-webkit-scrollbar { display: none; }
+.collection-tabs .chip { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.collection-tabs .chip span { opacity: .7; font-variant-numeric: tabular-nums; }
+.collection-playlist { display: flex; flex-direction: column; gap: 4px; }

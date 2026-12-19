@@ -1,0 +1,117 @@
+# VibeMusic cross-platform library sync contract
+
+Status: foundation prepared on parity/audit-baseline; NOT deployed to the live Supabase project and not yet used by clients.  
+Version: 1  
+Date: 2026-12-19
+
+## Goals and non-goals
+
+The first sync version covers account-owned favourites, user playlists, playlist membership/order, and listening-history events across Android, Desktop, PWA and iOS.
+
+The local libraries remain authoritative when signed out and must continue working offline. Cloud sync is an optional account feature, not a replacement for Room, Desktop JSON, browser storage or iOS UserDefaults.
+
+Version 1 does not upload audio files, local paths, Android content URIs, Desktop paths, signed playback URLs, temporary preview URLs, lyrics, waveform data, equalizer settings, downloaded file metadata, or local file hashes. Local files stay on their originating device. Playlist items without a recognized provider identity remain local and are not included in the cloud playlist in v1; the source device retains its full local playlist and other devices must not invent a replacement track.
+
+## Why IDs need normalization
+
+The current clients do not use one shared identifier:
+
+| Current source | Example in source | Canonical provider key |
+|---|---|---|
+| Android YouTube Music result | OnlineTrackResult.videoId | youtube_music + videoId |
+| Android iTunes result | itunes_12345 | itunes + 12345 |
+| PWA iTunes search | itunes:12345 | itunes + 12345 |
+| iOS iTunes search | itunes:12345 | itunes + 12345 |
+| PWA / iOS Apple Music chart | chart-am:<catalogue-id> | apple_music + catalogue-id |
+| PWA / iOS community track | community:<uuid> | community + uuid |
+| Desktop scanned file | local:<md5(absolute-path)> | Not syncable in v1 |
+| PWA chat share | chat:<message-id> | Not a provider identity |
+
+Implementation rules:
+
+1. Use (provider, provider_track_id) as the provider identity. The pair is case-sensitive after trimming; provider-specific normalization occurs before persistence.
+2. Normalize only IDs backed by an explicit provider result. Android itunes_123, PWA itunes:123 and iOS itunes:123 become the same pair when the suffix is the actual numeric iTunes track ID.
+3. An iTunes RSS chart: ID is eligible only when it is a verified stable Apple track ID (for example the RSS im:id), not when the app fell back to the row index.
+4. An Apple Music catalogue ID is namespaced as apple_music; do not assume it is interchangeable with an iTunes numeric track ID.
+5. YouTube Music video IDs are namespaced as youtube_music. Do not merge a YouTube video and an iTunes entry just because title/artist/duration appear similar.
+6. Community IDs use the UUID from community_tracks, without the display prefix community:.
+7. Never use title/artist fuzzy matching as an identity key. Remixes, edits, live versions and duplicate releases are distinct tracks.
+8. Unknown, positional, chat-message and local-file IDs are not promoted to provider IDs. A client may keep them locally until it can resolve a real provider identity.
+
+## Server data model
+
+The migration supabase/migrations/20261219_library_sync_foundation.sql introduces user-scoped rows:
+
+- user_library_tracks: one metadata snapshot per user/provider/provider-ID pair. The server UUID is the canonical cloud track ID for that user's collection.
+- user_library_favorites: a soft-deletable favourite relation to a user library track.
+- user_library_playlists: stable UUID playlist ID, independent of its display name.
+- user_library_playlist_items: stable UUID membership ID, playlist/track references and an ordered position.
+- user_library_history: append-only play events with client event UUID and played_at.
+- user_library_sync_state: server-owned monotonic revision per user.
+- user_library_changes: one ordered change feed across all collection tables. The row snapshot is written in the same transaction as the source row.
+
+Every user collection row is scoped by auth.uid(). RLS exposes only the signed-in user's data. Clients cannot write user_id, created_at, updated_at or server_revision. Physical DELETE is not granted; clients set deleted_at, creating a tombstone that other devices can replay.
+
+The sync change feed has one cursor per account, not one cursor per table. This avoids missing a write that occurs between separate table queries. Each server revision is allocated by locking/updating that user's sync-state row, and the change snapshot is committed in the same database transaction.
+
+## Merge and conflict rules
+
+- Do not use device wall-clock updatedAt as last-write-wins. Device clocks can be skewed or changed.
+- Every server row update receives a new monotonic server_revision.
+- Playlist metadata edits use optimistic concurrency: PATCH only when the stored server_revision still equals the revision last read. A zero-row update is a conflict; fetch the latest row and ask the user/reapply the edit. Do not blindly overwrite.
+- Favourites are idempotent by (user_id, track_id); adding the same favourite from two devices must not create duplicates.
+- Playlist identity is UUID, never the playlist name. Two playlists may share a name.
+- Playlist membership has its own UUID. Active duplicate membership of the same track within one playlist is rejected by a unique index.
+- Playlist order uses a 64-bit position. New end-appends use max(position) + 1024; reads sort by position, id, so simultaneous inserts at the same position have a deterministic tie-break. Reorders use optimistic revision checks; if positions collide, re-space the list.
+- History is append-only. Every play gets a client-generated event UUID; retrying the same event reuses that UUID. played_at is display data, not a conflict-resolution clock.
+- Delete and clear operations create tombstones. Do not physically remove a row while an offline device may still hold an older copy.
+
+## Client sync protocol
+
+Each platform keeps an account-scoped outbox and a persisted last_server_revision:
+
+1. Resolve the current account and load only that account's local sync metadata. Never carry a previous user's cursor/outbox into a different account.
+2. Resolve a provider identity by GET on (provider, provider_track_id). If it does not exist, INSERT a track snapshot; if a concurrent device wins the unique-key race, fetch the existing row and use its UUID. Do not fuzzy-match.
+3. Push queued changes using stable client-generated UUIDs for playlists, playlist items and history events. Retries reuse the same IDs; a duplicate primary/unique key is treated as an already-submitted operation only after fetching and verifying the existing row.
+4. Pull user_library_changes where server_revision > last_server_revision, ordered ascending and paged. Apply the whole page to local storage in a transaction; only then persist the new cursor.
+5. Apply tombstones exactly like other changes. A deleted playlist/track/favourite/history item must not reappear from a stale offline copy.
+6. If a conditional playlist update loses a revision race, refetch and reconcile. Never silently replace a newer server row.
+7. Run sync after login, app launch when online, reconnect and explicit refresh. It must not block local playback or collection editing.
+
+For a new device, start from revision 0 and replay the per-user change feed. The feed currently has no retention/compaction policy; add a snapshot-and-cursor-reset mechanism before introducing pruning.
+
+## Platform migration plan
+
+### Android
+- Keep the Room auto-increment TrackEntity.id, PlaylistEntity.id and cross-reference keys unchanged.
+- Add separate stable sync identifiers in a new explicit Room migration (next DB version); do not rewrite current primary keys.
+- Normalize a downloaded remoteId only when its source is known: itunes_ + numeric ID → iTunes; YouTube Music video ID → youtube_music.
+- Local MediaStore uri/filePath-only tracks remain local and are never uploaded.
+- Add a dedicated migration test. Review the current fallbackToDestructiveMigration() before releasing any schema change; a missing migration must not wipe a user's library.
+
+### Desktop
+- Keep the scanned file path and current local:<md5(path)> ID local-only. That MD5 is not a cross-device identity and must not be sent.
+- Extend online track results with explicit provider and provider ID rather than guessing from arbitrary id strings.
+- Persist cloud UUID mappings separately from the local library JSON snapshots.
+
+### PWA
+- Normalize itunes:, verified RSS chart:, chart-am: and community: only when their payload contains the matching provider ID.
+- Do not sync a random fallback ID, row index, chat: message ID or direct stream URL.
+- Keep browser storage usable when logged out and offline.
+
+### iOS
+- Add explicit provider metadata to VMTrack; do not treat every chart: prefix as a canonical provider ID.
+- Keep UserDefaults data and local favourites intact while a server UUID mapping is established.
+- Scope sync cursors and pending mutations by authenticated account.
+
+## Rollout gates
+
+1. Apply the migration to a staging Supabase project first; inspect grants, triggers, RLS and change-feed ordering.
+2. Test with two accounts: cross-account SELECT/INSERT/UPDATE must return no foreign rows; a user must not be able to set another user_id.
+3. Test concurrent updates to the same playlist, simultaneous favourite inserts, duplicate playlist item inserts, tombstone replay, retries after timeout, account switching and offline reconnect.
+4. Migrate one platform at a time, beginning with Android after explicit Room migration tests. Keep local-only paths and downloaded audio out of requests.
+5. Only after staging tests pass, apply to production. The migration is additive and is not included in the live project by this repository change.
+
+## Current implementation boundary
+
+This commit adds the SQL foundation and this contract only. The four apps still use their local stores; no client is yet writing to or reading from the new sync tables. This prevents half-enabled sync and avoids data loss while the client adapters are implemented and tested.

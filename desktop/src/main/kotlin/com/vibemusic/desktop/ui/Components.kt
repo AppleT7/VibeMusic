@@ -232,6 +232,7 @@ private val navItems = listOf(
     NavItem("charts", "Чарты", Icons.Default.BarChart),
     NavItem("search", "Поиск и загрузка", Icons.Default.Search),
     NavItem("library", "Библиотека", Icons.Default.LibraryMusic),
+    NavItem("collection", "Моя музыка", Icons.Default.LibraryMusic),
     NavItem("community", "Выложенные здесь", Icons.Default.Cloud),
     NavItem("social", "Друзья и чат", Icons.Default.Groups),
     NavItem("account", "Аккаунт", Icons.Default.AccountCircle),
