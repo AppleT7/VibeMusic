@@ -70,6 +70,11 @@ checks = {
     "Supabase uploader never serializes local paths, stream URLs or auth secrets": all(x not in SYNC_CLIENT for x in ("filePath", "localPath", "streamUrl", "audioUrl", "refreshToken", "service_role")),
     "history payload matches server listening metadata": all(x in PRODUCER for x in ('"played_at"', '"listened_ms"', '"completed"')),
     "manual sync orchestrates bounded push, pull and apply": "suspend fun syncLibraryOnce(" in SOCIAL_REPOSITORY and "flushLibraryOutbox(safePushSize, userId)" in SOCIAL_REPOSITORY and "stageLibraryChangePage(safePageSize, userId)" in SOCIAL_REPOSITORY and "applyStagedLibraryChanges(safePageSize, userId)" in SOCIAL_REPOSITORY,
+    "manual sync drains retained inbox before pulling new pages": (
+        "suspend fun drainStagedInbox(): Int" in SOCIAL_REPOSITORY
+        and SOCIAL_REPOSITORY.count("applied += drainStagedInbox()") >= 2
+        and "if (count < safePageSize) return total" in SOCIAL_REPOSITORY
+    ),
     "manual sync reports blocked and incomplete operations": "getBlockedCount(userId)" in SOCIAL_REPOSITORY and "pushQueueRemaining" in SOCIAL_REPOSITORY and "pullLimitReached" in SOCIAL_REPOSITORY,
     "view model exposes an explicit sync action": "fun syncLibrary()" in VIEW_MODEL and "socialRepository.syncLibraryOnce()" in VIEW_MODEL and "_isLibrarySyncing" in VIEW_MODEL,
     "library UI exposes sync only for a configured cloud account": "canSyncLibrary" in LIBRARY_SCREEN and "onSyncLibrary" in LIBRARY_SCREEN and "isLibrarySyncing" in LIBRARY_SCREEN and "canSyncLibrary = accountState.isCloudAccount && accountState.isCloudConfigured" in MAIN_ACTIVITY and "onSyncLibrary = { vm.syncLibrary() }" in MAIN_ACTIVITY,
