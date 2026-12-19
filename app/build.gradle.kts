@@ -57,6 +57,15 @@ android {
     }
 
     buildTypes {
+        // Separate install identity prevents a staging APK from replacing the production app.
+        staging {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".staging"
+            versionNameSuffix = "-staging"
+            resValue("string", "app_name", "VibeMusic STAGING")
+            matchingFallbacks += listOf("debug")
+        }
+
         release {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             isMinifyEnabled = false
