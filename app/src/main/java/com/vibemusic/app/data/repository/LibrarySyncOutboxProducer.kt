@@ -1,7 +1,9 @@
 package com.vibemusic.app.data.repository
 
 import com.vibemusic.app.data.local.AppDatabase
+import androidx.room.withTransaction
 import com.vibemusic.app.data.local.LibrarySyncOutboxEntity
+import com.vibemusic.app.data.local.LibrarySyncStateEntity
 import com.vibemusic.app.data.local.PlayEventEntity
 import com.vibemusic.app.data.local.PlaylistEntity
 import com.vibemusic.app.data.local.PlaylistTrackCrossRef
@@ -19,7 +21,7 @@ import java.time.Instant
  * Rows remain pending until the server migration and a verified sync worker are enabled.
  */
 class LibrarySyncOutboxProducer(
-    db: AppDatabase,
+    private val db: AppDatabase,
     private val currentUserId: () -> String?
 ) {
     private val dao = db.librarySyncDao()
@@ -29,6 +31,10 @@ class LibrarySyncOutboxProducer(
 
     suspend fun favorite(track: TrackEntity, isFavorite: Boolean) {
         val userId = activeUserId() ?: return
+        favoriteForUser(userId, track, isFavorite)
+    }
+
+    private suspend fun favoriteForUser(userId: String, track: TrackEntity, isFavorite: Boolean) {
         val snapshot = LibrarySyncSnapshotFactory.track(track) ?: return
         val mapping = dao.getMapping(userId, snapshot.provider, snapshot.providerTrackId)
         val now = System.currentTimeMillis()
@@ -67,6 +73,15 @@ class LibrarySyncOutboxProducer(
         previousName: String? = null
     ) {
         val userId = activeUserId() ?: return
+        playlistForUser(userId, playlist, deleted, previousName)
+    }
+
+    private suspend fun playlistForUser(
+        userId: String,
+        playlist: PlaylistEntity,
+        deleted: Boolean = false,
+        previousName: String? = null
+    ) {
         val snapshot = LibrarySyncSnapshotFactory.playlist(playlist) ?: return
         val payload = JSONObject()
             .put("id", snapshot.id)
@@ -93,6 +108,16 @@ class LibrarySyncOutboxProducer(
         deleted: Boolean = false
     ) {
         val userId = activeUserId() ?: return
+        playlistItemForUser(userId, playlist, item, track, deleted)
+    }
+
+    private suspend fun playlistItemForUser(
+        userId: String,
+        playlist: PlaylistEntity,
+        item: PlaylistTrackCrossRef,
+        track: TrackEntity,
+        deleted: Boolean = false
+    ) {
         val snapshot = LibrarySyncSnapshotFactory.playlistItem(playlist, item, track) ?: return
         val now = System.currentTimeMillis()
         val mapping = dao.getMapping(userId, snapshot.track.provider, snapshot.track.providerTrackId)
@@ -143,6 +168,10 @@ class LibrarySyncOutboxProducer(
 
     suspend fun history(event: PlayEventEntity, track: TrackEntity) {
         val userId = activeUserId() ?: return
+        historyForUser(userId, event, track)
+    }
+
+    private suspend fun historyForUser(userId: String, event: PlayEventEntity, track: TrackEntity) {
         val snapshot = LibrarySyncSnapshotFactory.history(event, track) ?: return
         val mapping = dao.getMapping(userId, snapshot.track.provider, snapshot.track.providerTrackId)
         val now = System.currentTimeMillis()
@@ -175,6 +204,63 @@ class LibrarySyncOutboxProducer(
                 createdAt = now + 1L
             )
         )
+    }
+
+    /**
+     * Queues one provider-backed snapshot of the collection that existed before this
+     * account's first manual sync. The account marker and all outbox rows are committed
+     * in one Room transaction, so retries cannot repeat a partial bootstrap.
+     */
+    suspend fun bootstrapExistingLibrary(): Int {
+        val userId = activeUserId() ?: return 0
+        return db.withTransaction {
+            val syncDao = db.librarySyncDao()
+            syncDao.insertStateIfAbsent(LibrarySyncStateEntity(userId = userId))
+            val currentState = syncDao.getState(userId)
+            if (currentState?.initialSnapshotQueued == true) return@withTransaction 0
+
+            var queuedRecords = 0
+            val tracks = db.trackDao().getAllTracksOnce()
+            tracks.filter { it.isFavorite }.forEach { track ->
+                if (LibrarySyncSnapshotFactory.track(track) != null) {
+                    favoriteForUser(userId, track, isFavorite = true)
+                    queuedRecords++
+                }
+            }
+
+            val playlists = db.playlistDao().getAllPlaylistsOnce()
+            val memberships = db.playlistDao().getAllCrossRefsOnce()
+            val tracksById = tracks.associateBy { it.id }
+            playlists.forEach { playlist ->
+                if (LibrarySyncSnapshotFactory.playlist(playlist) == null) return@forEach
+                playlistForUser(userId, playlist)
+                memberships.asSequence()
+                    .filter { it.playlistId == playlist.id }
+                    .forEach { membership ->
+                        val track = tracksById[membership.trackId] ?: return@forEach
+                        if (LibrarySyncSnapshotFactory.playlistItem(playlist, membership, track) != null) {
+                            playlistItemForUser(userId, playlist, membership, track)
+                            queuedRecords++
+                        }
+                    }
+                queuedRecords++
+            }
+
+            val events = db.statsDao().getEligibleEventsForLibrarySync()
+            events.forEach { event ->
+                val track = tracksById[event.trackId] ?: db.trackDao().getById(event.trackId) ?: return@forEach
+                if (LibrarySyncSnapshotFactory.history(event, track) != null) {
+                    historyForUser(userId, event, track)
+                    queuedRecords++
+                }
+            }
+
+            val marked = syncDao.markInitialSnapshotQueued(userId, System.currentTimeMillis())
+            check(marked == 1) {
+                "Could not atomically mark the initial Android library snapshot as queued"
+            }
+            queuedRecords
+        }
     }
 
     private fun trackPayload(snapshot: LibraryTrackSyncSnapshot): JSONObject =
