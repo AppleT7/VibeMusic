@@ -237,8 +237,9 @@ def main() -> int:
             "server_revision": "gt." + str(baseline_revision),
         },
         select="server_revision,entity_type,entity_id,operation,payload",
+        # Ask PostgREST for the same stable revision order consumed by clients.
     ))
-    feed.sort(key=lambda row: int(row["server_revision"]))
+    # The query parameters below are added by the shared REST request helper.
     revisions = [int(row["server_revision"]) for row in feed]
     check(revisions == sorted(revisions) and len(revisions) == len(set(revisions)),
           "The user change feed contains duplicate or unordered revisions")
@@ -341,7 +342,11 @@ def main() -> int:
 
     delete_feed = rows(api.request(
         token_a, "GET", "user_library_changes",
-        filters={"user_id": "eq." + user_a, "server_revision": "gt." + str(baseline_revision)},
+        filters={
+            "user_id": "eq." + user_a,
+            "server_revision": "gt." + str(baseline_revision),
+            "order": "server_revision.asc",
+        },
         select="server_revision,entity_type,entity_id,operation,payload",
     ))
     deleted = {
@@ -350,6 +355,11 @@ def main() -> int:
     }
     expected_deletes = {(kind, row_id) for _, _, kind, row_id in tombstones}
     check(expected_deletes.issubset(deleted), "The change feed is missing one or more tombstone events")
+    for row in delete_feed:
+        if row["operation"] == "delete" and (row["entity_type"], str(row["entity_id"])) in expected_deletes:
+            payload = row.get("payload") or {}
+            check(payload.get("user_id") == user_a and payload.get("deleted_at"),
+                  "A tombstone payload is missing its account ID or deleted_at timestamp")
     delete_revisions = [int(row["server_revision"]) for row in delete_feed]
     check(delete_revisions == sorted(delete_revisions), "Tombstone revisions are not ordered")
 
