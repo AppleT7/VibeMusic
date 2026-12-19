@@ -1,6 +1,10 @@
 package com.vibemusic.app.data.remote
 
+import androidx.room.withTransaction
+import com.vibemusic.app.data.local.AppDatabase
 import com.vibemusic.app.data.local.LibrarySyncDao
+import com.vibemusic.app.data.local.LibrarySyncInboxEntity
+import com.vibemusic.app.data.local.LibrarySyncStateEntity
 import com.vibemusic.app.data.local.LibrarySyncOutboxEntity
 import com.vibemusic.app.data.local.LibraryTrackMappingEntity
 import kotlinx.coroutines.CancellationException
@@ -84,6 +88,87 @@ class SupabaseLibrarySyncClient {
                 }
             }
             Result.success(acknowledged)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            Result.failure(failure)
+        }
+    }
+
+    /**
+     * Fetches one ordered change-feed page and durably stages it in Room.
+     *
+     * The account cursor is advanced in the same Room transaction as the inbox inserts.
+     * The app-level change applier must consume the inbox separately; this method never
+     * pretends that downloaded changes have already been reflected in visible collections.
+     */
+    suspend fun pullAndStageChanges(
+        baseUrl: String,
+        anonKey: String,
+        accessToken: String,
+        userId: String,
+        db: AppDatabase,
+        limit: Int = 100
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        try {
+            val base = baseUrl.trim().trimEnd('/')
+            val key = anonKey.trim()
+            val token = accessToken.trim()
+            val accountId = userId.trim()
+            require(base.startsWith("https://")) { "A valid HTTPS Supabase URL is required" }
+            require(key.length >= 20) { "Supabase public key is missing" }
+            require(token.isNotBlank()) { "A signed-in access token is required" }
+            require(isUuid(accountId)) { "The authenticated account ID is invalid" }
+
+            val dao = db.librarySyncDao()
+            db.withTransaction {
+                dao.insertStateIfAbsent(LibrarySyncStateEntity(userId = accountId))
+            }
+            val cursor = dao.getState(accountId)?.lastServerRevision
+                ?: error("Library sync cursor was not initialized")
+            val pageSize = limit.coerceIn(1, 500)
+            val query = "select=server_revision,entity_type,entity_id,operation,payload,created_at" +
+                "&user_id=eq.${enc(accountId)}&server_revision=gt.$cursor" +
+                "&order=server_revision.asc&limit=$pageSize"
+            val response = request(base, key, token, "GET", "$base/rest/v1/user_library_changes?$query", null)
+            if (response.code !in 200..299) throw failure(response)
+
+            val rows = JSONArray(response.body)
+            val staged = ArrayList<LibrarySyncInboxEntity>(rows.length())
+            var previousRevision = cursor
+            val allowedTypes = setOf("track", "favorite", "playlist", "playlist_item", "history_event")
+            for (index in 0 until rows.length()) {
+                val row = rows.getJSONObject(index)
+                val revision = row.optLong("server_revision", -1L)
+                require(revision > previousRevision) { "Change feed revisions are not strictly increasing" }
+                val entityType = row.optString("entity_type")
+                require(entityType in allowedTypes) { "Unsupported change-feed entity type" }
+                val entityId = row.optString("entity_id")
+                require(isUuid(entityId)) { "Change feed contains an invalid entity UUID" }
+                val operation = row.optString("operation")
+                require(operation == "upsert" || operation == "delete") { "Unsupported change-feed operation" }
+                val payload = row.optJSONObject("payload")
+                    ?: error("Change feed row is missing its JSON snapshot")
+                staged += LibrarySyncInboxEntity(
+                    userId = accountId,
+                    serverRevision = revision,
+                    entityType = entityType,
+                    entityId = entityId,
+                    operation = operation,
+                    payloadJson = payload.toString(),
+                    receivedAt = System.currentTimeMillis()
+                )
+                previousRevision = revision
+            }
+
+            if (staged.isNotEmpty()) {
+                db.withTransaction {
+                    dao.stageChanges(staged)
+                    // The inbox and cursor commit together. A process death cannot skip a page.
+                    dao.advanceCursor(accountId, previousRevision, System.currentTimeMillis())
+                }
+            }
+            Result.success(staged.size)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
