@@ -35,6 +35,38 @@ grant update (
     cover_url
 ) on public.community_tracks to authenticated;
 
+-- Restrict INSERT to client-editable content fields. The database triggers
+-- generate uploader identity/moderation metadata and reset all public counters.
+revoke insert on public.community_tracks from anon, authenticated;
+grant insert (
+    title,
+    artist,
+    genre,
+    description,
+    social_link,
+    duration_ms,
+    audio_url,
+    cover_url
+) on public.community_tracks to authenticated;
+
+create or replace function public.reset_community_track_counters_before_insert()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $
+begin
+    new.plays_count := 0;
+    new.likes_count := 0;
+    new.reports_count := 0;
+    return new;
+end;
+$;
+
+drop trigger if exists trg_community_track_counter_reset on public.community_tracks;
+create trigger trg_community_track_counter_reset
+before insert on public.community_tracks
+for each row execute function public.reset_community_track_counters_before_insert();
+
 -- Likes are represented per authenticated user. Clients cannot write the
 -- aggregate count or impersonate another user's like state.
 create table if not exists public.community_track_likes (
