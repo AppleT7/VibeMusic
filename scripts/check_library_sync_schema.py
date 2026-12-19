@@ -12,9 +12,13 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "supabase/migrations/20261219_library_sync_foundation.sql"
 SCHEMA = ROOT / "supabase_schema.sql"
+STAGING_WORKFLOW = ROOT / ".github/workflows/library-sync-staging.yml"
+STAGING_TEST = ROOT / "scripts/test_library_sync_staging.py"
 
 migration = MIGRATION.read_text(encoding="utf-8")
 schema = SCHEMA.read_text(encoding="utf-8")
+staging_workflow = STAGING_WORKFLOW.read_text(encoding="utf-8")
+staging_test = STAGING_TEST.read_text(encoding="utf-8")
 
 start = "-- 7. User-owned cross-platform library sync foundation (see LIBRARY_SYNC_CONTRACT.md)"
 if schema.count(start) != 1:
@@ -63,4 +67,42 @@ if "enable row level security" not in migration.lower():
 if re.search(r"grant\s+delete", migration, re.IGNORECASE):
     raise SystemExit("Hard DELETE grant is not permitted; use tombstones")
 
-print("Library-sync migration/schema consistency checks passed.")
+# The live RLS check is deliberately manual and protected by a dedicated environment.
+workflow_required = (
+    "workflow_dispatch:",
+    "environment: staging",
+    "SUPABASE_STAGING_URL",
+    "SUPABASE_STAGING_ANON_KEY",
+    "SUPABASE_STAGING_USER_A_ACCESS_TOKEN",
+    "SUPABASE_STAGING_USER_B_ACCESS_TOKEN",
+    "contents: read",
+)
+for token in workflow_required:
+    if token not in staging_workflow:
+        raise SystemExit(f"Protected staging workflow is missing: {token}")
+if "push:" in staging_workflow or "pull_request:" in staging_workflow:
+    raise SystemExit("The two-account staging test must never run automatically on push or pull request")
+if "service_role" in staging_workflow.lower() or "SUPABASE_STAGING_SERVICE_ROLE" in staging_workflow:
+    raise SystemExit("The protected staging workflow must not accept a service-role secret")
+
+staging_required = (
+    'claims_a.get("role") == "authenticated"',
+    'claims_b.get("role") == "authenticated"',
+    'canonical_uuid(str(claims_a.get("sub", ""))',
+    'canonical_uuid(str(claims_b.get("sub", ""))',
+    "hidden_a_state",
+    "hidden_b_state",
+    "hidden_feed",
+    "deleted_at",
+    "atexit.register(tombstone_created_rows)",
+    "remember_for_cleanup",
+)
+for token in staging_required:
+    if token not in staging_test:
+        raise SystemExit(f"Two-account staging smoke test is missing: {token}")
+if re.search(r'api\.request\(\s*(?:token_a|token_b)\s*,\s*"DELETE"', staging_test):
+    raise SystemExit("The staging smoke test must use tombstones, never physical DELETE")
+if "service_role" in staging_test.lower() and "service-role tokens are forbidden" not in staging_test:
+    raise SystemExit("Unexpected service-role usage in the staging smoke test")
+
+print("Library-sync migration/schema and protected staging-workflow checks passed.")
