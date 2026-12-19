@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DB = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/AppDatabase.kt").read_text(encoding="utf-8")
 ENTITIES = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/LibrarySyncEntities.kt").read_text(encoding="utf-8")
 SNAPSHOTS = (ROOT / "app/src/main/java/com/vibemusic/app/data/remote/LibrarySyncSnapshotFactory.kt").read_text(encoding="utf-8")
+PRODUCER = (ROOT / "app/src/main/java/com/vibemusic/app/data/repository/LibrarySyncOutboxProducer.kt").read_text(encoding="utf-8")
 
 checks = {
     "Room version 9": "version = 9" in DB,
@@ -37,6 +38,8 @@ checks = {
     "state entity exists": "data class LibrarySyncStateEntity" in ENTITIES,
     "mapping entity exists": "data class LibraryTrackMappingEntity" in ENTITIES,
     "outbox entity exists": "data class LibrarySyncOutboxEntity" in ENTITIES,
+    "history payload matches server listening metadata": all(x in PRODUCER for x in ('"played_at"', '"listened_ms"', '"completed"')),
+    "nullable artwork is serialized as non-null text": '.put("artwork_url", snapshot.artworkUrl.orEmpty())' in PRODUCER,
 }
 for label, ok in checks.items():
     print(("PASS" if ok else "FAIL") + ": " + label)
