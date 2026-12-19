@@ -113,7 +113,11 @@
     }
 
     const text = await resp.text();
-    if (!resp.ok) throw new Error(friendlyError(text, resp.status));
+    if (!resp.ok) {
+      const error = new Error(friendlyError(text, resp.status));
+      error.status = resp.status;
+      throw error;
+    }
     if (!text) return null;
     if (opts.rawText) return text;
     try { return JSON.parse(text); } catch (_) { return text; }
