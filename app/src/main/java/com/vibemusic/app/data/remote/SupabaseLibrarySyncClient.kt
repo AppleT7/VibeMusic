@@ -123,7 +123,9 @@ class SupabaseLibrarySyncClient {
             }
             "playlist" -> syncPlaylist(
                 base, anonKey, token, userId, operation.operation,
-                requiredUuid(payload, "id"), requiredText(payload, "name")
+                requiredUuid(payload, "id"),
+                requiredText(payload, "name"),
+                payload.optString("previous_name").takeIf { it.isNotBlank() && it != "null" }
             )
             "playlist_item" -> {
                 val trackId = if (operation.operation == "delete") {
@@ -309,7 +311,7 @@ class SupabaseLibrarySyncClient {
 
     private fun syncPlaylist(
         base: String, anonKey: String, token: String, userId: String,
-        operation: String, playlistId: String, name: String
+        operation: String, playlistId: String, name: String, previousName: String?
     ) {
         require(operation == "upsert" || operation == "delete") { "Unsupported playlist operation" }
         val query = "select=id,name,deleted_at,server_revision&user_id=eq.${enc(userId)}&id=eq.${enc(playlistId)}"
@@ -341,7 +343,23 @@ class SupabaseLibrarySyncClient {
             }
             return
         }
-        check(existing.optString("name") == name) { "Playlist name conflict; remote version was preserved" }
+        val remoteName = existing.optString("name")
+        if (remoteName != name) {
+            check(previousName != null && remoteName == previousName) {
+                "Playlist name conflict; remote version was preserved"
+            }
+            // Compare-and-swap on the last locally observed name. A concurrent rename wins safely.
+            patch(
+                base, anonKey, token, "user_library_playlists",
+                "user_id=eq.${enc(userId)}&id=eq.${enc(playlistId)}&name=eq.${enc(previousName)}",
+                JSONObject().put("name", name)
+            )
+            val after = getOne(base, anonKey, token, "user_library_playlists",
+                "select=id,name,deleted_at,server_revision&user_id=eq.${enc(userId)}&id=eq.${enc(playlistId)}")
+            check(after?.optString("name") == name) {
+                "Playlist was renamed on another device; remote version was preserved"
+            }
+        }
         if (!existing.isNull("deleted_at")) {
             patch(base, anonKey, token, "user_library_playlists",
                 "user_id=eq.${enc(userId)}&id=eq.${enc(playlistId)}",
