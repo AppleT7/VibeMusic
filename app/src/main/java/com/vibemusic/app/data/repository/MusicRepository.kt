@@ -638,6 +638,9 @@ class MusicRepository(context: Context) {
         input: String,
         audioFormat: String,
         toFavorites: Boolean = false,
+        onFavoriteImported: suspend (TrackEntity) -> Unit = {},
+        onPlaylistCreated: suspend (PlaylistEntity) -> Unit = {},
+        onPlaylistItemImported: suspend (Long, TrackEntity) -> Unit = { _, _ -> },
         onProgress: (done: Int, total: Int, currentTitle: String) -> Unit
     ): Result<Triple<String, Int, Boolean>> {
         val parsedResult = playlistImporter.parseInput(input, searchClient.soundCloud)
@@ -647,6 +650,9 @@ class MusicRepository(context: Context) {
             normalizeTitleKey(searchClient.transliterateRuToEn(q))
         }
         val playlistId = if (!toFavorites) createPlaylist(parsed.name) else null
+        if (playlistId != null) {
+            playlistDao.getPlaylistById(playlistId)?.let { onPlaylistCreated(it) }
+        }
         val importedCount = AtomicInteger(0)
         val doneCount = AtomicInteger(0)
         val total = uniqueQueries.size
@@ -673,8 +679,13 @@ class MusicRepository(context: Context) {
                             }
                             if (toFavorites) {
                                 trackDao.setFavorite(alreadyInLib.id, true)
+                                val favoriteTrack = trackDao.getById(alreadyInLib.id)
+                                    ?: alreadyInLib.copy(isFavorite = true)
+                                onFavoriteImported(favoriteTrack)
                             } else if (playlistId != null) {
                                 addTrackToPlaylist(playlistId, alreadyInLib.id)
+                                val itemTrack = trackDao.getById(alreadyInLib.id) ?: alreadyInLib
+                                onPlaylistItemImported(playlistId, itemTrack)
                             }
                             importedCount.incrementAndGet()
                         } else {
@@ -699,8 +710,10 @@ class MusicRepository(context: Context) {
                                 dlRes.onSuccess { savedTrack ->
                                     if (toFavorites) {
                                         trackDao.setFavorite(savedTrack.id, true)
+                                        onFavoriteImported(savedTrack.copy(isFavorite = true))
                                     } else if (playlistId != null) {
                                         addTrackToPlaylist(playlistId, savedTrack.id)
+                                        onPlaylistItemImported(playlistId, savedTrack)
                                     }
                                     importedCount.incrementAndGet()
                                 }

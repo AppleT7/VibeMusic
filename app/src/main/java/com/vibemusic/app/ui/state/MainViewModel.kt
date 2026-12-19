@@ -554,9 +554,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val found = repository.searchOnline(q).getOrNull()?.firstOrNull()
                 if (found != null) {
                     repository.downloadOnlineTrack(found, format) {}
-                        .onSuccess {
+                        .onSuccess { saved ->
                             if (track.isFavorite) {
-                                repository.setFavorite(it.id, true)
+                                repository.setFavorite(saved.id, true)
+                                socialRepository.enqueueFavoriteSync(saved.copy(isFavorite = true), true)
                             }
                             count++
                         }
@@ -1764,7 +1765,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val format = prefs.state.value.audioFormat
             _importStatus.value = "Анализ ссылки / списка..."
-            repository.importPlaylist(input, format, toFavorites) { done, total, current ->
+            repository.importPlaylist(
+                input = input,
+                audioFormat = format,
+                toFavorites = toFavorites,
+                onFavoriteImported = { socialRepository.enqueueFavoriteSync(it, true) },
+                onPlaylistCreated = { socialRepository.enqueuePlaylistSync(it) },
+                onPlaylistItemImported = { playlistId, track ->
+                    socialRepository.enqueuePlaylistItemAdded(playlistId, track.id)
+                }
+            ) { done, total, current ->
                 _importStatus.value = "Импорт $done/$total: $current"
             }.onSuccess { (name, count, truncated) ->
                 _importStatus.value = null
