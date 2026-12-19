@@ -110,6 +110,10 @@ class DesktopLibrarySyncClient {
         }
 
         suspend fun execute(): DesktopSyncOutcome {
+            data = com.vibemusic.desktop.core.DesktopLibrarySyncBootstrap.queueInitialSnapshot(data, userId)
+            state = data.syncStates[userId]
+                ?.takeIf { it.userId == userId }
+                ?: DesktopLibrarySyncState(userId = userId)
             commit()
             var pushed = 0
             var skipped = 0
