@@ -165,39 +165,43 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE playlist_tracks ADD COLUMN syncId TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE play_events ADD COLUMN syncId TEXT NOT NULL DEFAULT ''")
 
+                val playlistIds = mutableListOf<Long>()
                 db.query("SELECT id FROM playlists").use { cursor ->
                     val idColumn = cursor.getColumnIndexOrThrow("id")
-                    while (cursor.moveToNext()) {
-                        db.execSQL(
-                            "UPDATE playlists SET syncId = ? WHERE id = ?",
-                            arrayOf(UUID.randomUUID().toString(), cursor.getLong(idColumn))
-                        )
-                    }
+                    while (cursor.moveToNext()) playlistIds += cursor.getLong(idColumn)
+                }
+                playlistIds.forEach { id ->
+                    db.execSQL(
+                        "UPDATE playlists SET syncId = ? WHERE id = ?",
+                        arrayOf(UUID.randomUUID().toString(), id)
+                    )
                 }
 
+                val playlistItems = mutableListOf<Pair<Long, Long>>()
                 db.query("SELECT playlistId, trackId FROM playlist_tracks").use { cursor ->
                     val playlistColumn = cursor.getColumnIndexOrThrow("playlistId")
                     val trackColumn = cursor.getColumnIndexOrThrow("trackId")
                     while (cursor.moveToNext()) {
-                        db.execSQL(
-                            "UPDATE playlist_tracks SET syncId = ? WHERE playlistId = ? AND trackId = ?",
-                            arrayOf(
-                                UUID.randomUUID().toString(),
-                                cursor.getLong(playlistColumn),
-                                cursor.getLong(trackColumn)
-                            )
-                        )
+                        playlistItems += cursor.getLong(playlistColumn) to cursor.getLong(trackColumn)
                     }
                 }
+                playlistItems.forEach { (playlistId, trackId) ->
+                    db.execSQL(
+                        "UPDATE playlist_tracks SET syncId = ? WHERE playlistId = ? AND trackId = ?",
+                        arrayOf(UUID.randomUUID().toString(), playlistId, trackId)
+                    )
+                }
 
+                val playEventIds = mutableListOf<Long>()
                 db.query("SELECT id FROM play_events").use { cursor ->
                     val idColumn = cursor.getColumnIndexOrThrow("id")
-                    while (cursor.moveToNext()) {
-                        db.execSQL(
-                            "UPDATE play_events SET syncId = ? WHERE id = ?",
-                            arrayOf(UUID.randomUUID().toString(), cursor.getLong(idColumn))
-                        )
-                    }
+                    while (cursor.moveToNext()) playEventIds += cursor.getLong(idColumn)
+                }
+                playEventIds.forEach { id ->
+                    db.execSQL(
+                        "UPDATE play_events SET syncId = ? WHERE id = ?",
+                        arrayOf(UUID.randomUUID().toString(), id)
+                    )
                 }
 
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_playlists_syncId ON playlists(syncId)")
