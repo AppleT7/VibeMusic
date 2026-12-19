@@ -150,7 +150,7 @@ def main() -> int:
     history_id = str(uuid.uuid4())
     played_at = datetime.now(timezone.utc).isoformat()
 
-    print("1/6 Verify both staging users can access their own account context.")
+    print("1/6 Verify no cross-account sync state is exposed before test writes.")
     own_a = rows(api.request(
         token_a, "GET", "user_library_sync_state",
         filters={"user_id": "eq." + user_a},
@@ -206,6 +206,34 @@ def main() -> int:
     ), "User B track")
     user_b_cloud_track_id = canonical_uuid(str(user_b_track["id"]), "User B track ID")
     check(user_b_track.get("user_id") == user_b, "The server did not stamp User B onto User B's own row")
+
+    own_a_state = one(api.request(
+        token_a, "GET", "user_library_sync_state",
+        filters={"user_id": "eq." + user_a},
+        select="user_id,current_revision",
+    ), "User A sync state after a write")
+    own_b_state = one(api.request(
+        token_b, "GET", "user_library_sync_state",
+        filters={"user_id": "eq." + user_b},
+        select="user_id,current_revision",
+    ), "User B sync state after a write")
+    check(own_a_state.get("user_id") == user_a and int(own_a_state.get("current_revision", 0)) > 0,
+          "User A's sync cursor was not created or advanced")
+    check(own_b_state.get("user_id") == user_b and int(own_b_state.get("current_revision", 0)) > 0,
+          "User B's sync cursor was not created or advanced")
+    hidden_a_state = rows(api.request(
+        token_b, "GET", "user_library_sync_state",
+        filters={"user_id": "eq." + user_a},
+        select="user_id,current_revision",
+    ))
+    hidden_b_state = rows(api.request(
+        token_a, "GET", "user_library_sync_state",
+        filters={"user_id": "eq." + user_b},
+        select="user_id,current_revision",
+    ))
+    check(not hidden_a_state and not hidden_b_state,
+          "A user can read another account's library sync cursor")
+
     own_b_track = one(api.request(
         token_b, "GET", "user_library_tracks",
         filters={"id": "eq." + user_b_cloud_track_id},
