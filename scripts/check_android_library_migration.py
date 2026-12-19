@@ -27,7 +27,7 @@ checks = {
     "6->7 migration declared": "Migration(6, 7)" in DB,
     "6->7 migration registered": "MIGRATION_6_7" in DB,
     "7->8 migration declared": "Migration(7, 8)" in DB,
-    "7->8 migration registered": "MIGRATION_7_8, MIGRATION_8_9" in DB,
+    "7->8 migration registered": "MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10" in DB,
     "playlist UUID backfill": "UPDATE playlists SET syncId = ? WHERE id = ?" in DB,
     "playlist-item UUID backfill": "UPDATE playlist_tracks SET syncId = ? WHERE playlistId = ? AND trackId = ?" in DB,
     "play-event UUID backfill": "UPDATE play_events SET syncId = ? WHERE id = ?" in DB,
