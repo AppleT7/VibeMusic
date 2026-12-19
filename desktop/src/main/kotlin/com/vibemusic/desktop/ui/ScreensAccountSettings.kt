@@ -69,6 +69,7 @@ fun openUrl(url: String) {
 }
 
 val SUPPORT_TELEGRAM_URL = "https://t.me/VAYRO012"
+val DONATE_URL = "https://boosty.to/vibemusic"
 
 @Composable
 fun AccountScreen(c: AppController, pal: VibePalette) {
@@ -98,7 +99,7 @@ fun AccountScreen(c: AppController, pal: VibePalette) {
             Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Аккаунт VibeMusic", color = pal.textColor, fontSize = 22.sp, fontWeight = FontWeight.Black)
                 Text(
-                    "Безопасность: пароль проверяется на сервере, затем на почту обязательно отправляется код 2FA. Ключи формата sb_publishable_… передаются только в заголовке apikey (не в Authorization: Bearer).",
+                    "Вход защищён паролем и кодом подтверждения на почту. Пароль не короче 6 символов.",
                     color = pal.textColor.copy(alpha = 0.62f), fontSize = 12.sp
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -116,9 +117,6 @@ fun AccountScreen(c: AppController, pal: VibePalette) {
                     )
                 }
 
-                if (!c.prefs.supabaseConfig().isConfigured) {
-                    Text("Supabase URL/ключ не настроены. Откройте «Настройки» и укажите их.", color = Color(0xFFFFB020), fontSize = 12.sp)
-                }
 
                 if (otpStep) {
                     Text("Код подтверждения отправлен на $otpEmail", color = pal.accentColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -194,7 +192,7 @@ fun AccountScreen(c: AppController, pal: VibePalette) {
                             }
                         }
                     }
-                    Text("Проверка домена почты (опечатки и MX) выполняется автоматически. Уникальный ID вида VM-XXXXXX создаётся триггером в Supabase.", color = pal.textColor.copy(alpha = 0.5f), fontSize = 11.sp)
+                    Text("Ваш публичный ID вида VM-XXXXXX создаётся автоматически.", color = pal.textColor.copy(alpha = 0.5f), fontSize = 11.sp)
                 }
 
                 info?.let { Text(it, color = pal.accentColor, fontSize = 12.sp) }
@@ -202,7 +200,7 @@ fun AccountScreen(c: AppController, pal: VibePalette) {
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionButton("Поддержка в Telegram", pal) { openUrl(SUPPORT_TELEGRAM_URL) }
-                    ActionButton("Настройки Supabase", pal) { c.navigate("settings") }
+                    ActionButton("Поддержать автора", pal) { openUrl(DONATE_URL) }
                 }
             }
         }
@@ -253,7 +251,7 @@ private fun SignedInAccount(c: AppController, pal: VibePalette) {
                     }
                 }
                 Text(
-                    "Аккаунт защищён обязательной 2FA по коду с почты при каждом входе. Публикации под именами защищённых артистов блокируются ArtistVerificationGuard на клиенте и триггером Supabase на сервере.",
+                    "Аккаунт защищён кодом подтверждения с почты при каждом входе. Публикации под именами известных артистов блокируются автоматически.",
                     color = pal.textColor.copy(alpha = 0.6f), fontSize = 12.sp
                 )
                 Spacer(Modifier.height(4.dp))
@@ -283,9 +281,10 @@ private fun SignedInAccount(c: AppController, pal: VibePalette) {
         GlassCard(pal, Modifier.width(720.dp), pal.cardRadius.dp) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionTitle("Безопасность и поддержка", pal)
-                Text("• Вход: Email + пароль → обязательный код 2FA на почту.\n• Google/Apple OAuth доступны в Android-версии; на ПК и в PWA используется Email + 2FA.\n• Удаление аккаунта вызывает Supabase RPC delete_my_account() и безвозвратно удаляет профиль и данные.", color = pal.textColor.copy(alpha = 0.7f), fontSize = 12.sp)
+                Text("Вход: почта + пароль, затем код подтверждения на почту.\nGoogle-вход доступен в Android-версии; на ПК и в PWA используется вход по почте.\nУдаление аккаунта безвозвратно удаляет профиль и данные.", color = pal.textColor.copy(alpha = 0.7f), fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionButton("Чат поддержки в Telegram", pal) { openUrl(SUPPORT_TELEGRAM_URL) }
+                    ActionButton("Поддержать автора", pal) { openUrl(DONATE_URL) }
                     ActionButton("Выйти из аккаунта", pal) { c.logout() }
                     ActionButton("Удалить аккаунт", pal) { confirmDelete = true }
                 }
@@ -299,7 +298,7 @@ private fun SignedInAccount(c: AppController, pal: VibePalette) {
             titleContentColor = pal.textColor,
             textContentColor = pal.textColor,
             title = { Text("Удалить аккаунт навсегда?") },
-            text = { Text("Будут удалены профиль, друзья, сообщения и привязки через delete_my_account(). Это действие необратимо.") },
+            text = { Text("Будут удалены профиль, друзья, сообщения и привязки. Это действие необратимо.") },
             confirmButton = {
                 TextButton(onClick = { confirmDelete = false; c.deleteAccount() }) {
                     Text("Удалить навсегда", color = Color(0xFFF87171), fontWeight = FontWeight.Bold)
@@ -312,49 +311,12 @@ private fun SignedInAccount(c: AppController, pal: VibePalette) {
 
 @Composable
 fun SettingsScreen(c: AppController, pal: VibePalette) {
-    var url by remember { mutableStateOf(c.settings.supabaseUrl) }
-    var key by remember { mutableStateOf(c.settings.supabaseAnonKey) }
-    var testResult by remember { mutableStateOf<String?>(null) }
-    var testOk by remember { mutableStateOf(false) }
     var downloadDir by remember { mutableStateOf(c.settings.downloadDir) }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionTitle("Облако Supabase", pal)
-                Text("Ключ publishable (sb_publishable_…) передаётся в заголовке apikey; Authorization: Bearer используется только для пользовательских сессий. Значения хранятся локально в ~/.vibemusic и не коммитятся.", color = pal.textColor.copy(alpha = 0.6f), fontSize = 12.sp)
-                OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("Supabase URL (https://….supabase.co)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(
-                    value = key,
-                    onValueChange = { key = it },
-                    label = { Text("Publishable / Anon key") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation()
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ActionButton("Сохранить", pal, primary = true) {
-                        c.setSupabaseConfig(url, key)
-                        testResult = null
-                        c.notify("Настройки Supabase сохранены")
-                    }
-                    ActionButton("Проверить подключение", pal) {
-                        c.setSupabaseConfig(url, key)
-                        c.testSupabase(url, key) { msg, err ->
-                            testResult = msg
-                            testOk = !err
-                        }
-                    }
-                }
-                testResult?.let {
-                    Text(it, color = if (testOk) pal.accentColor else Color(0xFFF87171), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-
         GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionTitle("Аудио, yt-dlp и папки", pal)
@@ -386,6 +348,7 @@ fun SettingsScreen(c: AppController, pal: VibePalette) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionButton("Кастомизация и HUD-темы", pal, primary = true) { c.navigate("custom") }
                     ActionButton("Telegram @VAYRO012", pal) { openUrl(SUPPORT_TELEGRAM_URL) }
+                    ActionButton("Поддержать автора", pal) { openUrl(DONATE_URL) }
                 }
                 Text("VibeMusic Desktop ${AppBuildInfo.version} • Windows (.msi/.exe) и Linux (.deb/.AppImage) собираются из одного Compose Multiplatform модуля.", color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp)
             }

@@ -112,7 +112,7 @@ class SupabaseClient {
                 .get()
                 .build()
             execute(req)
-            "Подключено к Supabase. Схема готова."
+            "Подключение работает."
         }
     }
 

@@ -41,6 +41,7 @@ class DesktopAudioEngine {
     private var rate: Float = 1f
 
     private var trackFinishedListener: (() -> Unit)? = null
+    private var appliedForUri: String? = null
 
     val isAvailable: Boolean get() = player != null
 
@@ -128,7 +129,6 @@ class DesktopAudioEngine {
                     }
                 }
             })
-            applyEqualizer()
             p.audio().setVolume(volume)
             _state.update { it.copy(engine = "VLC", volume = volume) }
         }.onFailure {
@@ -170,8 +170,6 @@ class DesktopAudioEngine {
         runCatching {
             p.media().play(mrl)
             p.audio().setVolume(volume)
-            p.controls().setRate(rate)
-            applyEqualizer()
         }.onFailure { err ->
             _state.update { it.copy(error = "Ошибка запуска: ${err.message?.take(140)}", isPlaying = false) }
         }
@@ -252,6 +250,11 @@ class DesktopAudioEngine {
                         val playing = p.status().isPlaying()
                         val time = p.status().time().coerceAtLeast(0L)
                         val length = p.status().length().coerceAtLeast(0L)
+                        if (playing && appliedForUri != _state.value.currentUri) {
+                            appliedForUri = _state.value.currentUri
+                            if (rate != 1f) p.controls().setRate(rate)
+                            applyEqualizer()
+                        }
                         _state.update { s ->
                             if (s.isPlaying == playing && s.positionMs == time &&
                                 (length <= 0L || s.durationMs == length)

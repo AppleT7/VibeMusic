@@ -16,12 +16,18 @@ fun main() = application {
         onCloseRequest = {
             exitApplication()
         },
-        title = "VibeMusic Desktop — плеер, чарты, облако и HUD-темы",
+        title = "VibeMusic Desktop — плеер, чарты и HUD-темы",
         state = windowState
     ) {
         val controller = remember { AppController() }
         DisposableEffect(Unit) {
-            onDispose { controller.audio.release() }
+            val shutdownHook = Thread { controller.purgeStreamCacheFiles() }
+            runCatching { Runtime.getRuntime().addShutdownHook(shutdownHook) }
+            onDispose {
+                runCatching { Runtime.getRuntime().removeShutdownHook(shutdownHook) }
+                controller.cleanupStreamCache()
+                controller.audio.release()
+            }
         }
         val pal = controller.palette
         VibeDesktopTheme(pal) {

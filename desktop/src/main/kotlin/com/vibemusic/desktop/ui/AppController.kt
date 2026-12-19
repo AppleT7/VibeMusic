@@ -97,6 +97,11 @@ class AppController {
 
     private var toastJob: Job? = null
     private var messagesJob: Job? = null
+    private var prepareJob: Job? = null
+    private var currentPreparedFile: File? = null
+    private val streamCacheDir: File by lazy {
+        File(System.getProperty("user.home"), ".vibemusic/stream-cache").apply { mkdirs() }
+    }
     var currentScreen by mutableStateOf(prefs.settings.lastScreen.ifBlank { "home" })
 
     val palette: VibePalette
@@ -298,12 +303,15 @@ class AppController {
     }
 
     fun playChart(entry: ChartEntry) {
+        val preview = entry.previewUrl?.takeIf { it.isNotBlank() }
         val item = PlayItem(
             id = "chart:${entry.title}:${entry.artist}",
             title = entry.title, artist = entry.artist,
             artworkUrl = entry.artworkUrl,
-            webpageUrl = "ytsearch1:${entry.artist} ${entry.title}",
-            source = "Чарт ${entry.region}"
+            streamUrl = preview,
+            webpageUrl = if (preview == null) "ytsearch1:${entry.artist} ${entry.title}" else null,
+            source = "Чарт ${entry.region}",
+            durationMs = 30000L
         )
         playQueue(listOf(item), 0)
     }
@@ -346,38 +354,119 @@ class AppController {
     }
 
     private fun startItem(item: PlayItem) {
-        when {
-            item.localPath != null -> {
-                audio.play(item.localPath, item.title, item.artist, item.localArtworkPath, item.durationMs)
-                updateNowPlaying(item)
-            }
-            item.streamUrl != null -> {
-                audio.play(item.streamUrl, item.title, item.artist, item.artworkUrl, item.durationMs)
-                updateNowPlaying(item)
-            }
-            item.webpageUrl != null -> {
-                val id = item.id
-                resolvingId = id
-                scope.launch {
-                    val result = if (item.webpageUrl.startsWith("ytsearch")) {
-                        // Chart entry -> resolve via yt-dlp search
-                        val q = item.webpageUrl.removePrefix("ytsearch1:")
-                        ytdlp.search(q, 1).mapCatching { list ->
-                            val first = list.firstOrNull() ?: error("Трек не найден в YouTube")
-                            ytdlp.resolveStreamUrl(first.webpageUrl ?: error("Нет ссылки")).getOrThrow()
-                        }
-                    } else {
-                        ytdlp.resolveStreamUrl(item.webpageUrl)
-                    }
-                    resolvingId = null
-                    result.onSuccess { url ->
-                        audio.play(url, item.title, item.artist, item.artworkUrl, item.durationMs)
-                        updateNowPlaying(item)
-                    }.onFailure { notify("Поток: ${it.message}", true) }
+        prepareJob?.cancel()
+        prepareJob = scope.launch {
+            val id = item.id
+            resolvingId = id
+            try {
+                val file = prepareAudio(item)
+                if (resolvingId == id) {
+                    val previous = currentPreparedFile
+                    currentPreparedFile = file
+                    audio.play(file.absolutePath, item.title, item.artist, item.artworkUrl, item.durationMs)
+                    updateNowPlaying(item)
+                    if (previous != null && previous != file) runCatching { previous.delete() }
                 }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (err: Exception) {
+                notify("Поток: ${err.message}", true)
+            } finally {
+                if (resolvingId == id) resolvingId = null
             }
-            else -> notify("Нет источника воспроизведения", true)
         }
+    }
+
+    fun purgeStreamCacheFiles() {
+        currentPreparedFile = null
+        runCatching { streamCacheDir.listFiles()?.forEach { it.delete() } }
+    }
+
+    /** Deletes stream-cache files on exit so downloads/converted audio never accumulate. */
+    fun cleanupStreamCache() {
+        runCatching { audio.stop() }
+        purgeStreamCacheFiles()
+    }
+
+    private fun cacheKey(raw: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-1").digest(raw.toByteArray())
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private suspend fun downloadDirectToCache(url: String): File = withContext(Dispatchers.IO) {
+        val key = cacheKey(url)
+        streamCacheDir.listFiles()
+            ?.firstOrNull { it.name.startsWith(key) && it.length() > 1024L }
+            ?.let { return@withContext it }
+        val request = Request.Builder().url(url).header("User-Agent", "VibeMusic/1.0").build()
+        http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) error("HTTP ${response.code}")
+            val path = response.request.url.encodedPath.lowercase()
+            val ext = when {
+                path.endsWith(".m4a") || path.endsWith(".mp4") -> "m4a"
+                path.endsWith(".mp3") -> "mp3"
+                path.endsWith(".aac") -> "aac"
+                path.endsWith(".ogg") || path.endsWith(".opus") -> "ogg"
+                else -> "audio"
+            }
+            val raw = File(streamCacheDir, "$key.$ext.part")
+            response.body?.byteStream()?.use { input ->
+                raw.outputStream().use { output -> input.copyTo(output) }
+            } ?: error("Пустой поток")
+            raw
+        }
+    }
+
+    private suspend fun transcodeToMp3(input: File): File = withContext(Dispatchers.IO) {
+        if (input.extension.equals("mp3", true)) return@withContext input
+        val key = cacheKey(input.absolutePath + ":" + input.length())
+        val output = File(streamCacheDir, "$key.mp3")
+        if (output.exists() && output.length() > 1024L) {
+            input.delete()
+            return@withContext output
+        }
+        val ffmpeg = ytdlp.findFfmpeg() ?: error("ffmpeg не найден: нужен для воспроизведения этого формата")
+        val process = ProcessBuilder(
+            ffmpeg.absolutePath, "-y", "-i", input.absolutePath,
+            "-vn", "-acodec", "libmp3lame", "-q:a", "4", output.absolutePath
+        ).redirectErrorStream(true).start()
+        val log = process.inputStream.bufferedReader().use { it.readText() }
+        if (!process.waitFor(120, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            error("ffmpeg: превышено время конвертации")
+        }
+        if (process.exitValue() != 0 || !output.exists() || output.length() < 1024L) {
+            error("ffmpeg: ${log.takeLast(220)}")
+        }
+        input.delete()
+        output
+    }
+
+    /**
+     * VLC on some Linux/Windows setups hangs on network streams and on M4A/WebM decoding.
+     * Always prepare a local MP3 before handing the track to VLC: direct links are downloaded,
+     * YouTube links go through yt-dlp, then ffmpeg normalizes the container/codec.
+     */
+    private suspend fun prepareAudio(item: PlayItem): File {
+        item.localPath?.let { rawPath ->
+            val file = File(rawPath)
+            val safeExtensions = setOf("mp3", "wav", "flac", "ogg")
+            return if (file.extension.lowercase() in safeExtensions) file else transcodeToMp3(file)
+        }
+        item.streamUrl?.let { url ->
+            return transcodeToMp3(downloadDirectToCache(url))
+        }
+        item.webpageUrl?.let { page ->
+            val target = if (page.startsWith("ytsearch")) {
+                val query = page.removePrefix("ytsearch1:")
+                ytdlp.search(query, 1).getOrThrow().firstOrNull()?.webpageUrl
+                    ?: error("Трек не найден в YouTube")
+            } else {
+                page
+            }
+            return ytdlp.downloadAudio(target, streamCacheDir, "mp3", "${item.artist} - ${item.title}").getOrThrow()
+        }
+        error("Нет источника воспроизведения")
     }
 
     private fun updateNowPlaying(item: PlayItem) {
@@ -455,7 +544,7 @@ class AppController {
 
     fun signUp(email: String, password: String, username: String, displayName: String, onResult: (String?) -> Unit) {
         val cfg = prefs.supabaseConfig()
-        if (!cfg.isConfigured) { onResult("Сначала укажите Supabase URL и ключ в Настройках"); return }
+        if (!cfg.isConfigured) { onResult("Вход временно недоступен. Проверьте интернет и повторите."); return }
         scope.launch {
             val emailErr = validateEmail(email)
             if (emailErr != null) { onResult(emailErr); return@launch }
@@ -479,7 +568,7 @@ class AppController {
 
     fun loginStart(email: String, password: String, onResult: (String?) -> Unit) {
         val cfg = prefs.supabaseConfig()
-        if (!cfg.isConfigured) { onResult("Сначала укажите Supabase URL и ключ в Настройках"); return }
+        if (!cfg.isConfigured) { onResult("Вход временно недоступен. Проверьте интернет и повторите."); return }
         scope.launch {
             busy = true; busyLabel = "Проверка пароля и отправка кода 2FA…"
             val res = supabase.verifyPasswordAndSendLoginOtp(cfg.url, cfg.anonKey, email, password)
@@ -491,7 +580,7 @@ class AppController {
 
     fun verifyLoginOtp(email: String, code: String, isLogin: Boolean, onResult: (String?) -> Unit) {
         val cfg = prefs.supabaseConfig()
-        if (!cfg.isConfigured) { onResult("Supabase не настроен"); return }
+        if (!cfg.isConfigured) { onResult("Вход временно недоступен. Проверьте интернет и повторите."); return }
         scope.launch {
             busy = true; busyLabel = "Проверка кода из письма…"
             val res = supabase.verifyEmailOtp(cfg.url, cfg.anonKey, email, code, isLogin)
@@ -712,7 +801,7 @@ class AppController {
 
     fun testSupabase(url: String, key: String, onResult: (String, Boolean) -> Unit) {
         scope.launch {
-            busy = true; busyLabel = "Проверка Supabase…"
+            busy = true; busyLabel = "Проверка подключения…"
             val res = supabase.testConnection(url, key)
             busy = false
             res.onSuccess { onResult(it, false) }

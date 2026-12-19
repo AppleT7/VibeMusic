@@ -343,7 +343,6 @@ fun Sidebar(controller: AppController, pal: VibePalette) {
 
 @Composable
 fun TopBar(controller: AppController, pal: VibePalette, title: String) {
-    val cfg = controller.prefs.supabaseConfig()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -368,11 +367,6 @@ fun TopBar(controller: AppController, pal: VibePalette, title: String) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (cfg.isConfigured) {
-                PillBadge("Supabase подключён", pal.accentColor)
-            } else {
-                PillBadge("Supabase не настроен", Color(0xFFFFB020))
-            }
             val st = controller.audio.state.value
             PillBadge(if (st.engine.startsWith("VLC")) st.engine else "Аудио: ${st.engine}", if (st.engine.startsWith("VLC")) Color(0xFF4ADE80) else Color(0xFFF87171))
             val s = controller.session

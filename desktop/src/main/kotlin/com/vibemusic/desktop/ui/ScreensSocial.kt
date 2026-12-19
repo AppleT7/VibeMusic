@@ -68,7 +68,7 @@ fun CommunityScreen(c: AppController, pal: VibePalette) {
             Column(Modifier.weight(1f)) {
                 SectionTitle("Общий чарт «Выложенные здесь»", pal)
                 Text(
-                    "Анти-фейк защита: серверный триггер блокирует публикации под именами защищённых артистов и чужими псевдонимами; 3 жалобы автоматически скрывают трек на проверку.",
+                    "Защита авторства блокирует публикации под именами известных артистов и чужими псевдонимами. Жалобы помогают скрыть спорный трек до проверки.",
                     color = pal.textColor.copy(alpha = 0.58f),
                     fontSize = 12.sp
                 )
@@ -89,7 +89,7 @@ fun CommunityScreen(c: AppController, pal: VibePalette) {
         } else if (c.community.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    if (!c.prefs.supabaseConfig().isConfigured) "Настройте Supabase в разделе «Настройки», чтобы загрузить общий чарт."
+                    if (!c.prefs.supabaseConfig().isConfigured) "Войдите в аккаунт, чтобы загрузить общий чарт."
                     else "Треков пока нет. Станьте первым автором!",
                     color = pal.textColor.copy(alpha = 0.55f)
                 )
@@ -196,7 +196,7 @@ private fun UploadCommunityDialog(c: AppController, pal: VibePalette, onClose: (
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (!def.isConfigured) {
-                    Text("Supabase не настроен — укажите URL и ключ в Настройках.", color = Color(0xFFF87171), fontSize = 12.sp)
+                    Text("Войдите в аккаунт, чтобы выложить трек.", color = Color(0xFFF87171), fontSize = 12.sp)
                 }
                 if (c.session?.role == "user") {
                     Text("Трек обычного пользователя попадёт на модерацию (status=pending). Подтверждённые артисты публикуются сразу.", color = pal.textColor.copy(alpha = 0.6f), fontSize = 11.sp)

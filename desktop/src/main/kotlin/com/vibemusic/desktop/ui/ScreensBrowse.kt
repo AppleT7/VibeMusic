@@ -96,7 +96,7 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
                     fontWeight = FontWeight.Black
                 )
                 Text(
-                    "Бесплатный плеер: локальная библиотека, чарты, поиск и загрузка через yt-dlp, облако Supabase с 2FA, друзья, чат, общий чарт с анти-фейк проверкой и 10-полосный эквалайзер.",
+                    "Бесплатный плеер: локальная библиотека, чарты, поиск и загрузка через yt-dlp, аккаунт с 2FA, друзья, чат, общий чарт с защитой авторства и 10-полосный эквалайзер.",
                     color = pal.textColor.copy(alpha = 0.78f),
                     fontSize = 14.sp
                 )
@@ -274,7 +274,7 @@ fun ChartsScreen(c: AppController, pal: VibePalette) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text("Источник: Apple Music RSS. Нажмите Play — VibeMusic найдёт аудиопоток через yt-dlp. Кнопка «Скачать» сохранит MP3 в папку загрузок.", color = pal.textColor.copy(alpha = 0.55f), fontSize = 12.sp)
+        Text("Источник: iTunes / Apple Music. Нажмите Play — VibeMusic найдёт аудиопоток через yt-dlp. Кнопка «Скачать» сохранит MP3 в папку загрузок.", color = pal.textColor.copy(alpha = 0.55f), fontSize = 12.sp)
         Spacer(Modifier.height(10.dp))
         if (c.chartLoading && c.chartList.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

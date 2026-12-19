@@ -35,26 +35,71 @@ class ChartsClient {
     suspend fun fetchCharts(region: String): Result<List<ChartEntry>> = withContext(Dispatchers.IO) {
         runCatching {
             val code = regionCodes[region] ?: "us"
-            val url = "https://rss.applemarketingtools.com/api/v2/$code/music/most-played/50/songs.json"
-            val body = get(url)
-            val results = json.parseToJsonElement(body).jsonObject["feed"]
-                ?.jsonObject?.get("results")?.jsonArray ?: error("Пустой ответ чарта")
-            results.mapIndexedNotNull { idx, el ->
-                val o = runCatching { el.jsonObject }.getOrNull() ?: return@mapIndexedNotNull null
-                val name = o["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val artist = o["artistName"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val art = o["artworkUrl100"]?.jsonPrimitive?.contentOrNull
-                    ?.replace("100x100", "400x400")
-                if (name.isBlank() || artist.isBlank()) return@mapIndexedNotNull null
-                ChartEntry(
-                    rank = idx + 1,
-                    title = name,
-                    artist = artist,
-                    artworkUrl = art,
-                    source = "Apple Music RSS",
-                    region = region
-                )
+            // Primary: iTunes RSS (same CORS-friendly public feed as PWA/mobile).
+            val itunes = runCatching { fetchItunesRss(code, region) }.getOrDefault(emptyList())
+            if (itunes.isNotEmpty()) return@runCatching itunes
+            fetchAppleMarketing(code, region)
+        }
+    }
+
+    private fun fetchItunesRss(code: String, region: String): List<ChartEntry> {
+        val body = get("https://itunes.apple.com/$code/rss/topsongs/limit=50/json")
+        val feed = json.parseToJsonElement(body).jsonObject["feed"]?.jsonObject ?: error("Пустой ответ чарта")
+        val entries = feed["entry"]?.let { el ->
+            runCatching { el.jsonArray }.getOrElse { listOf(el) }
+        } ?: error("Пустой список чарта")
+        return entries.mapIndexedNotNull { idx, el ->
+            val o = runCatching { el.jsonObject }.getOrNull() ?: return@mapIndexedNotNull null
+            val name = o["im:name"]?.jsonObject?.get("label")?.jsonPrimitive?.contentOrNull.orEmpty()
+            val artist = o["im:artist"]?.jsonObject?.get("label")?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (name.isBlank() || artist.isBlank()) return@mapIndexedNotNull null
+            val images = o["im:image"]?.let { img ->
+                runCatching { img.jsonArray }.getOrElse { listOf(img) }
+            } ?: emptyList()
+            val art = images.lastOrNull()?.jsonObject?.get("label")?.jsonPrimitive?.contentOrNull
+                ?.replace(Regex("""/\d+x\d+bb\.(png|jpg|jpeg|webp)$"""), "/400x400bb.$1")
+            val links = o["link"]?.let { l ->
+                runCatching { l.jsonArray }.getOrElse { listOf(l) }
+            } ?: emptyList()
+            val preview = links.firstNotNullOfOrNull { link ->
+                val at = link.jsonObject["attributes"]?.jsonObject ?: return@firstNotNullOfOrNull null
+                val href = at["href"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val type = at["type"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                href.takeIf {
+                    it.isNotBlank() && (type.startsWith("audio/") || Regex("""\.(m4a|mp3|aac)(\?|$)""", RegexOption.IGNORE_CASE).containsMatchIn(it))
+                }
             }
+            ChartEntry(
+                rank = idx + 1,
+                title = name,
+                artist = artist,
+                artworkUrl = art,
+                previewUrl = preview,
+                source = "iTunes Charts",
+                region = region
+            )
+        }
+    }
+
+    private fun fetchAppleMarketing(code: String, region: String): List<ChartEntry> {
+        val body = get("https://rss.applemarketingtools.com/api/v2/$code/music/most-played/50/songs.json")
+        val results = json.parseToJsonElement(body).jsonObject["feed"]
+            ?.jsonObject?.get("results")?.jsonArray ?: error("Пустой ответ чарта")
+        return results.mapIndexedNotNull { idx, el ->
+            val o = runCatching { el.jsonObject }.getOrNull() ?: return@mapIndexedNotNull null
+            val name = o["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val artist = o["artistName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val art = o["artworkUrl100"]?.jsonPrimitive?.contentOrNull
+                ?.replace("100x100", "400x400")
+            if (name.isBlank() || artist.isBlank()) return@mapIndexedNotNull null
+            ChartEntry(
+                rank = idx + 1,
+                title = name,
+                artist = artist,
+                artworkUrl = art,
+                source = "Apple Music RSS",
+                region = region
+            )
         }
     }
 
