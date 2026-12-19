@@ -83,14 +83,14 @@ jobs:
             printf 'supabase.anonKey=%s\n' "${SUPABASE_STAGING_ANON_KEY}"
           } > local.properties
 
-      - name: Build debug APK and run Android unit tests
-        run: gradle :app:assembleDebug :app:testDebugUnitTest --no-daemon
+      - name: Build isolated staging APK and run Android unit tests
+        run: gradle :app:assembleStaging :app:testStagingUnitTest --no-daemon
 
       - name: Upload staging APK
         uses: actions/upload-artifact@v7
         with:
           name: VibeMusic-Staging-Android-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/staging/app-staging.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -133,7 +133,7 @@ jobs:
 
       - name: Build and test Desktop packages
         working-directory: desktop
-        run: gradle collectionTest packageDeb packageAppImageFile --no-daemon
+        run: gradle -PvibemusicStaging=true collectionTest packageDeb packageAppImageFile --no-daemon
 
       - name: Collect staging Desktop packages
         run: |
@@ -251,6 +251,8 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
+            PRODUCT_BUNDLE_IDENTIFIER=com.vibemusic.ios.staging \
+            VM_APP_DISPLAY_NAME="VibeMusic STAGING" \
             SUPABASE_URL="${SUPABASE_URL}" \
             SUPABASE_ANON_KEY="${SUPABASE_ANON_KEY}" \
             build
