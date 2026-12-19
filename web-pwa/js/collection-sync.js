@@ -189,20 +189,48 @@
       return mutations.map(sanitizeMutation);
     }
 
+    function bootstrapOperationKey(mutation) {
+      if (!mutation) return '';
+      if (mutation.entityType === 'favorite') {
+        const identity = identityOf(mutation.track);
+        return identity ? 'favorite|' + identityKey(identity) : '';
+      }
+      if (mutation.entityType === 'playlist') {
+        return isUuid(mutation.playlist && mutation.playlist.id) ? 'playlist|' + mutation.playlist.id : '';
+      }
+      if (mutation.entityType === 'playlist_item') {
+        const item = mutation.item || mutation.track;
+        return isUuid(item && item.syncId) ? 'playlist_item|' + item.syncId : '';
+      }
+      if (mutation.entityType === 'history_event') {
+        const event = mutation.event || {};
+        return isUuid(event.eventId) ? 'history_event|' + event.eventId : '';
+      }
+      return '';
+    }
+
     // Stores a fixed, URL-free snapshot once per account, then moves it into the
     // regular outbox in bounded batches. Queue and cursor are committed atomically.
     function seedInitialSnapshot(userId) {
       const state = stateFor(userId);
       if (state.initialSnapshotQueued) return true;
       if (!Array.isArray(state.bootstrapMutations)) state.bootstrapMutations = buildBootstrapMutations();
-      const cursor = Math.max(0, Number(state.bootstrapCursor) || 0);
+      let cursor = Math.max(0, Number(state.bootstrapCursor) || 0);
       const capacity = Math.max(0, MAX_QUEUE - state.queue.length);
-      const batch = state.bootstrapMutations.slice(cursor, cursor + capacity);
+      const queuedKeys = new Set(state.queue.map((entry) => bootstrapOperationKey(entry.mutation)).filter(Boolean));
+      const batch = [];
+      while (cursor < state.bootstrapMutations.length && batch.length < capacity) {
+        const mutation = state.bootstrapMutations[cursor++];
+        const key = bootstrapOperationKey(mutation);
+        if (key && queuedKeys.has(key)) continue;
+        if (key) queuedKeys.add(key);
+        batch.push(mutation);
+      }
       batch.forEach((mutation) => state.queue.push({
         operationId: makeUuid(), createdAt: Date.now(), attempts: 0,
         mutation: sanitizeMutation(mutation)
       }));
-      state.bootstrapCursor = cursor + batch.length;
+      state.bootstrapCursor = cursor;
       const complete = state.bootstrapCursor >= state.bootstrapMutations.length;
       if (complete) {
         state.initialSnapshotQueued = true;
