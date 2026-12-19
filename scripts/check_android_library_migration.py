@@ -29,6 +29,7 @@ checks = {
     "Android first snapshot includes existing favourites": "tracks.filter { it.isFavorite }" in PRODUCER and "favoriteForUser(userId, track, isFavorite = true)" in PRODUCER,
     "Android first snapshot includes playlists and memberships": "getAllPlaylistsOnce()" in PRODUCER and "getAllCrossRefsOnce()" in PRODUCER and "playlistItemForUser(userId, playlist, membership, track)" in PRODUCER,
     "Android first snapshot includes qualified history": "getEligibleEventsForLibrarySync()" in PRODUCER and "historyForUser(userId, event, track)" in PRODUCER,
+    "Android first snapshot bounds history to the recent 200": "getEligibleEventsForLibrarySync()" in STATS and "ORDER BY startedAt DESC LIMIT 200" in STATS,
     "Android bootstrap uses provider-validated metadata snapshots": "LibrarySyncSnapshotFactory.playlistItem(playlist, membership, track)" in PRODUCER and "LibrarySyncSnapshotFactory.history(event, track)" in PRODUCER,
     "manual push bootstraps before draining": "libraryOutboxProducer.bootstrapExistingLibrary(account.userId)" in REPOSITORY and REPOSITORY.index("libraryOutboxProducer.bootstrapExistingLibrary(account.userId)") < REPOSITORY.index("librarySyncClient.pushPending("),
     "sync inbox table created": "CREATE TABLE IF NOT EXISTS library_sync_inbox" in DB,
