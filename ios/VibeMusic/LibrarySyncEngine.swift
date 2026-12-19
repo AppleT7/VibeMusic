@@ -729,12 +729,16 @@ final class LibrarySyncEngine {
     private func pullPage(
         userId: String, state: inout VMCollectionSyncState, limit: Int
     ) async throws -> Int {
-        // Keep prior inbox entries durable while continuing to collect bounded pages.
+        // Leave room for the incoming page; a full durable inbox is returned to AppStore
+        // for persistence/acknowledgement instead of failing before it can be drained.
+        let availableCapacity = maxInbox - state.inbox.count
+        guard availableCapacity > 0 else { return 0 }
+        let boundedLimit = max(1, min(limit, availableCapacity))
         let result = try await getRows(
             "user_library_changes",
             select: "server_revision,entity_type,entity_id,operation,payload,created_at",
             filters: ["user_id": "eq." + userId, "server_revision": "gt." + String(state.lastServerRevision)],
-            extra: ["order": "server_revision.asc", "limit": String(limit)],
+            extra: ["order": "server_revision.asc", "limit": String(boundedLimit)],
             userId: userId
         )
         var previous = state.lastServerRevision
