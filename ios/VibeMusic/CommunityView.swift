@@ -386,15 +386,13 @@ struct PublishTrackSheet: View {
         }
         .onChange(of: coverItem) { item in
             guard let item = item else { return }
-            Task {
+            Task { @MainActor in
                 if let data = try? await item.loadTransferable(type: Data.self) {
-                    await MainActor.run {
-                        coverData = data
-                        let kind = detectImageKind(data)
-                        coverExt = kind.ext
-                        coverMime = kind.mime
-                        store.showToast("Обложка выбрана")
-                    }
+                    coverData = data
+                    let kind = detectImageKind(data)
+                    coverExt = kind.ext
+                    coverMime = kind.mime
+                    store.showToast("Обложка выбрана")
                 }
             }
         }

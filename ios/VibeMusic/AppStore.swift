@@ -22,7 +22,6 @@ final class AppStore: ObservableObject {
     // Account
     @Published var isLoggedIn: Bool = false
     @Published var profile: VMProfile? = nil
-    @Published var offlineId: String = OfflineIdentity.current
     @Published var authStep: AuthStep? = nil
     @Published var authError: String = ""
     @Published var authBusy: Bool = false
@@ -252,7 +251,6 @@ final class AppStore: ObservableObject {
             if !p.avatarUrl.isEmpty { obj["avatarUrl"] = p.avatarUrl }
         } else {
             obj["id"] = "local_guest"
-            obj["publicId"] = offlineId
             obj["username"] = "vibemusic_guest"
             obj["displayName"] = "Гость VibeMusic"
             obj["bio"] = ""
@@ -267,19 +265,7 @@ final class AppStore: ObservableObject {
         showToast(label)
     }
 
-    func saveConnection(url: String, key: String) async throws {
-        let cleanUrl = url.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        let cleanKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard cleanUrl.hasPrefix("http://") || cleanUrl.hasPrefix("https://") else { throw vmError("URL должен начинаться с https://") }
-        guard cleanKey.count >= 20 else { throw vmError("Ключ слишком короткий") }
-        AppConfig.saveConnection(url: cleanUrl, key: cleanKey)
-        api.clearSession()
-        isLoggedIn = false
-        profile = nil
-        resetSocial()
-        try await api.testConnection()
-        showToast("Подключение к Supabase работает")
-    }
+
 
     // MARK: Charts & search
 

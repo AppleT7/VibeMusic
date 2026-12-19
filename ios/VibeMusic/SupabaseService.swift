@@ -82,7 +82,7 @@ final class SupabaseService {
 
     private func baseURL() throws -> String {
         guard AppConfig.isConfigured else {
-            throw vmError("Supabase не настроен. Укажите URL и publishable/anon key в «Ещё → Подключение Supabase».")
+            throw vmError("Сервис временно недоступен. Проверьте интернет и повторите.")
         }
         return AppConfig.supabaseURL
     }

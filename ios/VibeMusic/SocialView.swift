@@ -72,9 +72,6 @@ struct SocialView: View {
                 }
                 .buttonStyle(.plain)
             }
-            Text("Ваш локальный ID: \(store.offlineId)")
-                .font(.system(size: 11))
-                .foregroundColor(store.theme.mutedColor)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .vmCard()

@@ -86,7 +86,7 @@ struct HomeView: View {
             Text("Аккаунт VibeMusic")
                 .font(.system(size: 16, weight: .bold))
                 .foregroundColor(store.theme.textColor)
-            Text("Вход по Email + паролю с обязательным кодом 2FA на почту. Ваш локальный ID: \(store.offlineId).")
+            Text("Вход по почте и паролю с кодом подтверждения на почту.")
                 .font(.system(size: 12))
                 .foregroundColor(store.theme.mutedColor)
             HStack(spacing: 8) {

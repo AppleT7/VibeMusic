@@ -5,7 +5,6 @@ import UIKit
 struct MoreView: View {
     @EnvironmentObject var store: AppStore
     @State private var showEditProfile = false
-    @State private var showConnection = false
     @State private var confirmDelete = false
 
     var body: some View {
@@ -33,7 +32,6 @@ struct MoreView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                connectionRow
                 supportRow
                 aboutCard
                 if store.isLoggedIn {
@@ -71,7 +69,7 @@ struct MoreView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                Text("VibeMusic \(AppConfig.appVersion) • iOS • ID: \(store.profile?.publicId ?? store.offlineId)")
+                Text("VibeMusic \(AppConfig.appVersion) • iOS")
                     .font(.system(size: 11))
                     .foregroundColor(store.theme.mutedColor)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -86,9 +84,6 @@ struct MoreView: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showEditProfile) {
             EditProfileSheet().environmentObject(store)
-        }
-        .sheet(isPresented: $showConnection) {
-            ConnectionSheet().environmentObject(store)
         }
         .confirmationDialog(
             "Удалить аккаунт VibeMusic?",
@@ -185,7 +180,7 @@ struct MoreView: View {
                 Text("Гостевой режим")
                     .font(.system(size: 17, weight: .bold))
                     .foregroundColor(store.theme.textColor)
-                Text("Слушайте чарты и ищите музыку без аккаунта. Войдите, чтобы получить ID \(store.offlineId) → аккаунт с VM-XXXXXX, друзей, чат, отправку треков и тем.")
+                Text("Слушайте чарты и ищите музыку без аккаунта. Войдите, чтобы получить профиль VM-XXXXXX, друзей и чат.")
                     .font(.system(size: 12))
                     .foregroundColor(store.theme.mutedColor)
                     .fixedSize(horizontal: false, vertical: true)
@@ -214,9 +209,6 @@ struct MoreView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                Text("Локальный ID: \(store.offlineId)")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundColor(store.theme.mutedColor)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -254,18 +246,6 @@ struct MoreView: View {
         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(store.theme.lineColor, lineWidth: 1))
     }
 
-    private var connectionRow: some View {
-        Button {
-            showConnection = true
-        } label: {
-            menuRow(
-                icon: "server.rack",
-                title: "Подключение Supabase",
-                subtitle: AppConfig.isConfigured ? "Настроено • проверить и сменить" : "Не настроено • укажите URL и ключ"
-            )
-        }
-        .buttonStyle(.plain)
-    }
 
     private var supportRow: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -288,15 +268,29 @@ struct MoreView: View {
                 }
                 Spacer()
             }
-            Link(destination: AppConfig.supportTelegramURL) {
-                Label("@VAYRO012", systemImage: "link")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(Color.black)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 9)
-                    .background(store.theme.accentColor)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            HStack(spacing: 8) {
+                Link(destination: AppConfig.supportTelegramURL) {
+                    Label("@VAYRO012", systemImage: "link")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(Color.black)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(store.theme.accentColor)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                Link(destination: AppConfig.donateURL) {
+                    Label("Поддержать", systemImage: "heart.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(Color.black)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(Color(red: 0.96, green: 0.45, blue: 0.71))
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
             }
+            Text("Добровольная поддержка разработки VibeMusic")
+                .font(.system(size: 10))
+                .foregroundColor(store.theme.mutedColor)
         }
         .padding(11)
         .background(store.theme.cardColor)
@@ -476,13 +470,11 @@ struct EditProfileSheet: View {
         }
         .onChange(of: avatarItem) { item in
             guard let item = item else { return }
-            Task {
+            Task { @MainActor in
                 if let data = try? await item.loadTransferable(type: Data.self) {
                     let isPng = data.count >= 4 && data[data.startIndex] == 0x89 && data[data.startIndex + 1] == 0x50
-                    await MainActor.run {
-                        avatarData = data
-                        avatarExt = isPng ? "png" : "jpg"
-                    }
+                    avatarData = data
+                    avatarExt = isPng ? "png" : "jpg"
                 }
             }
         }
@@ -539,125 +531,6 @@ struct EditProfileSheet: View {
             } catch {
                 busy = false
                 errorText = error.localizedDescription
-            }
-        }
-    }
-}
-
-struct ConnectionSheet: View {
-    @EnvironmentObject var store: AppStore
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var url = ""
-    @State private var key = ""
-    @State private var busy = false
-    @State private var errorText = ""
-    @State private var loaded = false
-
-    var body: some View {
-        ZStack {
-            VMBackground()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text("Подключение Supabase")
-                            .font(.system(size: 20, weight: .heavy))
-                            .foregroundColor(store.theme.textColor)
-                        Spacer()
-                        Button {
-                            dismiss()
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 24))
-                                .foregroundColor(store.theme.mutedColor)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    Text("Укажите Project URL и publishable/anon key вашего Supabase-проекта. Значения хранятся только на этом устройстве и переопределяют настройки сборки. В публичной сборке подключение уже вшито на этапе CI.")
-                        .font(.system(size: 12))
-                        .foregroundColor(store.theme.mutedColor)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("Project URL")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(store.theme.mutedColor)
-                        TextField("https://xxxx.supabase.co", text: $url)
-                            .keyboardType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled(true)
-                            .padding(11)
-                            .background(store.theme.surfaceColor)
-                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(store.theme.lineColor, lineWidth: 1))
-                            .foregroundColor(store.theme.textColor)
-                    }
-
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("Publishable / anon key")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(store.theme.mutedColor)
-                        SecureField("sb_publishable_… или eyJ…", text: $key)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled(true)
-                            .padding(11)
-                            .background(store.theme.surfaceColor)
-                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(store.theme.lineColor, lineWidth: 1))
-                            .foregroundColor(store.theme.textColor)
-                    }
-
-                    if !errorText.isEmpty { ErrorBanner(text: errorText) }
-
-                    Button {
-                        busy = true
-                        errorText = ""
-                        Task {
-                            do {
-                                try await store.saveConnection(url: url, key: key)
-                                busy = false
-                                dismiss()
-                            } catch {
-                                busy = false
-                                errorText = error.localizedDescription
-                            }
-                        }
-                    } label: {
-                        PrimaryButtonLabel(title: busy ? "Проверка…" : "Сохранить и проверить", systemImage: "network")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(store.theme.accentColor)
-                    .disabled(busy)
-                    if busy { LoadingRow() }
-
-                    Button {
-                        AppConfig.resetConnection()
-                        url = AppConfig.supabaseURL
-                        key = AppConfig.supabaseAnonKey
-                        store.showToast("Сброшены локальные переопределения")
-                    } label: {
-                        Text("Сбросить переопределения")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(store.theme.mutedColor)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
-                    }
-                    .buttonStyle(.plain)
-
-                    Text("Текущий статус: \(AppConfig.isConfigured ? "настроено" : "не настроено")")
-                        .font(.system(size: 11))
-                        .foregroundColor(store.theme.mutedColor)
-                }
-                .padding(16)
-            }
-        }
-        .presentationDetents([.large])
-        .preferredColorScheme(.dark)
-        .onAppear {
-            if !loaded {
-                loaded = true
-                url = AppConfig.supabaseURL
-                key = AppConfig.supabaseAnonKey
             }
         }
     }
