@@ -877,6 +877,8 @@ create table if not exists public.user_library_history (
     user_id uuid not null references auth.users(id) on delete cascade,
     track_id uuid not null,
     played_at timestamptz not null,
+    listened_ms bigint not null default 0 check (listened_ms between 0 and 86400000),
+    completed boolean not null default false,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
     deleted_at timestamptz,
