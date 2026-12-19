@@ -40,7 +40,7 @@ class LibrarySyncOutboxProducer(
         val now = System.currentTimeMillis()
 
         if (isFavorite) {
-            dao.enqueue(
+            enqueueIfMissing(
                 outbox(
                     userId = userId,
                     entityType = "track",
@@ -52,7 +52,7 @@ class LibrarySyncOutboxProducer(
                 )
             )
         }
-        dao.enqueue(
+        enqueueIfMissing(
             outbox(
                 userId = userId,
                 entityType = "favorite",
@@ -89,7 +89,7 @@ class LibrarySyncOutboxProducer(
         previousName?.trim()?.takeIf { it.isNotBlank() }?.let {
             payload.put("previous_name", it.take(80))
         }
-        dao.enqueue(
+        enqueueIfMissing(
             outbox(
                 userId = userId,
                 entityType = "playlist",
@@ -123,7 +123,7 @@ class LibrarySyncOutboxProducer(
         val mapping = dao.getMapping(userId, snapshot.track.provider, snapshot.track.providerTrackId)
 
         if (!deleted) {
-            dao.enqueue(
+            enqueueIfMissing(
                 outbox(
                     userId = userId,
                     entityType = "track",
@@ -134,7 +134,7 @@ class LibrarySyncOutboxProducer(
                     baseRevision = mapping?.serverRevision
                 )
             )
-            dao.enqueue(
+            enqueueIfMissing(
                 outbox(
                     userId = userId,
                     entityType = "playlist",
@@ -153,7 +153,7 @@ class LibrarySyncOutboxProducer(
             .put("provider", snapshot.track.provider)
             .put("provider_track_id", snapshot.track.providerTrackId)
             .put("position", snapshot.position)
-        dao.enqueue(
+        enqueueIfMissing(
             outbox(
                 userId = userId,
                 entityType = "playlist_item",
@@ -183,7 +183,7 @@ class LibrarySyncOutboxProducer(
             .put("listened_ms", snapshot.listenedMs)
             .put("completed", snapshot.completed)
 
-        dao.enqueue(
+        enqueueIfMissing(
             outbox(
                 userId = userId,
                 entityType = "track",
@@ -194,7 +194,7 @@ class LibrarySyncOutboxProducer(
                 baseRevision = mapping?.serverRevision
             )
         )
-        dao.enqueue(
+        enqueueIfMissing(
             outbox(
                 userId = userId,
                 entityType = "history_event",
@@ -261,6 +261,17 @@ class LibrarySyncOutboxProducer(
             }
             queuedRecords
         }
+    }
+
+    private suspend fun enqueueIfMissing(operation: LibrarySyncOutboxEntity) {
+        if (dao.hasPendingOperation(
+                userId = operation.userId,
+                entityType = operation.entityType,
+                entityId = operation.entityId,
+                operation = operation.operation
+            )
+        ) return
+        dao.enqueue(operation)
     }
 
     private fun trackPayload(snapshot: LibraryTrackSyncSnapshot): JSONObject =
