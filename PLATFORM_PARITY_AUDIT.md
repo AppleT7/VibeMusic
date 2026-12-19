@@ -58,7 +58,7 @@ The `guard_community_track_update` trigger preserves a limited set of protected 
 
 The current Android client also PATCHes absolute `plays_count` / `likes_count` values directly from `SupabaseSocialClient.updateCloudCommunityStats`. Those writes are non-atomic and can overwrite newer counts during concurrent activity. The same broad UPDATE policy currently permits them, but the access model should not depend on allowing arbitrary users to edit arbitrary track rows.
 
-**Required remediation before public rollout:** restrict row UPDATE to the track owner and authorized moderators/admins; move play-count increments and per-user likes to narrowly scoped server-side RPCs (or equivalent controlled operations); represent likes per user rather than trusting a client-supplied aggregate; and add SQL integration tests proving that a second account cannot alter another user's track content or moderation fields. Preserve intended moderation functionality. No production SQL has been changed by this audit.
+**Branch remediation prepared:** the migration now restricts row UPDATE to the track owner or moderators/admins, grants clients UPDATE only on ordinary content columns, moves play increments and per-user likes into scoped RPCs, and moves moderation into a role-checked RPC. The Android client was updated to use those RPCs and load the signed-in user's like state. The same secure policy/RPC definitions were added to the fresh-install `supabase_schema.sql`. The migration has not been applied to the live Supabase project, and the RLS scenarios still need two-account integration tests before this is safe to release. Legacy aggregate like counts are retained; historical per-user likes cannot be reconstructed from the old aggregate counter.
 
 ### P1 — Persistence and data safety
 
@@ -107,5 +107,6 @@ The current Android client also PATCHes absolute `plays_count` / `likes_count` v
 - Prepared `.github/workflows/cross-platform-ci.yml` for future PR/push checks; not yet executed.
 - Runtime/device tests: not yet performed.
 - Security issue: the broad authenticated UPDATE policy on community tracks is confirmed by source review; remediation and live RLS testing remain outstanding.
-- Supabase schema changes: none applied.
-- Application feature code changes: none; this branch contains audit documentation and CI infrastructure only.
+- Supabase: an incremental migration is prepared at `supabase/migrations/20261219_community_track_write_security.sql`; it is not applied to the live project. `supabase_schema.sql` now includes the secure equivalent for fresh installations.
+- Application code: Android community play/like/moderation writes now call scoped RPCs; user-specific community likes are fetched through RLS. No Android UI, playback, library or player-reference behaviour was changed.
+- Build/runtime tests: not yet executed. The audit branch could not be cloned in this environment, and GitHub will not run the new PR workflow until its definition is on the default branch. The migration requires live RLS testing with two accounts.
