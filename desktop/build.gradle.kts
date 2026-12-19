@@ -82,7 +82,7 @@ compose.desktop {
 
         jvmArgs += listOf(
             "-Dfile.encoding=UTF-8",
-            "-Dapple.awt.application.name=VibeMusic"
+            "-Dapple.awt.application.name=${if (stagingDistribution) "VibeMusic STAGING" else "VibeMusic"}"
         )
         if (stagingDistribution) {
             jvmArgs += "-Dvibemusic.staging=true"
