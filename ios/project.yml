@@ -12,6 +12,7 @@ settings:
     IPHONEOS_DEPLOYMENT_TARGET: "16.0"
     MARKETING_VERSION: "1.2.0"
     CURRENT_PROJECT_VERSION: "2"
+    VM_APP_DISPLAY_NAME: "VibeMusic"
 
 targets:
   VibeMusic:
