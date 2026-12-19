@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Static guard for Android Room migration 6 -> 7 identity columns."""
+"""Static and SQLite-fixture checks for Android Room migration 6 -> 7."""
 from pathlib import Path
 import re
+import sqlite3
+import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/AppDatabase.kt").read_text(encoding="utf-8")
@@ -9,7 +11,7 @@ PLAYLIST = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/PlaylistEntit
 STATS = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/StatsAndQueueEntities.kt").read_text(encoding="utf-8")
 
 checks = {
-    "Room version advanced to 7": bool(re.search(r"version\s*=\s*7\s*,", DB)),
+    "Room version advanced to 7": bool(re.search(r"version\\s*=\\s*7\\s*,", DB)),
     "6->7 migration declared": "Migration(6, 7)" in DB,
     "6->7 migration registered": "MIGRATION_6_7)" in DB,
     "playlist UUID backfill": "UPDATE playlists SET syncId = ? WHERE id = ?" in DB,
@@ -18,16 +20,88 @@ checks = {
     "playlist unique UUID index": "index_playlists_syncId" in DB,
     "playlist-item unique UUID index": "index_playlist_tracks_syncId" in DB,
     "play-event unique UUID index": "index_play_events_syncId" in DB,
-    "playlist UUID entity default": bool(re.search(r"val syncId: String = UUID\.randomUUID\(\)\.toString\(\)", PLAYLIST)),
-    "play-event UUID entity default": bool(re.search(r"val syncId: String = UUID\.randomUUID\(\)\.toString\(\)", STATS)),
-    "playlist SQL default declared": '@ColumnInfo(defaultValue = "''")' in PLAYLIST,
-    "play-event SQL default declared": '@ColumnInfo(defaultValue = "''")' in STATS,
+    "playlist UUID entity default": bool(re.search(r"val syncId: String = UUID\\.randomUUID\\(\\)\\.toString\\(\\)", PLAYLIST)),
+    "play-event UUID entity default": bool(re.search(r"val syncId: String = UUID\\.randomUUID\\(\\)\\.toString\\(\\)", STATS)),
+    "two playlist UUID SQL defaults": PLAYLIST.count("@ColumnInfo(defaultValue = \"''\")") == 2,
+    "play-event UUID SQL default": '@ColumnInfo(defaultValue = "''")' in STATS,
     "old playlist numeric primary key retained": "val id: Long = 0" in PLAYLIST,
     "old play-event numeric primary key retained": "val id: Long = 0" in STATS,
     "old cross-reference composite primary key retained": 'primaryKeys = ["playlistId", "trackId"]' in PLAYLIST,
+    "backfill reads rows before updating": "val playlistIds = mutableListOf<Long>()" in DB
+        and "val playlistItems = mutableListOf<Pair<Long, Long>>()" in DB
+        and "val playEventIds = mutableListOf<Long>()" in DB,
 }
 for label, ok in checks.items():
     print(("PASS" if ok else "FAIL") + ": " + label)
 if not all(checks.values()):
     raise SystemExit(1)
-print("Android Room 6->7 migration source checks passed.")
+
+# Execute an equivalent additive/backfill sequence against representative v6 tables.
+# This checks data preservation and uniqueness; the Android CI build separately
+# compiles the actual Room migration implementation.
+connection = sqlite3.connect(":memory:")
+connection.executescript("""
+CREATE TABLE playlists (
+    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    coverUri TEXT,
+    createdAt INTEGER NOT NULL
+);
+CREATE TABLE playlist_tracks (
+    playlistId INTEGER NOT NULL,
+    trackId INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    addedAt INTEGER NOT NULL,
+    PRIMARY KEY (playlistId, trackId)
+);
+CREATE TABLE play_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+    trackId INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    artist TEXT NOT NULL,
+    startedAt INTEGER NOT NULL,
+    listenedMs INTEGER NOT NULL,
+    completed INTEGER NOT NULL
+);
+INSERT INTO playlists(id, name, description, coverUri, createdAt) VALUES
+    (7, 'Road', '', NULL, 100), (19, 'Focus', '', NULL, 200);
+INSERT INTO playlist_tracks(playlistId, trackId, position, addedAt) VALUES
+    (7, 101, 0, 100), (7, 102, 1, 101), (19, 103, 0, 200);
+INSERT INTO play_events(id, trackId, title, artist, startedAt, listenedMs, completed) VALUES
+    (11, 101, 'A', 'Artist', 100, 30000, 0),
+    (12, 102, 'B', 'Artist', 200, 45000, 1);
+""")
+connection.executescript("""
+ALTER TABLE playlists ADD COLUMN syncId TEXT NOT NULL DEFAULT '';
+ALTER TABLE playlist_tracks ADD COLUMN syncId TEXT NOT NULL DEFAULT '';
+ALTER TABLE play_events ADD COLUMN syncId TEXT NOT NULL DEFAULT '';
+""")
+playlist_ids = [row[0] for row in connection.execute("SELECT id FROM playlists").fetchall()]
+for row_id in playlist_ids:
+    connection.execute("UPDATE playlists SET syncId = ? WHERE id = ?", (str(uuid.uuid4()), row_id))
+playlist_items = connection.execute("SELECT playlistId, trackId FROM playlist_tracks").fetchall()
+for playlist_id, track_id in playlist_items:
+    connection.execute(
+        "UPDATE playlist_tracks SET syncId = ? WHERE playlistId = ? AND trackId = ?",
+        (str(uuid.uuid4()), playlist_id, track_id),
+    )
+event_ids = [row[0] for row in connection.execute("SELECT id FROM play_events").fetchall()]
+for row_id in event_ids:
+    connection.execute("UPDATE play_events SET syncId = ? WHERE id = ?", (str(uuid.uuid4()), row_id))
+connection.executescript("""
+CREATE UNIQUE INDEX index_playlists_syncId ON playlists(syncId);
+CREATE UNIQUE INDEX index_playlist_tracks_syncId ON playlist_tracks(syncId);
+CREATE UNIQUE INDEX index_play_events_syncId ON play_events(syncId);
+""")
+
+assert connection.execute("SELECT id, name FROM playlists ORDER BY id").fetchall() == [(7, "Road"), (19, "Focus")]
+assert connection.execute("SELECT playlistId, trackId, position FROM playlist_tracks ORDER BY playlistId, position").fetchall() == [
+    (7, 101, 0), (7, 102, 1), (19, 103, 0)
+]
+assert connection.execute("SELECT id, trackId FROM play_events ORDER BY id").fetchall() == [(11, 101), (12, 102)]
+for table in ("playlists", "playlist_tracks", "play_events"):
+    values = [row[0] for row in connection.execute(f"SELECT syncId FROM {table}").fetchall()]
+    assert all(values) and len(values) == len(set(values)), f"{table} UUID backfill is incomplete or duplicated"
+
+print("Android Room 6->7 SQLite fixture migration checks passed.")
