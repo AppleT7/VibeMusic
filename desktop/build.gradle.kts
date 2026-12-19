@@ -130,8 +130,12 @@ tasks.register("packageAppImageFile") {
     dependsOn("packageAppImage")
     doLast {
         val mainDir = layout.buildDirectory.dir("compose/binaries/main").get().asFile
-        val sourceAppDir = File(mainDir, "app/$appDistributionName")
-        check(sourceAppDir.isDirectory) { "App image not found at $sourceAppDir (run packageAppImage first)" }
+        val sourceAppDir = listOf(
+            File(mainDir, "app/$appDistributionName"),
+            File(mainDir, "app/VibeMusic"),
+            File(mainDir, "app/$desktopPackageName")
+        ).firstOrNull { it.isDirectory }
+            ?: error("App image not found in $mainDir/app (run packageAppImage first)")
 
         val outDir = File(mainDir, "appimage")
         outDir.mkdirs()
