@@ -603,10 +603,19 @@
       for (const change of pending) {
         assertSameAccount(userId);
         applyChange(userId, change);
-        state.inbox = state.inbox.filter((entry) => Number(entry.server_revision) !== Number(change.server_revision));
-        state.appliedRevisions.push(Number(change.server_revision));
-        if (state.appliedRevisions.length > MAX_INBOX) state.appliedRevisions = state.appliedRevisions.slice(-MAX_INBOX);
-        if (!persist(userId, state)) throw new Error('Could not persist the applied cloud change');
+
+        // Update the in-memory acknowledgement only after the durable sync-state write succeeds.
+        const previousInbox = state.inbox;
+        const previousAppliedRevisions = state.appliedRevisions;
+        state.inbox = previousInbox.filter(
+          (entry) => Number(entry.server_revision) !== Number(change.server_revision)
+        );
+        state.appliedRevisions = previousAppliedRevisions.concat(Number(change.server_revision)).slice(-MAX_INBOX);
+        if (!persist(userId, state)) {
+          state.inbox = previousInbox;
+          state.appliedRevisions = previousAppliedRevisions;
+          throw new Error('Could not persist the applied cloud change');
+        }
         applied++;
       }
       return applied;
