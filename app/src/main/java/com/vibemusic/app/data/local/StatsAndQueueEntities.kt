@@ -8,6 +8,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
@@ -57,6 +58,15 @@ data class TrackStatRow(
 interface StatsDao {
     @Insert
     suspend fun insertEvent(event: PlayEventEntity): Long
+
+    @Update
+    suspend fun updateEvent(event: PlayEventEntity)
+
+    @Delete
+    suspend fun deleteEvent(event: PlayEventEntity)
+
+    @Query("SELECT * FROM play_events WHERE syncId = :syncId LIMIT 1")
+    suspend fun getEventBySyncId(syncId: String): PlayEventEntity?
 
     @Query("SELECT * FROM play_events WHERE startedAt >= :sinceMs AND (listenedMs >= 15000 OR completed = 1) ORDER BY startedAt DESC")
     suspend fun getEventsSince(sinceMs: Long): List<PlayEventEntity>

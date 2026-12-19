@@ -104,6 +104,9 @@ interface LibrarySyncDao {
     @Query("SELECT * FROM library_track_mappings WHERE userId = :userId AND localTrackId = :localTrackId")
     suspend fun getMappingForLocalTrack(userId: String, localTrackId: Long): LibraryTrackMappingEntity?
 
+    @Query("SELECT * FROM library_track_mappings WHERE userId = :userId AND cloudTrackId = :cloudTrackId LIMIT 1")
+    suspend fun getMappingByCloudTrackId(userId: String, cloudTrackId: String): LibraryTrackMappingEntity?
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertMapping(mapping: LibraryTrackMappingEntity): Long
 
@@ -124,4 +127,7 @@ interface LibrarySyncDao {
 
     @Query("DELETE FROM library_sync_outbox WHERE userId = :userId AND operationId = :operationId")
     suspend fun acknowledge(userId: String, operationId: String): Int
+
+    @Query("DELETE FROM library_sync_outbox WHERE userId = :userId AND entityType = :entityType AND entityId = :entityId AND status = 'pending'")
+    suspend fun discardPendingEntity(userId: String, entityType: String, entityId: String): Int
 }

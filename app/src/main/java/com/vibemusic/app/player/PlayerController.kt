@@ -313,10 +313,13 @@ class PlayerController(
 
     fun playQueue(tracks: List<TrackEntity>, startIndex: Int = 0) {
         val mc = controller ?: return
-        if (tracks.isEmpty()) return
+        val playable = tracks.withIndex().filter { it.value.source != com.vibemusic.app.data.local.TrackSource.SYNCED }
+        if (playable.isEmpty()) return
+        val selected = playable.firstOrNull { it.index >= startIndex } ?: playable.first()
+        val playableTracks = playable.map { it.value }
+        val safeIndex = playable.indexOf(selected)
         flushActiveListenSession(completed = false)
-        val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
-        val mediaItems = tracks.map { track ->
+        val mediaItems = playableTracks.map { track ->
             val key = trackKey(track)
             trackMap[key] = track
             trackToMediaItem(key, track)
@@ -327,8 +330,8 @@ class PlayerController(
         mc.play()
         _uiState.value = _uiState.value.copy(loopPointAMs = null, loopPointBMs = null)
         syncFromPlayer(mc)
-        startActiveListenSession(tracks[safeIndex], true)
-        onTrackStarted(tracks[safeIndex])
+        startActiveListenSession(playableTracks[safeIndex], true)
+        onTrackStarted(playableTracks[safeIndex])
     }
 
     fun smartShufflePlay(tracks: List<TrackEntity>) {
@@ -447,6 +450,7 @@ class PlayerController(
     }
 
     fun playNext(track: TrackEntity) {
+        if (track.source == com.vibemusic.app.data.local.TrackSource.SYNCED) return
         val mc = controller ?: return
         val key = trackKey(track)
         trackMap[key] = track
@@ -461,6 +465,7 @@ class PlayerController(
     }
 
     fun addToQueue(track: TrackEntity) {
+        if (track.source == com.vibemusic.app.data.local.TrackSource.SYNCED) return
         val mc = controller ?: return
         val key = trackKey(track)
         trackMap[key] = track

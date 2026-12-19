@@ -20,6 +20,7 @@ import com.vibemusic.app.data.local.PlaylistEntity
 import com.vibemusic.app.data.local.PlaylistWithTracks
 import com.vibemusic.app.data.local.SavedQueueEntity
 import com.vibemusic.app.data.local.TrackEntity
+import com.vibemusic.app.data.local.TrackSource
 import com.vibemusic.app.data.local.TrackMetadataCleaner
 import com.vibemusic.app.data.prefs.AppBgPreset
 import com.vibemusic.app.data.prefs.AppFontStyle
@@ -113,7 +114,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     private fun handleNeedFallbackTrack(current: TrackEntity?, forward: Boolean) {
-        val all = allTracks.value
+        val all = allTracks.value.filter { it.source != TrackSource.SYNCED }
         val pool = all.filter { it.uri != current?.uri }
         if (pool.isNotEmpty()) {
             val flowList: List<TrackEntity> = if (forward) {
@@ -146,7 +147,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val dailyMixes: StateFlow<List<DailyMix>> = allTracks
-        .map { DailyMixGenerator.generate(it) }
+        .map { tracks -> DailyMixGenerator.generate(tracks.filter { it.source != TrackSource.SYNCED }) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val favoriteTracks: StateFlow<List<TrackEntity>> = repository.favoriteTracks
@@ -455,17 +456,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playTracks(tracks: List<TrackEntity>, startIndex: Int = 0) {
-        playerController.playQueue(tracks, startIndex)
+        viewModelScope.launch {
+            val resolved = repository.resolvePlayableTracks(tracks)
+            if (resolved.isEmpty()) {
+                _messages.tryEmit("Эти треки ещё не загружены на это устройство")
+                return@launch
+            }
+            val resolvedStart = resolved.indexOfFirst { it.first >= startIndex }.takeIf { it >= 0 } ?: 0
+            playerController.playQueue(resolved.map { it.second }, resolvedStart)
+        }
     }
 
     fun playNext(track: TrackEntity) {
-        playerController.playNext(track)
-        _messages.tryEmit("«${track.title}» будет следующим")
+        viewModelScope.launch {
+            val playable = repository.resolvePlayableTracks(listOf(track)).firstOrNull()?.second
+            if (playable == null) {
+                _messages.tryEmit("Сначала загрузите этот трек на устройство")
+                return@launch
+            }
+            playerController.playNext(playable)
+            _messages.tryEmit("«" + playable.title + "» будет следующим")
+        }
     }
 
     fun addToQueue(track: TrackEntity) {
-        playerController.addToQueue(track)
-        _messages.tryEmit("Добавлено в очередь: ${track.title}")
+        viewModelScope.launch {
+            val playable = repository.resolvePlayableTracks(listOf(track)).firstOrNull()?.second
+            if (playable == null) {
+                _messages.tryEmit("Сначала загрузите этот трек на устройство")
+                return@launch
+            }
+            playerController.addToQueue(playable)
+            _messages.tryEmit("Добавлено в очередь: " + playable.title)
+        }
     }
 
     fun toggleFavorite(track: TrackEntity) {

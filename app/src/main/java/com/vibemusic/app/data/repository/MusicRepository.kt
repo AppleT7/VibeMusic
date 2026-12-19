@@ -27,6 +27,7 @@ import com.vibemusic.app.data.remote.ChartsClient
 import com.vibemusic.app.data.remote.DiscoveryCategory
 import com.vibemusic.app.data.remote.GenreDiscoveryClient
 import com.vibemusic.app.data.remote.LyricsClient
+import com.vibemusic.app.data.remote.LibraryTrackIdentityResolver
 import com.vibemusic.app.data.remote.MetadataEnricher
 import com.vibemusic.app.data.remote.Mp4SidxMerger
 import com.vibemusic.app.data.remote.MusicVideoResolver
@@ -88,6 +89,25 @@ class MusicRepository(
 
     fun observePlaylist(playlistId: Long): Flow<PlaylistWithTracks?> =
         playlistDao.observePlaylistWithTracks(playlistId)
+
+    /**
+     * Resolve metadata-only cloud entries to downloaded local copies by exact provider ID.
+     * No title/artist matching or synthetic playable URL is used.
+     */
+    suspend fun resolvePlayableTracks(tracks: List<TrackEntity>): List<Pair<Int, TrackEntity>> {
+        val downloaded = trackDao.getAllTracksOnce().filter { it.source == TrackSource.DOWNLOADED }
+        return tracks.mapIndexedNotNull { index, track ->
+            if (track.source != TrackSource.SYNCED) index to track
+            else {
+                val identity = LibraryTrackIdentityResolver.fromDownloadedTrack(track)
+                    ?: return@mapIndexedNotNull null
+                val match = downloaded.firstOrNull {
+                    LibraryTrackIdentityResolver.fromDownloadedTrack(it) == identity
+                } ?: return@mapIndexedNotNull null
+                index to match
+            }
+        }
+    }
 
     suspend fun scanDeviceMusic(): Int {
         val hiddenUris = prefs.getHiddenUris()
@@ -366,7 +386,8 @@ class MusicRepository(
         val cKey = TrackMetadataCleaner.coreTitleKey(cleanTitle, cleanArtist)
         if (cKey.isBlank()) return null
         return list.firstOrNull { item ->
-            TrackMetadataCleaner.coreTitleKey(item.title, item.artist) == cKey &&
+            item.source != TrackSource.SYNCED &&
+                TrackMetadataCleaner.coreTitleKey(item.title, item.artist) == cKey &&
                 (artistsCompatible(item.artist, cleanArtist) ||
                     (item.source == TrackSource.LOCAL && item.artworkUri?.contains("/meta_") == true && !hasEmbeddedArtistTag(item.filePath)))
         }

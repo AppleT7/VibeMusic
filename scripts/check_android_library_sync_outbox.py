@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static + SQLite-fixture guard for Android Room sync outbox migration 7 -> 8."""
+"""Static + SQLite-fixture guard for Android Room sync push, pull and apply paths."""
 from pathlib import Path
 import sqlite3
 
@@ -8,6 +8,10 @@ DB = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/AppDatabase.kt").re
 ENTITIES = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/LibrarySyncEntities.kt").read_text(encoding="utf-8")
 SNAPSHOTS = (ROOT / "app/src/main/java/com/vibemusic/app/data/remote/LibrarySyncSnapshotFactory.kt").read_text(encoding="utf-8")
 SYNC_CLIENT = (ROOT / "app/src/main/java/com/vibemusic/app/data/remote/SupabaseLibrarySyncClient.kt").read_text(encoding="utf-8")
+APPLIER = (ROOT / "app/src/main/java/com/vibemusic/app/data/repository/LibrarySyncInboxApplier.kt").read_text(encoding="utf-8")
+TRACKS = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/TrackEntity.kt").read_text(encoding="utf-8")
+PLAYER = (ROOT / "app/src/main/java/com/vibemusic/app/player/PlayerController.kt").read_text(encoding="utf-8")
+MUSIC = (ROOT / "app/src/main/java/com/vibemusic/app/data/repository/MusicRepository.kt").read_text(encoding="utf-8")
 PRODUCER = (ROOT / "app/src/main/java/com/vibemusic/app/data/repository/LibrarySyncOutboxProducer.kt").read_text(encoding="utf-8")
 
 checks = {
@@ -59,6 +63,15 @@ checks = {
     "Supabase uploader never serializes local paths, stream URLs or auth secrets": all(x not in SYNC_CLIENT for x in ("filePath", "localPath", "streamUrl", "audioUrl", "refreshToken", "service_role")),
     "history payload matches server listening metadata": all(x in PRODUCER for x in ('"played_at"', '"listened_ms"', '"completed"')),
     "nullable artwork is serialized as non-null text": '.put("artwork_url", snapshot.artworkUrl.orEmpty())' in PRODUCER,
+    "Room inbox applier supports every synced collection entity": all(x in APPLIER for x in ('"track"', '"favorite"', '"playlist"', '"playlist_item"', '"history_event"')),
+    "Room inbox changes and acknowledgements are applied in one transaction": "db.withTransaction" in APPLIER and "markChangeApplied" in APPLIER,
+    "Room inbox applier validates account ownership": 'payload.optString("user_id") == userId' in APPLIER and "change.userId == accountId" in APPLIER,
+    "cloud-only tracks are metadata-only SYNCED rows": "source = TrackSource.SYNCED" in APPLIER and 'filePath = ""' in APPLIER and "vibemusic-sync://" in APPLIER,
+    "identity resolution rejects non-provider matching": "fromDownloadedRemoteId(provider, providerTrackId)" in APPLIER and "coreTitleKey" not in APPLIER,
+    "downloaded remote ID feed excludes metadata placeholders": "source = 'DOWNLOADED'" in (ROOT / "app/src/main/java/com/vibemusic/app/data/local/TrackDao.kt").read_text(encoding="utf-8"),
+    "metadata-only rows are blocked from playback queue": "TrackSource.SYNCED" in PLAYER and "playable.isEmpty()" in PLAYER,
+    "playback resolves synced rows only by provider identity": "resolvePlayableTracks" in MUSIC and "LibraryTrackIdentityResolver.fromDownloadedTrack(it) == identity" in MUSIC,
+    "normal download duplicate search ignores metadata-only rows": "item.source != TrackSource.SYNCED" in MUSIC,
 }
 for label, ok in checks.items():
     print(("PASS" if ok else "FAIL") + ": " + label)

@@ -6,7 +6,9 @@ import androidx.room.PrimaryKey
 
 enum class TrackSource {
     LOCAL,
-    DOWNLOADED
+    DOWNLOADED,
+    // Metadata-only row mirrored from another signed-in device; never a playable source.
+    SYNCED
 }
 
 @Entity(tableName = "tracks")

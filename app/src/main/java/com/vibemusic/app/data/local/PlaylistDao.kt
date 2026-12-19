@@ -28,8 +28,17 @@ interface PlaylistDao {
     @Delete
     suspend fun deletePlaylist(playlist: PlaylistEntity)
 
+    @Query("SELECT * FROM playlists WHERE syncId = :syncId LIMIT 1")
+    suspend fun getPlaylistBySyncId(syncId: String): PlaylistEntity?
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun addTrackToPlaylist(crossRef: PlaylistTrackCrossRef)
+
+    @Update
+    suspend fun updateCrossRef(crossRef: PlaylistTrackCrossRef)
+
+    @Query("SELECT * FROM playlist_tracks WHERE syncId = :syncId LIMIT 1")
+    suspend fun getCrossRefBySyncId(syncId: String): PlaylistTrackCrossRef?
 
     @Query("SELECT * FROM playlist_tracks WHERE trackId = :trackId")
     suspend fun getCrossRefsForTrack(trackId: Long): List<PlaylistTrackCrossRef>

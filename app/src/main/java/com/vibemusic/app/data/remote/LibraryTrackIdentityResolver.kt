@@ -20,7 +20,7 @@ object LibraryTrackIdentityResolver {
     private val youtubeVideoId = Regex("^[A-Za-z0-9_-]{11}$")
 
     fun fromDownloadedTrack(track: TrackEntity): LibraryTrackIdentity? {
-        if (track.source != TrackSource.DOWNLOADED) return null
+        if (track.source != TrackSource.DOWNLOADED && track.source != TrackSource.SYNCED) return null
         return fromDownloadedRemoteId(track.remoteProvider, track.remoteId)
     }
 

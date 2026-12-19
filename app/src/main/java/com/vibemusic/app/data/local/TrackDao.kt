@@ -34,7 +34,7 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE remoteId = :remoteId LIMIT 1")
     suspend fun getByRemoteId(remoteId: String): TrackEntity?
 
-    @Query("SELECT remoteId FROM tracks WHERE remoteId IS NOT NULL")
+    @Query("SELECT remoteId FROM tracks WHERE remoteId IS NOT NULL AND source = 'DOWNLOADED'")
     fun observeDownloadedRemoteIds(): Flow<List<String>>
 
     @Query("SELECT * FROM tracks WHERE id = :id LIMIT 1")
