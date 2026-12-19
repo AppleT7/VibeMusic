@@ -264,7 +264,7 @@ class LibrarySyncOutboxProducer(
     }
 
     private suspend fun enqueueIfMissing(operation: LibrarySyncOutboxEntity) {
-        if (dao.hasPendingOperation(
+        if (dao.hasUnacknowledgedOperation(
                 userId = operation.userId,
                 entityType = operation.entityType,
                 entityId = operation.entityId,
