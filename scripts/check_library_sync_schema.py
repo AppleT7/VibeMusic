@@ -10,10 +10,23 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = ROOT / "supabase/migrations/20261219_library_sync_foundation.sql"
+MIGRATION = ROOT / "supabase/migrations/20261219200444_library_sync_foundation.sql"
 SCHEMA = ROOT / "supabase_schema.sql"
 STAGING_WORKFLOW = ROOT / ".github/workflows/library-sync-staging.yml"
 STAGING_TEST = ROOT / "scripts/test_library_sync_staging.py"
+
+MIGRATIONS_DIR = ROOT / "supabase/migrations"
+migration_files = sorted(MIGRATIONS_DIR.glob("*.sql"))
+migration_versions: list[str] = []
+for migration_file in migration_files:
+    match = re.match(r"^(\\d{14})_", migration_file.name)
+    if not match:
+        raise SystemExit(
+            f"Migration filename must start with a unique 14-digit timestamp: {migration_file.name}"
+        )
+    migration_versions.append(match.group(1))
+if len(migration_versions) != len(set(migration_versions)):
+    raise SystemExit("Supabase migration timestamps must be unique")
 
 migration = MIGRATION.read_text(encoding="utf-8")
 schema = SCHEMA.read_text(encoding="utf-8")
@@ -67,7 +80,7 @@ schema_foundation_body = schema_foundation_body.replace(
 if migration_body != schema_foundation_body:
     raise SystemExit("Library-sync foundation migration and bootstrap schema have drifted")
 
-PERFORMANCE_MIGRATION = ROOT / "supabase/migrations/20261219_library_sync_policy_performance.sql"
+PERFORMANCE_MIGRATION = ROOT / "supabase/migrations/20261219200516_library_sync_policy_performance.sql"
 performance_migration = PERFORMANCE_MIGRATION.read_text(encoding="utf-8")
 performance_policies = re.findall(
     r"create\s+policy\b.*?;",
