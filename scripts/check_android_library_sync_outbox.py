@@ -11,13 +11,20 @@ SYNC_CLIENT = (ROOT / "app/src/main/java/com/vibemusic/app/data/remote/SupabaseL
 PRODUCER = (ROOT / "app/src/main/java/com/vibemusic/app/data/repository/LibrarySyncOutboxProducer.kt").read_text(encoding="utf-8")
 
 checks = {
-    "Room version 9": "version = 9" in DB,
-    "8->9 migration registered": "MIGRATION_8_9)" in DB,
+    "Room version 10": "version = 10" in DB,
+    "8->9 migration registered": "MIGRATION_8_9, MIGRATION_9_10" in DB,
+    "9->10 migration declared": "Migration(9, 10)" in DB,
+    "9->10 migration registered": "MIGRATION_9_10)" in DB,
     "7->8 migration declared": "Migration(7, 8)" in DB,
-    "7->8 migration registered": "MIGRATION_7_8, MIGRATION_8_9" in DB,
+    "7->8 migration registered": "MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10" in DB,
     "sync-state table created": "CREATE TABLE IF NOT EXISTS library_sync_state" in DB,
     "provider mapping table created": "CREATE TABLE IF NOT EXISTS library_track_mappings" in DB,
     "outbox table created": "CREATE TABLE IF NOT EXISTS library_sync_outbox" in DB,
+    "change inbox table created": "CREATE TABLE IF NOT EXISTS library_sync_inbox" in DB,
+    "change inbox index created": "index_library_sync_inbox_userId_appliedAt_serverRevision" in DB,
+    "change inbox entity exists": "data class LibrarySyncInboxEntity" in ENTITIES,
+    "change inbox account/revision primary key": 'primaryKeys = ["userId", "serverRevision"]' in ENTITIES,
+    "pending inbox reads are account-scoped and ordered": "WHERE userId = :userId AND appliedAt IS NULL ORDER BY serverRevision ASC" in ENTITIES,
     "mapping unique index created": "index_library_track_mappings_userId_localTrackId" in DB,
     "outbox pending index created": "index_library_sync_outbox_userId_status_createdAt" in DB,
     "outbox entity index created": "index_library_sync_outbox_userId_entityType" in DB,
@@ -42,6 +49,8 @@ checks = {
     "Supabase uploader handles all queued entity types": all(x in SYNC_CLIENT for x in ('"track"', '"favorite"', '"playlist"', '"playlist_item"', '"history_event"')),
     "Supabase uploader includes listening session fields": all(x in SYNC_CLIENT for x in ('"listened_ms"', '"completed"')),
     "Supabase uploader scopes database filters by current user": '"user_id=eq.' in SYNC_CLIENT,
+    "change feed pull is account-scoped and cursor-based": '&user_id=eq.' in SYNC_CLIENT and '&server_revision=gt.$cursor' in SYNC_CLIENT,
+    "change page is staged before cursor advance": "db.withTransaction {\n                    dao.stageChanges(staged)" in SYNC_CLIENT and "dao.advanceCursor(accountId, previousRevision" in SYNC_CLIENT,
     "playlist rename outbox stores the expected previous name": '"previous_name"' in PRODUCER,
     "playlist rename uses compare-and-swap instead of blind overwrite": '&name=eq.' in SYNC_CLIENT and "previousName" in SYNC_CLIENT,
     "stale playlist and membership tombstones are not silently restored": "stale upload was blocked" in SYNC_CLIENT,
@@ -166,3 +175,45 @@ rolled_back = cursor_db.execute(
 assert rolled_back == 0
 assert cursor_db.execute("SELECT lastServerRevision FROM library_sync_state WHERE userId='user-a'").fetchone() == (31,)
 print("Android library-sync cursor monotonicity SQLite fixture check passed.")
+
+
+# Durable inbox fixture: pages from different accounts cannot overlap or leak.
+inbox_db = sqlite3.connect(":memory:")
+inbox_db.execute("""
+CREATE TABLE library_sync_inbox (
+  userId TEXT NOT NULL,
+  serverRevision INTEGER NOT NULL,
+  entityType TEXT NOT NULL,
+  entityId TEXT NOT NULL,
+  operation TEXT NOT NULL,
+  payloadJson TEXT NOT NULL,
+  receivedAt INTEGER NOT NULL,
+  appliedAt INTEGER,
+  PRIMARY KEY(userId, serverRevision)
+)
+""")
+inbox_db.executemany(
+    "INSERT INTO library_sync_inbox VALUES(?,?,?,?,?,?,?,?)",
+    [
+        ("user-a", 1, "favorite", "track-a", "upsert", "{}", 10, None),
+        ("user-a", 2, "playlist", "playlist-a", "upsert", "{}", 11, None),
+        ("user-b", 1, "favorite", "track-b", "upsert", "{}", 12, None),
+    ],
+)
+assert inbox_db.execute(
+    "SELECT serverRevision FROM library_sync_inbox WHERE userId=? AND appliedAt IS NULL ORDER BY serverRevision",
+    ("user-a",),
+).fetchall() == [(1,), (2,)]
+assert inbox_db.execute(
+    "SELECT entityId FROM library_sync_inbox WHERE userId=? AND serverRevision=1",
+    ("user-b",),
+).fetchone() == ("track-b",)
+try:
+    inbox_db.execute(
+        "INSERT INTO library_sync_inbox VALUES(?,?,?,?,?,?,?,?)",
+        ("user-a", 1, "favorite", "other", "delete", "{}", 20, None),
+    )
+    raise AssertionError("An account revision must be unique in the durable inbox")
+except sqlite3.IntegrityError:
+    pass
+print("Android durable sync inbox account isolation fixture checks passed.")
