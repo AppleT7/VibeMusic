@@ -14,6 +14,7 @@ import com.vibemusic.app.data.remote.CloudAuthSession
 import com.vibemusic.app.data.remote.CloudSignUpResult
 import com.vibemusic.app.data.remote.EmailDomainValidator
 import com.vibemusic.app.data.remote.SupabaseSocialClient
+import com.vibemusic.app.data.remote.SupabaseLibrarySyncClient
 import com.vibemusic.app.data.remote.TrackVerificationResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
