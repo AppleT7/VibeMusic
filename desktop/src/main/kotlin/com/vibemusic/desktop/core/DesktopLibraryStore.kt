@@ -252,6 +252,130 @@ object DesktopLibrarySyncBootstrap {
     }
 }
 
+/**
+ * Three-way merge for a Desktop sync that ran while the user kept editing or playing.
+ * Remote results are applied to the baseline snapshot; local changes since that snapshot
+ * are then overlaid without resurrecting remotely deleted entities.
+ */
+object DesktopLibrarySyncMerge {
+    private fun trackKey(track: DesktopTrackRecord): String {
+        val snapshot = DesktopSyncTrackSnapshot.from(track)
+        return if (snapshot != null) {
+            "provider|" + snapshot.provider + "|" + snapshot.providerTrackId
+        } else {
+            "local|" + track.id
+        }
+    }
+
+    private fun eventKey(track: DesktopTrackRecord): String =
+        DesktopLibraryIds.canonicalUuid(track.eventId)?.let { "event|" + it } ?: "local|" + track.id
+
+    private fun mergeRecord(remote: DesktopTrackRecord, local: DesktopTrackRecord): DesktopTrackRecord =
+        remote.copy(
+            localPath = local.localPath,
+            webpageUrl = local.webpageUrl,
+            artworkSource = local.artworkSource ?: remote.artworkSource,
+            source = local.source.ifBlank { remote.source }
+        )
+
+    private fun mergeTrackRows(
+        baseline: List<DesktopTrackRecord>,
+        local: List<DesktopTrackRecord>,
+        remote: List<DesktopTrackRecord>,
+        key: (DesktopTrackRecord) -> String
+    ): List<DesktopTrackRecord> {
+        val baselineByKey = baseline.associateBy(key)
+        val localByKey = local.associateBy(key)
+        val removed = baselineByKey.keys - localByKey.keys
+        val merged = remote.filterNot { key(it) in removed }.toMutableList()
+
+        local.forEach { localRow ->
+            val rowKey = key(localRow)
+            val baselineRow = baselineByKey[rowKey]
+            val remoteIndex = merged.indexOfFirst { key(it) == rowKey }
+            when {
+                baselineRow == null && remoteIndex < 0 -> merged.add(localRow)
+                baselineRow != null && remoteIndex >= 0 ->
+                    merged[remoteIndex] = mergeRecord(merged[remoteIndex], localRow)
+                // A remotely deleted baseline row stays deleted. Do not resurrect it merely
+                // because a stale local copy still exists at the end of the network request.
+            }
+        }
+        return merged
+    }
+
+    private fun membershipKey(track: DesktopTrackRecord): String =
+        DesktopLibraryIds.canonicalUuid(track.membershipId)?.let { "membership|" + it }
+            ?: "track|" + trackKey(track)
+
+    private fun mergePlaylists(
+        baseline: List<DesktopPlaylist>,
+        local: List<DesktopPlaylist>,
+        remote: List<DesktopPlaylist>
+    ): List<DesktopPlaylist> {
+        val baselineById = baseline.associateBy { it.id }
+        val localById = local.associateBy { it.id }
+        val removed = baselineById.keys - localById.keys
+        val merged = remote.filterNot { it.id in removed }.toMutableList()
+
+        local.forEach { localPlaylist ->
+            val baselinePlaylist = baselineById[localPlaylist.id]
+            val remoteIndex = merged.indexOfFirst { it.id == localPlaylist.id }
+            if (baselinePlaylist == null) {
+                if (remoteIndex < 0) merged.add(localPlaylist)
+                return@forEach
+            }
+            if (remoteIndex < 0) return@forEach
+
+            val remotePlaylist = merged[remoteIndex]
+            val baselineItems = baselinePlaylist.tracks.associateBy(::membershipKey)
+            val localItems = localPlaylist.tracks.associateBy(::membershipKey)
+            val removedItems = baselineItems.keys - localItems.keys
+            val tracks = remotePlaylist.tracks.filterNot { membershipKey(it) in removedItems }.toMutableList()
+
+            localPlaylist.tracks.forEach { localTrack ->
+                val itemKey = membershipKey(localTrack)
+                val baselineTrack = baselineItems[itemKey]
+                val remoteItemIndex = tracks.indexOfFirst { membershipKey(it) == itemKey }
+                when {
+                    baselineTrack == null && remoteItemIndex < 0 -> tracks.add(localTrack)
+                    baselineTrack != null && remoteItemIndex >= 0 ->
+                        tracks[remoteItemIndex] = mergeRecord(tracks[remoteItemIndex], localTrack)
+                }
+            }
+            tracks.sortWith(compareBy<DesktopTrackRecord> { it.position }.thenBy { it.membershipId.orEmpty() })
+            merged[remoteIndex] = remotePlaylist.copy(
+                name = if (localPlaylist.name != baselinePlaylist.name) localPlaylist.name else remotePlaylist.name,
+                tracks = tracks,
+                updatedAt = maxOf(remotePlaylist.updatedAt, localPlaylist.updatedAt)
+            )
+        }
+        return merged
+    }
+
+    fun merge(
+        baseline: DesktopLibraryData,
+        latestLocal: DesktopLibraryData,
+        syncedRemote: DesktopLibraryData
+    ): DesktopLibraryData {
+        val favorites = mergeTrackRows(
+            baseline.favorites, latestLocal.favorites, syncedRemote.favorites, ::trackKey
+        )
+        val playlists = mergePlaylists(
+            baseline.playlists, latestLocal.playlists, syncedRemote.playlists
+        )
+        val history = mergeTrackRows(
+            baseline.history, latestLocal.history, syncedRemote.history, ::eventKey
+        ).sortedByDescending { it.playedAt }.take(200)
+        return syncedRemote.copy(
+            favorites = favorites,
+            playlists = playlists,
+            history = history,
+            syncStates = latestLocal.syncStates
+        )
+    }
+}
+
 class DesktopLibraryStore(
     private val file: File = File(System.getProperty("user.home"), ".vibemusic/library.json")
 ) {
