@@ -60,10 +60,36 @@ data class LibrarySyncOutboxEntity(
     val status: String = "pending"
 )
 
+@Entity(
+    tableName = "library_sync_inbox",
+    primaryKeys = ["userId", "serverRevision"],
+    indices = [Index(value = ["userId", "appliedAt", "serverRevision"])]
+)
+data class LibrarySyncInboxEntity(
+    val userId: String,
+    val serverRevision: Long,
+    val entityType: String,
+    val entityId: String,
+    val operation: String,
+    val payloadJson: String,
+    val receivedAt: Long = System.currentTimeMillis(),
+    val appliedAt: Long? = null
+)
+
 @Dao
 interface LibrarySyncDao {
     @Query("SELECT * FROM library_sync_state WHERE userId = :userId")
     suspend fun getState(userId: String): LibrarySyncStateEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun stageChanges(changes: List<LibrarySyncInboxEntity>): List<Long>
+
+    @Query("SELECT * FROM library_sync_inbox WHERE userId = :userId AND appliedAt IS NULL ORDER BY serverRevision ASC LIMIT :limit")
+    suspend fun getUnappliedChanges(userId: String, limit: Int): List<LibrarySyncInboxEntity>
+
+    @Query("UPDATE library_sync_inbox SET appliedAt = :appliedAt WHERE userId = :userId AND serverRevision = :revision AND appliedAt IS NULL")
+    suspend fun markChangeApplied(userId: String, revision: Long, appliedAt: Long): Int
+
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertStateIfAbsent(state: LibrarySyncStateEntity): Long
