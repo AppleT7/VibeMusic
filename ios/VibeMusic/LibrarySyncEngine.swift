@@ -320,15 +320,18 @@ final class LibrarySyncEngine {
             }
         }
 
+        var appliedThroughRevision = state.inbox.map { $0.serverRevision }.max()
         for _ in 0..<max(1, min(maxPages, 20)) {
             let count = try await pullPage(userId: userId, state: &state, limit: max(1, min(pageSize, 500)))
             if count == 0 { break }
             pulled += count
-            // applyInbox replays the durable inbox; count only the newly pulled page here.
+            // Apply only newly pulled revisions; keep earlier inbox rows durable until AppStore acknowledges.
             _ = try await applyInbox(
                 userId: userId, state: &state,
-                favorites: &nextFavorites, playlists: &nextPlaylists, history: &nextHistory
+                favorites: &nextFavorites, playlists: &nextPlaylists, history: &nextHistory,
+                afterRevision: appliedThroughRevision
             )
+            appliedThroughRevision = state.inbox.map { $0.serverRevision }.max() ?? appliedThroughRevision
             applied += count
             if count < max(1, min(pageSize, 500)) { break }
         }
@@ -775,10 +778,13 @@ final class LibrarySyncEngine {
     private func applyInbox(
         userId: String, state: inout VMCollectionSyncState,
         favorites: inout [VMTrack], playlists: inout [VMPlaylist],
-        history: inout [VMPlayHistoryEntry]
+        history: inout [VMPlayHistoryEntry],
+        afterRevision: Int64? = nil
     ) async throws -> Int {
-        guard !state.inbox.isEmpty else { return 0 }
-        let pending = state.inbox.sorted { $0.serverRevision < $1.serverRevision }
+        let pending = state.inbox
+            .filter { afterRevision == nil || $0.serverRevision > afterRevision! }
+            .sorted { $0.serverRevision < $1.serverRevision }
+        guard !pending.isEmpty else { return 0 }
         var nextFavorites = favorites
         var nextPlaylists = playlists
         var nextHistory = history
