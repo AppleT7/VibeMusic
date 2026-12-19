@@ -207,7 +207,7 @@ final class AppStore: ObservableObject {
 
         let baselineByID = Dictionary(uniqueKeysWithValues: baselinePlaylists.map { ($0.id, $0) })
         let localByID = Dictionary(uniqueKeysWithValues: localPlaylists.map { ($0.id, $0) })
-        let removedPlaylistIDs = Set(baselineByID.keys).subtracting(localByID.keys)
+        let removedPlaylistIDs = Set(baselineByID.keys).subtracting(Set(localByID.keys))
         var mergedPlaylists = remotePlaylists.filter { !removedPlaylistIDs.contains($0.id) }
         for local in localPlaylists {
             guard let baseline = baselineByID[local.id] else {
@@ -226,7 +226,7 @@ final class AppStore: ObservableObject {
             let localMemberships = Dictionary(uniqueKeysWithValues: local.tracks.compactMap { track in
                 track.membershipId.map { ($0, track) }
             })
-            let removed = Set(baseMemberships.keys).subtracting(localMemberships.keys)
+            let removed = Set(baseMemberships.keys).subtracting(Set(localMemberships.keys))
             merged.tracks.removeAll { track in
                 guard let id = track.membershipId else { return false }
                 return removed.contains(id)
