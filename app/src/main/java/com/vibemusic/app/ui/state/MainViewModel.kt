@@ -291,6 +291,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isSocialLoading = MutableStateFlow(false)
     val isSocialLoading: StateFlow<Boolean> = _isSocialLoading.asStateFlow()
 
+    private val _isLibrarySyncing = MutableStateFlow(false)
+    val isLibrarySyncing: StateFlow<Boolean> = _isLibrarySyncing.asStateFlow()
+
     private val _socialError = MutableStateFlow<String?>(null)
     val socialError: StateFlow<String?> = _socialError.asStateFlow()
 
@@ -1809,6 +1812,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         socialRepository.observeMessages(peerId)
 
     fun exportProfileCode(): String = socialRepository.exportProfileCode()
+
+    fun syncLibrary() {
+        if (_isLibrarySyncing.value) return
+        viewModelScope.launch {
+            val account = accountState.value
+            if (!account.isCloudAccount || !account.isCloudConfigured) {
+                _messages.tryEmit("Сначала войдите в облачный аккаунт и настройте Supabase")
+                return@launch
+            }
+            if (!_isOnline.value) {
+                _messages.tryEmit("Для синхронизации медиатеки нужно подключение к интернету")
+                return@launch
+            }
+
+            _isLibrarySyncing.value = true
+            try {
+                socialRepository.syncLibraryOnce()
+                    .onSuccess { summary ->
+                        val details = mutableListOf(
+                            "отправлено ${summary.pushed}",
+                            "получено ${summary.applied}"
+                        )
+                        if (summary.pushQueueRemaining) details += "часть очереди ещё ожидает отправки"
+                        if (summary.blockedOperations > 0) {
+                            details += "заблокировано операций: ${summary.blockedOperations}"
+                        }
+                        if (summary.pullLimitReached) details += "получение продолжится при следующем запуске"
+                        _messages.tryEmit("Синхронизация медиатеки: ${details.joinToString(", ")}")
+                    }
+                    .onFailure { failure ->
+                        _messages.tryEmit(
+                            "Не удалось синхронизировать медиатеку: " +
+                                (failure.localizedMessage ?: "ошибка сети или сервера")
+                        )
+                    }
+            } catch (failure: Throwable) {
+                _messages.tryEmit(
+                    "Не удалось синхронизировать медиатеку: " +
+                        (failure.localizedMessage ?: "неизвестная ошибка")
+                )
+            } finally {
+                _isLibrarySyncing.value = false
+            }
+        }
+    }
 
     fun configureSupabase(url: String, anonKey: String) {
         viewModelScope.launch {
