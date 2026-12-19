@@ -211,9 +211,13 @@ class LibrarySyncOutboxProducer(
      * account's first manual sync. The account marker and all outbox rows are committed
      * in one Room transaction, so retries cannot repeat a partial bootstrap.
      */
-    suspend fun bootstrapExistingLibrary(): Int {
-        val userId = activeUserId() ?: return 0
+    suspend fun bootstrapExistingLibrary(userId: String): Int {
+        val accountId = userId.trim().lowercase().takeIf { it.isNotBlank() } ?: return 0
+        check(activeUserId()?.trim()?.equals(accountId, ignoreCase = true) == true) {
+            "Account changed before the initial library snapshot was queued"
+        }
         return db.withTransaction {
+            val userId = accountId
             val syncDao = db.librarySyncDao()
             syncDao.insertStateIfAbsent(LibrarySyncStateEntity(userId = userId))
             val currentState = syncDao.getState(userId)
