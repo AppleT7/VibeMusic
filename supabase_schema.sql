@@ -436,10 +436,19 @@ create policy "Authenticated users upload community tracks"
     with check (auth.uid() = uploader_id);
 
 drop policy if exists "Anyone can update play/like stats or owner edit" on public.community_tracks;
-create policy "Anyone can update play/like stats or owner edit"
-    on public.community_tracks for update
-    to anon, authenticated
-    using (true);
+drop policy if exists "Owners and moderators update community tracks" on public.community_tracks;
+create policy "Owners and moderators update community tracks"
+    on public.community_tracks
+    for update
+    to authenticated
+    using (
+        auth.uid() = uploader_id
+        or public.is_moderator_or_admin()
+    )
+    with check (
+        auth.uid() = uploader_id
+        or public.is_moderator_or_admin()
+    );
 
 drop policy if exists "Owners delete own community tracks" on public.community_tracks;
 create policy "Owners delete own community tracks"
@@ -535,7 +544,7 @@ grant select on public.reserved_artists to anon, authenticated;
 grant select, insert, update, delete on public.friendships to authenticated;
 grant select, insert, update, delete on public.messages to authenticated;
 grant select on public.community_tracks to anon, authenticated;
-grant insert, update, delete on public.community_tracks to authenticated;
+grant insert, delete on public.community_tracks to authenticated;
 grant select, insert on public.track_reports to authenticated;
 
 -- 9. Self-service Full Account Deletion RPC
@@ -581,6 +590,20 @@ create policy "Owners and moderators update community tracks"
         auth.uid() = uploader_id
         or public.is_moderator_or_admin()
     );
+
+-- Prevent client-side writes to aggregate counters, uploader identity and
+-- moderation fields. Track owners retain the ordinary content-edit fields;
+-- moderation and counters are changed only by the RPCs below.
+revoke update on public.community_tracks from anon, authenticated;
+grant update (
+    title,
+    genre,
+    description,
+    social_link,
+    duration_ms,
+    audio_url,
+    cover_url
+) on public.community_tracks to authenticated;
 
 -- Likes are represented per authenticated user. Clients cannot write the
 -- aggregate count or impersonate another user's like state.
