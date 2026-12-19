@@ -212,7 +212,7 @@ class LibrarySyncOutboxProducer(
      * in one Room transaction, so retries cannot repeat a partial bootstrap.
      */
     suspend fun bootstrapExistingLibrary(userId: String): Int {
-        val accountId = userId.trim().lowercase().takeIf { it.isNotBlank() } ?: return 0
+        val accountId = userId.trim().takeIf { it.isNotBlank() } ?: return 0
         check(activeUserId()?.trim()?.equals(accountId, ignoreCase = true) == true) {
             "Account changed before the initial library snapshot was queued"
         }
