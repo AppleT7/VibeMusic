@@ -50,13 +50,13 @@ schema_foundation_body = schema_foundation_body.replace(
     "with check (auth.uid() = user_id)",
 )
 schema_foundation_body = schema_foundation_body.replace(
-    "create index if not exists idx_user_library_history_user_track\\n"
-    "    on public.user_library_history (user_id, track_id);\\n",
+    "create index if not exists idx_user_library_history_user_track\n"
+    "    on public.user_library_history (user_id, track_id);\n",
     "",
 )
 schema_foundation_body = schema_foundation_body.replace(
-    "create index if not exists idx_user_library_playlist_items_user_track\\n"
-    "    on public.user_library_playlist_items (user_id, track_id);\\n",
+    "create index if not exists idx_user_library_playlist_items_user_track\n"
+    "    on public.user_library_playlist_items (user_id, track_id);\n",
     "",
 )
 if migration_body != schema_foundation_body:
@@ -65,18 +65,18 @@ if migration_body != schema_foundation_body:
 PERFORMANCE_MIGRATION = ROOT / "supabase/migrations/20261219_library_sync_policy_performance.sql"
 performance_migration = PERFORMANCE_MIGRATION.read_text(encoding="utf-8")
 performance_policies = re.findall(
-    r"create\\s+policy\\b.*?;",
+    r"create\s+policy\b.*?;",
     performance_migration,
     re.IGNORECASE | re.DOTALL,
 )
 schema_policies = re.findall(
-    r"create\\s+policy\\b.*?;",
+    r"create\s+policy\b.*?;",
     schema_block,
     re.IGNORECASE | re.DOTALL,
 )
 
 def normalize_sql(statement: str) -> str:
-    return re.sub(r"\\s+", " ", statement).strip().lower()
+    return re.sub(r"\s+", " ", statement).strip().lower()
 
 if len(performance_policies) != 17 or [
     normalize_sql(item) for item in performance_policies
@@ -85,16 +85,16 @@ if len(performance_policies) != 17 or [
 
 for policy in performance_policies:
     without_scalar_uid = re.sub(
-        r"\\(\\s*select\\s+auth\\.uid\\(\\)\\s*\\)",
+        r"\(\s*select\s+auth\.uid\(\)\s*\)",
         "",
         policy,
         flags=re.IGNORECASE,
     )
-    if re.search(r"\\bauth\\.uid\\s*\\(", without_scalar_uid, re.IGNORECASE):
+    if re.search(r"\bauth\.uid\s*\(", without_scalar_uid, re.IGNORECASE):
         raise SystemExit("A library-sync RLS policy uses a non-optimized direct auth.uid() call")
 
 performance_indexes = re.findall(
-    r"create\\s+index\\s+if\\s+not\\s+exists\\s+idx_user_library_(?:history_user_track|playlist_items_user_track)\\b.*?;",
+    r"create\s+index\s+if\s+not\s+exists\s+idx_user_library_(?:history_user_track|playlist_items_user_track)\b.*?;",
     performance_migration,
     re.IGNORECASE | re.DOTALL,
 )
