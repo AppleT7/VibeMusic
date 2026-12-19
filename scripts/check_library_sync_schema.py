@@ -54,6 +54,10 @@ required = (
     "user_library_changes",
     "stamp_user_library_revision",
     "append_user_library_change",
+    "old.deleted_at is not null",
+    "new.deleted_at is null",
+    "tg_table_name <> 'user_library_favorites'",
+    "Deleted library entities cannot be restored",
     "listened_ms bigint not null default 0",
     "completed boolean not null default false",
     "grant insert (id, track_id, played_at, listened_ms, completed)",
@@ -96,6 +100,9 @@ staging_required = (
     "deleted_at",
     "atexit.register(tombstone_created_rows)",
     "remember_for_cleanup",
+    "stale update unexpectedly resurrected",
+    "explicitly restored favorite",
+    '["delete", "upsert", "delete"]',
 )
 for token in staging_required:
     if token not in staging_test:
