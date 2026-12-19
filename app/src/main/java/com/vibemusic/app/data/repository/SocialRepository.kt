@@ -29,6 +29,7 @@ data class LibrarySyncSummary(
     val staged: Int,
     val applied: Int,
     val pushQueueRemaining: Boolean,
+    val blockedOperations: Int,
     val pullLimitReached: Boolean
 )
 
@@ -62,9 +63,14 @@ class SocialRepository(private val appContext: Context) {
      * Applies changes already staged in Room to the account-scoped metadata catalog.
      * This is manual only; it does not create playable tracks or download audio files.
      */
-    suspend fun applyStagedLibraryChanges(limit: Int = 100): Result<Int> {
+    suspend fun applyStagedLibraryChanges(
+        limit: Int = 100,
+        expectedUserId: String? = null
+    ): Result<Int> {
         val account = accountState.value
-        if (!account.isCloudAccount || !account.isCloudConfigured || account.userId.isBlank()) {
+        if (!account.isCloudAccount || !account.isCloudConfigured || account.userId.isBlank() ||
+            (expectedUserId != null && account.userId != expectedUserId)
+        ) {
             return Result.failure(IllegalStateException("Sign in to a configured cloud account first"))
         }
         return libraryInboxApplier.applyPending(account.userId, limit)
@@ -77,10 +83,14 @@ class SocialRepository(private val appContext: Context) {
      * This method is intentionally not scheduled automatically: production sync stays
      * disabled until the library migration is deployed and the pull/apply path is ready.
      */
-    suspend fun flushLibraryOutbox(limit: Int = 50): Result<Int> {
+    suspend fun flushLibraryOutbox(
+        limit: Int = 50,
+        expectedUserId: String? = null
+    ): Result<Int> {
         val account = accountState.value
         if (!account.isCloudAccount || !account.isCloudConfigured ||
-            account.userId.isBlank() || account.accessToken.isBlank()
+            account.userId.isBlank() || account.accessToken.isBlank() ||
+            (expectedUserId != null && account.userId != expectedUserId)
         ) {
             return Result.failure(IllegalStateException("Sign in to a configured cloud account first"))
         }
@@ -139,30 +149,33 @@ class SocialRepository(private val appContext: Context) {
             val safePushSize = pushBatchSize.coerceIn(1, 200)
             while (pushBatches < maxPushBatches.coerceIn(1, 200)) {
                 verifyAccount()
-                val count = flushLibraryOutbox(safePushSize).getOrThrow()
+                val count = flushLibraryOutbox(safePushSize, userId).getOrThrow()
                 pushed += count
                 pushBatches++
                 if (count < safePushSize) break
             }
             verifyAccount()
-            val pushQueueRemaining = db.librarySyncDao().getPending(userId, 1).isNotEmpty()
+            val syncDao = db.librarySyncDao()
+            val pushQueueRemaining = syncDao.getPending(userId, 1).isNotEmpty()
+            val blockedOperations = syncDao.getBlockedCount(userId)
 
             var staged = 0
             var applied = 0
             var pullPages = 0
-            var pullLimitReached = false
+            var lastPulledCount = 0
             val safePageSize = pullPageSize.coerceIn(1, 500)
             val pageLimit = maxPullPages.coerceIn(1, 200)
             while (pullPages < pageLimit) {
                 verifyAccount()
-                val count = stageLibraryChangePage(safePageSize).getOrThrow()
+                val count = stageLibraryChangePage(safePageSize, userId).getOrThrow()
                 if (count == 0) break
+                lastPulledCount = count
                 staged += count
-                applied += applyStagedLibraryChanges(safePageSize).getOrThrow()
+                applied += applyStagedLibraryChanges(safePageSize, userId).getOrThrow()
                 pullPages++
                 if (count < safePageSize) break
             }
-            if (pullPages == pageLimit) pullLimitReached = true
+            val pullLimitReached = pullPages == pageLimit && lastPulledCount == safePageSize
             verifyAccount()
             Result.success(
                 LibrarySyncSummary(
@@ -170,6 +183,7 @@ class SocialRepository(private val appContext: Context) {
                     staged = staged,
                     applied = applied,
                     pushQueueRemaining = pushQueueRemaining,
+                    blockedOperations = blockedOperations,
                     pullLimitReached = pullLimitReached
                 )
             )
@@ -182,10 +196,14 @@ class SocialRepository(private val appContext: Context) {
      * Stages one ordered server change page in Room. Visible collection rows are not
      * mutated here; the durable inbox is consumed by the follow-up Room applier.
      */
-    suspend fun stageLibraryChangePage(limit: Int = 100): Result<Int> {
+    suspend fun stageLibraryChangePage(
+        limit: Int = 100,
+        expectedUserId: String? = null
+    ): Result<Int> {
         val account = accountState.value
         if (!account.isCloudAccount || !account.isCloudConfigured ||
-            account.userId.isBlank() || account.accessToken.isBlank()
+            account.userId.isBlank() || account.accessToken.isBlank() ||
+            (expectedUserId != null && account.userId != expectedUserId)
         ) {
             return Result.failure(IllegalStateException("Sign in to a configured cloud account first"))
         }
