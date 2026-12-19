@@ -38,8 +38,8 @@ def canonical_uuid(value: str, label: str) -> str:
         raise RuntimeError(f"{label} must be a UUID") from exc
 
 
-def token_subject(token: str) -> str:
-    """Read the JWT sub claim for test-account matching; this does not verify the JWT."""
+def token_claims(token: str) -> dict[str, Any]:
+    """Read JWT claims for local safety checks; Supabase still verifies the signature."""
     parts = token.split(".")
     if len(parts) != 3:
         raise RuntimeError("A staging access token is not a JWT")
@@ -49,8 +49,10 @@ def token_subject(token: str) -> str:
     try:
         decoded = json.loads(base64.urlsafe_b64decode(payload.encode("ascii")))
     except Exception as exc:
-        raise RuntimeError("Could not read the staging access token subject") from exc
-    return canonical_uuid(str(decoded.get("sub", "")), "JWT sub")
+        raise RuntimeError("Could not read staging access token claims") from exc
+    if not isinstance(decoded, dict):
+        raise RuntimeError("Staging access token claims are not a JSON object")
+    return decoded
 
 
 class SupabaseRest:
@@ -138,8 +140,16 @@ def main() -> int:
     user_b = canonical_uuid(required_env("SUPABASE_STAGING_USER_B_ID"), "User B ID")
 
     check(user_a != user_b, "The two staging accounts must be different users")
-    check(token_subject(token_a) == user_a, "User A access token does not match User A ID")
-    check(token_subject(token_b) == user_b, "User B access token does not match User B ID")
+    claims_a = token_claims(token_a)
+    claims_b = token_claims(token_b)
+    check(claims_a.get("role") == "authenticated",
+          "User A must use an ordinary authenticated JWT; service-role tokens are forbidden")
+    check(claims_b.get("role") == "authenticated",
+          "User B must use an ordinary authenticated JWT; service-role tokens are forbidden")
+    check(canonical_uuid(str(claims_a.get("sub", "")), "User A JWT sub") == user_a,
+          "User A access token does not match User A ID")
+    check(canonical_uuid(str(claims_b.get("sub", "")), "User B JWT sub") == user_b,
+          "User B access token does not match User B ID")
 
     api = SupabaseRest(base_url, anon_key)
     test_id = uuid.uuid4()
