@@ -623,14 +623,14 @@ create or replace function public.reset_community_track_counters_before_insert()
 returns trigger
 language plpgsql
 set search_path = public, pg_temp
-as $
+as $$
 begin
     new.plays_count := 0;
     new.likes_count := 0;
     new.reports_count := 0;
     return new;
 end;
-$;
+$$;
 
 drop trigger if exists trg_community_track_counter_reset on public.community_tracks;
 create trigger trg_community_track_counter_reset
