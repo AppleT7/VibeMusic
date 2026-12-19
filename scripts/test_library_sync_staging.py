@@ -459,6 +459,25 @@ def main() -> int:
         check(len(updated) == 1 and updated[0].get("deleted_at"),
               f"Could not tombstone the staging {table} row")
 
+        if table == "user_library_favorites":
+            # Re-add only while the referenced track is still active.
+            restored_favorite = one(api.request(
+                token_a, "PATCH", "user_library_favorites",
+                filters={"track_id": "eq." + track_id},
+                select="track_id,deleted_at,server_revision",
+                body={"deleted_at": None},
+            ), "explicitly restored favorite")
+            check(restored_favorite.get("deleted_at") is None,
+                  "An explicit favourite add could not restore its tombstone")
+            favorite_redeleted = rows(api.request(
+                token_a, "PATCH", "user_library_favorites",
+                filters={"track_id": "eq." + track_id, "deleted_at": "is.null"},
+                select="track_id,deleted_at,server_revision",
+                body={"deleted_at": datetime.now(timezone.utc).isoformat()},
+            ))
+            check(len(favorite_redeleted) == 1 and favorite_redeleted[0].get("deleted_at"),
+                  "The explicitly restored favorite could not be tombstoned again")
+
     # A client may explicitly add a favourite again, but stale upserts must not
     # resurrect deleted tracks, playlists, memberships or history events.
     for table, row_id in (
@@ -485,23 +504,6 @@ def main() -> int:
         ), f"tombstoned {table}")
         check(still_deleted.get("deleted_at"),
               f"The stale update cleared the {table} tombstone")
-
-    restored_favorite = one(api.request(
-        token_a, "PATCH", "user_library_favorites",
-        filters={"track_id": "eq." + track_id},
-        select="track_id,deleted_at,server_revision",
-        body={"deleted_at": None},
-    ), "explicitly restored favorite")
-    check(restored_favorite.get("deleted_at") is None,
-          "An explicit favourite add could not restore its tombstone")
-    favorite_redeleted = rows(api.request(
-        token_a, "PATCH", "user_library_favorites",
-        filters={"track_id": "eq." + track_id, "deleted_at": "is.null"},
-        select="track_id,deleted_at,server_revision",
-        body={"deleted_at": datetime.now(timezone.utc).isoformat()},
-    ))
-    check(len(favorite_redeleted) == 1 and favorite_redeleted[0].get("deleted_at"),
-          "The explicitly restored favorite could not be tombstoned again")
 
     delete_feed = rows(api.request(
         token_a, "GET", "user_library_changes",
