@@ -459,6 +459,50 @@ def main() -> int:
         check(len(updated) == 1 and updated[0].get("deleted_at"),
               f"Could not tombstone the staging {table} row")
 
+    # A client may explicitly add a favourite again, but stale upserts must not
+    # resurrect deleted tracks, playlists, memberships or history events.
+    for table, row_id in (
+        ("user_library_playlist_items", item_id),
+        ("user_library_history", history_id),
+        ("user_library_playlists", playlist_id),
+        ("user_library_tracks", track_id),
+    ):
+        try:
+            api.request(
+                token_a, "PATCH", table,
+                filters={"id": "eq." + row_id},
+                select="id,deleted_at",
+                body={"deleted_at": None},
+            )
+            raise RuntimeError(f"A stale update unexpectedly resurrected {table}")
+        except ApiError as error:
+            check(error.status in (400, 409),
+                  f"Stale {table} resurrection failed for an unexpected reason")
+        still_deleted = one(api.request(
+            token_a, "GET", table,
+            filters={"id": "eq." + row_id},
+            select="id,deleted_at",
+        ), f"tombstoned {table}")
+        check(still_deleted.get("deleted_at"),
+              f"The stale update cleared the {table} tombstone")
+
+    restored_favorite = one(api.request(
+        token_a, "PATCH", "user_library_favorites",
+        filters={"track_id": "eq." + track_id},
+        select="track_id,deleted_at,server_revision",
+        body={"deleted_at": None},
+    ), "explicitly restored favorite")
+    check(restored_favorite.get("deleted_at") is None,
+          "An explicit favourite add could not restore its tombstone")
+    favorite_redeleted = rows(api.request(
+        token_a, "PATCH", "user_library_favorites",
+        filters={"track_id": "eq." + track_id, "deleted_at": "is.null"},
+        select="track_id,deleted_at,server_revision",
+        body={"deleted_at": datetime.now(timezone.utc).isoformat()},
+    ))
+    check(len(favorite_redeleted) == 1 and favorite_redeleted[0].get("deleted_at"),
+          "The explicitly restored favorite could not be tombstoned again")
+
     delete_feed = rows(api.request(
         token_a, "GET", "user_library_changes",
         filters={
@@ -489,6 +533,14 @@ def main() -> int:
             payload = row.get("payload") or {}
             check(payload.get("user_id") == user_a and payload.get("deleted_at"),
                   "A tombstone payload is missing its account ID or deleted_at timestamp")
+    favorite_events = [
+        row for row in delete_feed
+        if row["entity_type"] == "favorite" and str(row["entity_id"]) == track_id
+    ]
+    check([row["operation"] for row in favorite_events[-3:]] == ["delete", "upsert", "delete"],
+          "Explicit favourite restoration must emit delete, upsert, delete in order")
+    check((favorite_events[-2].get("payload") or {}).get("deleted_at") is None,
+          "Favourite restoration feed row did not clear deleted_at")
     delete_revisions = [int(row["server_revision"]) for row in delete_feed]
     check(delete_revisions == sorted(delete_revisions), "Tombstone revisions are not ordered")
 
