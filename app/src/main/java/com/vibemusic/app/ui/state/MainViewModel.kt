@@ -1339,7 +1339,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.toggleCommunityLike(track)
             val nextLikes = if (track.isLikedByMe) (track.likesCount - 1).coerceAtLeast(0) else track.likesCount + 1
-            socialRepository.syncCommunityLike(track, nextLikes)
+            socialRepository.syncCommunityLike(track, isLiked = !track.isLikedByMe)
         }
     }
 
