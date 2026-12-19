@@ -65,6 +65,10 @@ checks = {
     "playlist rename outbox stores the expected previous name": '"previous_name"' in PRODUCER,
     "playlist rename uses compare-and-swap instead of blind overwrite": '&name=eq.' in SYNC_CLIENT and "previousName" in SYNC_CLIENT,
     "stale playlist and membership tombstones are not silently restored": "stale upload was blocked" in SYNC_CLIENT,
+    "Android cannot update tombstoned provider tracks": (
+        'check(existing.isNull("deleted_at"))' in SYNC_CLIENT
+        and "Track was deleted in the cloud library; stale upload was blocked" in SYNC_CLIENT
+    ),
     "sync cancellation is rethrown rather than converted to a blocked operation": "catch (cancelled: CancellationException)" in SYNC_CLIENT and "if (failure is CancellationException)" in SYNC_CLIENT,
     "HTTP conflicts are blocked for explicit reconciliation": 'setOf(401, 404, 408, 425, 429)' in SYNC_CLIENT,
     "Supabase uploader never serializes local paths, stream URLs or auth secrets": all(x not in SYNC_CLIENT for x in ("filePath", "localPath", "streamUrl", "audioUrl", "refreshToken", "service_role")),
