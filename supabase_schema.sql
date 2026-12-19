@@ -656,7 +656,7 @@ create policy "Users read own community likes"
     on public.community_track_likes
     for select
     to authenticated
-    using ((select auth.uid()) = user_id);
+    using (auth.uid() = user_id);
 
 revoke all on public.community_track_likes from anon, authenticated;
 grant select on public.community_track_likes to authenticated;
