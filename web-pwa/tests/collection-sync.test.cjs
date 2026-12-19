@@ -128,9 +128,9 @@ function makeSupabaseMock(getUserId) {
   return { api, tables, posts, getRequests: () => requests };
 }
 
-function fixture() {
+function fixture(initial = null) {
   let userId = USER_A;
-  const collectionData = { value: null };
+  const collectionData = { value: initial ? clone(initial) : null };
   const syncData = new Map();
   const collection = createCollectionStore({
     load: () => collectionData.value,
@@ -267,4 +267,58 @@ test('a remote playlist, membership and history feed can be applied idempotently
   assert.equal(f.collection.getPlaylists()[0].tracks[0].syncId, itemId);
   assert.equal(f.collection.getHistory().length, 1);
   assert.equal(f.collection.getHistory()[0].eventId, historyId);
+});
+
+test('first account sync bootstraps the existing offline library exactly once', async () => {
+  const localFavorite = {
+    id: 'itunes:10101', provider: 'itunes', providerTrackId: '10101',
+    title: 'Saved before login', artist: 'Local artist', album: 'Album',
+    streamUrl: 'https://temporary.example/private?sig=never-upload',
+    webpageUrl: 'https://music.example/private-track',
+    artworkUrl: 'https://images.example/saved.jpg', durationMs: 180000
+  };
+  const playlistId = '33333333-3333-4333-8333-333333333333';
+  const membershipId = '44444444-4444-4444-8444-444444444444';
+  const historyId = '55555555-5555-4555-8555-555555555555';
+  const initial = {
+    version: 1,
+    favorites: [localFavorite],
+    legacyFavoriteIds: [],
+    playlists: [{
+      id: playlistId, name: 'Offline playlist', createdAt: 1000, updatedAt: 2000,
+      tracks: [{
+        id: 'itunes:20202', provider: 'itunes', providerTrackId: '20202',
+        title: 'Playlist track', artist: 'Artist', syncId: membershipId, position: 1024,
+        streamUrl: 'https://temporary.example/playlist-stream?sig=private'
+      }]
+    }],
+    history: [{
+      id: 'itunes:10101', provider: 'itunes', providerTrackId: '10101',
+      title: 'Saved before login', artist: 'Local artist', eventId: historyId, playedAt: 3000,
+      streamUrl: 'https://temporary.example/history-stream?sig=private'
+    }]
+  };
+  const f = fixture(initial);
+  const first = await f.sync.syncOnce();
+  assert.equal(first.pushed, 4);
+  assert.equal(f.mock.tables.user_library_tracks.length, 2);
+  assert.equal(f.mock.tables.user_library_favorites.length, 1);
+  assert.equal(f.mock.tables.user_library_playlists.length, 1);
+  assert.equal(f.mock.tables.user_library_playlist_items.length, 1);
+  assert.equal(f.mock.tables.user_library_history.length, 1);
+  assert.equal(f.collection.getFavorites()[0].streamUrl, localFavorite.streamUrl);
+
+  const firstPostCount = f.mock.posts.length;
+  const second = await f.sync.syncOnce();
+  assert.equal(second.pushed, 0);
+  assert.equal(f.mock.posts.length, firstPostCount);
+
+  const serializedPosts = JSON.stringify(f.mock.posts);
+  const serializedSyncState = JSON.stringify(f.syncData.get(USER_A));
+  for (const secret of ['temporary.example', 'never-upload', 'sig=private', 'webpageUrl']) {
+    assert.equal(serializedPosts.includes(secret), false);
+    assert.equal(serializedSyncState.includes(secret), false);
+  }
+  assert.equal(serializedSyncState.includes(membershipId), true);
+  assert.equal(serializedSyncState.includes(historyId), true);
 });
