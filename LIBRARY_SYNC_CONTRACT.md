@@ -1,6 +1,6 @@
 # VibeMusic cross-platform library sync contract
 
-Status: Supabase foundation plus Android push/pull/stage/apply path prepared on parity/audit-baseline; NOT deployed to staging or production. Android sync APIs remain manual and are not enabled automatically.  
+Status: Supabase foundation and manual account-scoped push/pull/apply adapters are implemented for Android, Desktop, PWA and iOS on parity/audit-baseline. Each client queues a one-time provider-backed snapshot of its pre-existing local collection on the first manual sync. NOT deployed to staging or production; staging RLS and cross-device tests are still required. Sync remains user-triggered and is not scheduled automatically.  
 Version: 1  
 Date: 2026-12-19
 
@@ -37,7 +37,7 @@ Implementation rules:
 5. YouTube Music video IDs are namespaced as youtube_music; ordinary YouTube/yt-dlp video IDs use youtube. Do not merge a YouTube video, a YouTube Music result and an iTunes entry just because title/artist/duration appear similar.
 6. Community IDs use the UUID from community_tracks, without the display prefix community:.
 7. Never use title/artist fuzzy matching as an identity key. Remixes, edits, live versions and duplicate releases are distinct tracks.
-8. Unknown, positional, chat-message and local-file IDs are not promoted to provider IDs. A client may keep them locally until it can resolve a real provider identity. Provider metadata is preserved in Desktop JSON records, PWA browser snapshots and iOS VMTrack snapshots; Android alone currently has a manually callable server push/pull/apply implementation.
+8. Unknown, positional, chat-message and local-file IDs are not promoted to provider IDs. A client may keep them locally until it can resolve a real provider identity. Provider metadata is preserved in Desktop JSON records, PWA browser snapshots and iOS VMTrack snapshots. All four clients now have manual account-scoped push/pull/apply paths; none is invoked automatically.
 
 ## Server data model
 
@@ -71,13 +71,13 @@ The sync change feed has one cursor per account, not one cursor per table. This 
 
 Each platform keeps an account-scoped outbox and a persisted last_server_revision:
 
-1. Resolve the current account and load only that account's local sync metadata. Never carry a previous user's cursor/outbox into a different account.
+1. Resolve the current account and load only that account's local sync metadata. Never carry a previous user's cursor/outbox into a different account. On the first manual sync for an account, enqueue the existing local favourites, playlists, eligible playlist memberships and history events once. Persist the bootstrap marker and queued snapshot together; skip rows without a verified provider identity or stable UUID. Retries reuse their stable row/event IDs and must not create duplicates.
 2. Resolve a provider identity by GET on (provider, provider_track_id). If it does not exist, INSERT a track snapshot; if a concurrent device wins the unique-key race, fetch the existing row and use its UUID. Do not fuzzy-match.
 3. Push queued changes using stable client-generated UUIDs for playlists, playlist items and history events. Retries reuse the same IDs; a duplicate primary/unique key is treated as an already-submitted operation only after fetching and verifying the existing row.
-4. Pull `user_library_changes` where `server_revision > last_server_revision`, ordered ascending and paged. Android validates each page and stages it in `library_sync_inbox` while advancing the account cursor in the same Room transaction. Room cursor writes are monotonic, so a slower overlapping worker cannot move a newer cursor backwards.
-5. Android applies each staged page and its applied markers in a separate Room transaction. A failure rolls back the whole page and leaves it retryable. Playlist, membership, favourite and history tombstones are reflected in Room; track tombstones do not physically delete local audio. Incoming metadata with no downloaded match is stored as a `TrackSource.SYNCED` row with no local path or playback URL; it is non-playable until the exact provider identity matches a downloaded local copy.
+4. Pull `user_library_changes` where `server_revision > last_server_revision`, ordered ascending and paged. Android validates each page and stages it in `library_sync_inbox` while advancing the account cursor in the same Room transaction. Desktop persists its inbox/cursor in the account's `library.json` sync state; PWA persists them in the account-scoped browser sync record; iOS persists them in the account-scoped UserDefaults sync record. Each client validates monotonically increasing revisions and persists a page before applying it.
+5. Android applies each staged page and its applied markers in a Room transaction. Desktop and iOS apply their staged page to a merged local collection and persist the updated sync state; PWA applies each validated inbox change to its browser collection without re-enqueueing remote changes. Tombstones remove cloud-owned collection references but do not physically delete local audio. Incoming metadata with no downloaded match has no local path or playback URL and is non-playable until the exact provider identity matches a downloaded local copy.
 6. If a conditional playlist update loses a revision race, refetch and reconcile. Never silently replace a newer server row.
-7. Run sync after login, app launch when online, reconnect and explicit refresh. It must not block local playback or collection editing.
+7. Version 1 is explicitly manual on all four clients. Do not schedule sync on login, app launch or reconnect until staging/RLS and recovery tests pass. Sync must not block local playback or local collection editing; concurrent local mutations remain queued or are merged over the fetched cloud result.
 
 For a new device, start from revision 0 and replay the per-user change feed. The feed currently has no retention/compaction policy; add a snapshot-and-cursor-reset mechanism before introducing pruning.
 
@@ -93,17 +93,17 @@ For a new device, start from revision 0 and replay the per-user change feed. The
 ### Desktop
 - Keep the scanned file path and current local:<md5(path)> ID local-only. That MD5 is not a cross-device identity and must not be sent.
 - Online iTunes and yt-dlp results now carry explicit provider/providerTrackId fields when the source ID passes validation; ordinary yt-dlp videos use youtube, never youtube_music. Scanned local files remain local-only.
-- Persist cloud UUID mappings separately from the local library JSON snapshots.
+- Persist cloud UUID mappings and per-account outbox/inbox/cursor state inside the local library JSON, separate from the user's session and app settings. The My Music screen exposes a manual sync action; local files remain local-only.
 
 ### PWA
 - Keep provider metadata alongside itunes:, verified RSS chart:, chart-am: and community: records only when the payload includes a validated provider ID. Never derive it from a row index, preview URL or stream URL.
 - Do not sync a random fallback ID, row index, chat: message ID or direct stream URL.
-- Keep browser storage usable when logged out and offline.
+- The My Music screen exposes a manual sync action. The first sync for an account queues a fixed, URL-free snapshot of existing provider-backed favourites, playlists, memberships and history; the browser collection remains usable when logged out and offline.
 
 ### iOS
 - VMTrack now carries optional explicit provider metadata for iTunes, Apple Music and UUID-backed community tracks. Do not treat every chart: prefix as a canonical provider ID.
 - Keep UserDefaults data and local favourites intact while a server UUID mapping is established.
-- Scope sync cursors and pending mutations by authenticated account.
+- Scope sync cursors and pending mutations by authenticated account. The first manual sync queues one provider-backed snapshot of existing collection data; subsequent syncs use the durable outbox and change feed. The My Music screen exposes the manual action.
 
 ## Rollout gates
 
@@ -122,5 +122,6 @@ Implementation boundary as of this revision:
 - Android push handles track snapshots, favourites, new/deleted playlists, playlist membership and history events. Stable track/provider IDs and UUIDs are used for retries. Playlist renames use the last observed name as a compare-and-swap baseline; unresolved rename/order conflicts are blocked. Stale playlist and membership uploads do not revive remote tombstones.
 - Android pull validates ordered `user_library_changes` pages and stages them in the account-scoped `library_sync_inbox`; the page and its monotonic cursor are committed together. `SocialRepository.stageLibraryChangePage()` exposes the manual transport.
 - `LibrarySyncInboxApplier` applies staged tracks, favourites, playlists, membership and history in one Room transaction with their applied markers. The cursor represents a durably staged page; the separate applier makes the page visible. A cloud-only metadata row is tagged `SYNCED` and cannot be played. Playback resolves it only to a downloaded track with the exact same provider identity.
-- Desktop, PWA and iOS collections remain local-only; their cloud adapters are not implemented.
-- Do not enable the Android sync methods automatically until the library migration is applied and verified in a staging Supabase project. Do not describe the product as cross-device synced until two-account RLS tests and cross-device end-to-end tests pass.
+- Desktop, PWA and iOS now have manual account-scoped push/pull/apply adapters, including a one-time bootstrap of pre-existing provider-backed local data. Desktop persists its queue, inbox, cursor and provider mappings in `library.json` under the authenticated user ID and merges remote results with local edits made during sync. PWA uses an account-scoped browser outbox/inbox/cursor and filters temporary playback URLs from both durable and network payloads. iOS uses an account-scoped UserDefaults outbox/inbox/cursor and merges concurrent local collection edits after sync.
+- None of the four clients schedules sync automatically. All still rely on a user-triggered action while the server migration is unapplied.
+- Do not enable routine cross-device sync until the migration is applied and verified in a staging Supabase project, two-account RLS isolation tests pass, and cross-platform end-to-end tests pass. Do not describe the product as production cross-device synced before those gates.
