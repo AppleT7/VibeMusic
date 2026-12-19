@@ -1,10 +1,10 @@
-name: Library sync · staging RLS and change feed
+name: Library sync · staging checks and client builds
 
 on:
   workflow_dispatch:
     inputs:
       target:
-        description: Confirm that the credentials below point to a disposable staging Supabase project
+        description: Confirm that the credentials below point to the disposable staging Supabase project
         type: choice
         options:
           - staging
@@ -43,3 +43,228 @@ jobs:
           SUPABASE_STAGING_USER_B_EMAIL: ${{ secrets.SUPABASE_STAGING_USER_B_EMAIL }}
           SUPABASE_STAGING_USER_B_PASSWORD: ${{ secrets.SUPABASE_STAGING_USER_B_PASSWORD }}
         run: python3 scripts/test_library_sync_staging.py
+
+  build-android-staging-apk:
+    name: Build Android APK pointed at staging
+    if: inputs.target == 'staging'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Verify Android SDK
+        run: |
+          test -d "${ANDROID_HOME}"
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+
+      - name: Write staging-only Android configuration
+        env:
+          SUPABASE_STAGING_URL: https://aoajubarqgzoyfnaavhf.supabase.co
+          SUPABASE_STAGING_ANON_KEY: ${{ secrets.SUPABASE_STAGING_ANON_KEY }}
+        run: |
+          test -n "${SUPABASE_STAGING_ANON_KEY}"
+          test "$(python3 -c 'import os, urllib.parse; print(urllib.parse.urlparse(os.environ["SUPABASE_STAGING_URL"]).hostname)')" = "aoajubarqgzoyfnaavhf.supabase.co"
+          {
+            printf 'sdk.dir=%s\n' "${ANDROID_HOME}"
+            printf 'supabase.url=%s\n' "${SUPABASE_STAGING_URL}"
+            printf 'supabase.anonKey=%s\n' "${SUPABASE_STAGING_ANON_KEY}"
+          } > local.properties
+
+      - name: Build debug APK and run Android unit tests
+        run: gradle :app:assembleDebug :app:testDebugUnitTest --no-daemon
+
+      - name: Upload staging APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: VibeMusic-Staging-Android-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  build-linux-staging-desktop:
+    name: Build Linux Desktop packages pointed at staging
+    if: inputs.target == 'staging'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Write staging-only Desktop configuration
+        env:
+          SUPABASE_STAGING_URL: https://aoajubarqgzoyfnaavhf.supabase.co
+          SUPABASE_STAGING_ANON_KEY: ${{ secrets.SUPABASE_STAGING_ANON_KEY }}
+        run: |
+          test -n "${SUPABASE_STAGING_ANON_KEY}"
+          {
+            printf 'supabase.url=%s\n' "${SUPABASE_STAGING_URL}"
+            printf 'supabase.anonKey=%s\n' "${SUPABASE_STAGING_ANON_KEY}"
+          } > local.properties
+
+      - name: Install Linux packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fakeroot dpkg-dev binutils libfuse2 squashfs-tools
+
+      - name: Build and test Desktop packages
+        working-directory: desktop
+        run: gradle collectionTest packageDeb packageAppImageFile --no-daemon
+
+      - name: Collect staging Desktop packages
+        run: |
+          mkdir -p dist
+          find desktop/build/compose/binaries/main -name '*.deb' -exec cp {} dist/ \;
+          find desktop/build/compose/binaries/main -name '*.AppImage' -exec cp {} dist/ \;
+          test -n "$(find dist -maxdepth 1 -type f -print -quit)"
+          ls -lh dist
+
+      - name: Upload staging Desktop packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: VibeMusic-Staging-Linux-Desktop
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  build-pwa-staging-bundle:
+    name: Prepare PWA bundle pointed at staging
+    if: inputs.target == 'staging'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Generate staging-only PWA config and bundle
+        env:
+          SUPABASE_STAGING_URL: https://aoajubarqgzoyfnaavhf.supabase.co
+          SUPABASE_STAGING_ANON_KEY: ${{ secrets.SUPABASE_STAGING_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "${SUPABASE_STAGING_ANON_KEY}"
+          node --test web-pwa/tests/*.test.cjs
+          python3 scripts/check_library_sync_schema.py
+          python3 - <<'PY'
+          import json, os, pathlib, urllib.parse
+          url = os.environ["SUPABASE_STAGING_URL"].strip().rstrip("/")
+          key = os.environ["SUPABASE_STAGING_ANON_KEY"].strip()
+          host = urllib.parse.urlparse(url).hostname
+          if host != "aoajubarqgzoyfnaavhf.supabase.co":
+              raise SystemExit("Refusing to build PWA for a non-staging Supabase project")
+          site = pathlib.Path("dist-staging")
+          site.mkdir(exist_ok=True)
+          import shutil
+          for item in pathlib.Path("web-pwa").iterdir():
+              target = site / item.name
+              if item.is_dir():
+                  shutil.copytree(item, target, dirs_exist_ok=True)
+              elif item.name != "config.js":
+                  shutil.copy2(item, target)
+          config = {
+              "supabaseUrl": url,
+              "supabaseAnonKey": key
+          }
+          body = (
+              "// Generated by the protected staging workflow.\n"
+              "// This bundle is for staging tests only; never publish it as production.\n"
+              "window.VIBEMUSIC_CONFIG = " + json.dumps(config, ensure_ascii=False, indent=2) + ";\n"
+          )
+          (site / "config.js").write_text(body, encoding="utf-8")
+          (site / "STAGING_BUILD_INFO.txt").write_text(
+              "Project: aoajubarqgzoyfnaavhf\nCommit: " + os.environ.get("GITHUB_SHA", "unknown") + "\n",
+              encoding="utf-8"
+          )
+          PY
+          (cd dist-staging && zip -qr ../VibeMusic-Staging-PWA.zip .)
+
+      - name: Upload staging PWA bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: VibeMusic-Staging-PWA
+          path: VibeMusic-Staging-PWA.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  build-ios-staging-simulator:
+    name: Build iOS Simulator app pointed at staging
+    if: inputs.target == 'staging'
+    runs-on: macos-latest
+    environment: staging
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build iOS Simulator app with staging config
+        working-directory: ios
+        env:
+          SUPABASE_URL: https://aoajubarqgzoyfnaavhf.supabase.co
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_STAGING_ANON_KEY }}
+        run: |
+          test -n "${SUPABASE_ANON_KEY}"
+          xcodebuild \
+            -project VibeMusic.xcodeproj \
+            -scheme VibeMusic \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            SUPABASE_URL="${SUPABASE_URL}" \
+            SUPABASE_ANON_KEY="${SUPABASE_ANON_KEY}" \
+            build
+
+      - name: Package staging Simulator app
+        run: |
+          APP_PATH="ios/build/Build/Products/Debug-iphonesimulator/VibeMusic.app"
+          test -d "${APP_PATH}"
+          ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" VibeMusic-Staging-iOS-Simulator.zip
+
+      - name: Upload staging Simulator app
+        uses: actions/upload-artifact@v7
+        with:
+          name: VibeMusic-Staging-iOS-Simulator
+          path: VibeMusic-Staging-iOS-Simulator.zip
+          if-no-files-found: error
+          retention-days: 14
