@@ -175,7 +175,7 @@ class LibrarySyncOutboxProducer(
             .put("title", snapshot.title)
             .put("artist", snapshot.artist)
             .put("album", snapshot.album)
-            .put("artwork_url", snapshot.artworkUrl ?: JSONObject.NULL)
+            .put("artwork_url", snapshot.artworkUrl.orEmpty())
             .put("duration_ms", snapshot.durationMs)
 
     private fun outbox(
