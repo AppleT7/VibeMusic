@@ -65,6 +65,7 @@ import com.vibemusic.app.player.SleepTimerState
 import com.vibemusic.app.player.WaveformExtractor
 import com.vibemusic.app.ui.screens.StatsSummary
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -1847,6 +1848,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 (failure.localizedMessage ?: "ошибка сети или сервера")
                         )
                     }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (failure: Throwable) {
                 _messages.tryEmit(
                     "Не удалось синхронизировать медиатеку: " +
