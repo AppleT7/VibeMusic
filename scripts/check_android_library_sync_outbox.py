@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DB = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/AppDatabase.kt").read_text(encoding="utf-8")
 ENTITIES = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/LibrarySyncEntities.kt").read_text(encoding="utf-8")
 SNAPSHOTS = (ROOT / "app/src/main/java/com/vibemusic/app/data/remote/LibrarySyncSnapshotFactory.kt").read_text(encoding="utf-8")
+SYNC_CLIENT = (ROOT / "app/src/main/java/com/vibemusic/app/data/remote/SupabaseLibrarySyncClient.kt").read_text(encoding="utf-8")
 PRODUCER = (ROOT / "app/src/main/java/com/vibemusic/app/data/repository/LibrarySyncOutboxProducer.kt").read_text(encoding="utf-8")
 
 checks = {
@@ -38,6 +39,10 @@ checks = {
     "state entity exists": "data class LibrarySyncStateEntity" in ENTITIES,
     "mapping entity exists": "data class LibraryTrackMappingEntity" in ENTITIES,
     "outbox entity exists": "data class LibrarySyncOutboxEntity" in ENTITIES,
+    "Supabase uploader handles all queued entity types": all(x in SYNC_CLIENT for x in ('"track"', '"favorite"', '"playlist"', '"playlist_item"', '"history_event"')),
+    "Supabase uploader includes listening session fields": all(x in SYNC_CLIENT for x in ('"listened_ms"', '"completed"')),
+    "Supabase uploader scopes database filters by current user": '"user_id=eq.' in SYNC_CLIENT,
+    "Supabase uploader never serializes local paths, stream URLs or auth secrets": all(x not in SYNC_CLIENT for x in ("filePath", "localPath", "streamUrl", "audioUrl", "refreshToken", "service_role")),
     "history payload matches server listening metadata": all(x in PRODUCER for x in ('"played_at"', '"listened_ms"', '"completed"')),
     "nullable artwork is serialized as non-null text": '.put("artwork_url", snapshot.artworkUrl.orEmpty())' in PRODUCER,
 }
