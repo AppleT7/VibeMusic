@@ -8,6 +8,7 @@ DB = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/AppDatabase.kt").re
 ENTITIES = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/LibrarySyncEntities.kt").read_text(encoding="utf-8")
 SNAPSHOTS = (ROOT / "app/src/main/java/com/vibemusic/app/data/remote/LibrarySyncSnapshotFactory.kt").read_text(encoding="utf-8")
 SYNC_CLIENT = (ROOT / "app/src/main/java/com/vibemusic/app/data/remote/SupabaseLibrarySyncClient.kt").read_text(encoding="utf-8")
+RETRY_POLICY = (ROOT / "app/src/main/java/com/vibemusic/app/data/remote/LibrarySyncRetryPolicy.kt").read_text(encoding="utf-8")
 APPLIER = (ROOT / "app/src/main/java/com/vibemusic/app/data/repository/LibrarySyncInboxApplier.kt").read_text(encoding="utf-8")
 TRACKS = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/TrackEntity.kt").read_text(encoding="utf-8")
 PLAYER = (ROOT / "app/src/main/java/com/vibemusic/app/player/PlayerController.kt").read_text(encoding="utf-8")
@@ -70,7 +71,8 @@ checks = {
         and "Track was deleted in the cloud library; stale upload was blocked" in SYNC_CLIENT
     ),
     "sync cancellation is rethrown rather than converted to a blocked operation": "catch (cancelled: CancellationException)" in SYNC_CLIENT and "if (failure is CancellationException)" in SYNC_CLIENT,
-    "HTTP conflicts are blocked for explicit reconciliation": 'setOf(401, 404, 408, 425, 429)' in SYNC_CLIENT,
+    "HTTP conflicts are blocked for explicit reconciliation": "httpStatusCode != null && httpStatusCode in setOf(401, 404, 408, 425, 429)" in RETRY_POLICY,
+    "transport I/O failures remain retryable": "failure is IOException" in RETRY_POLICY and "librarySyncFailureStatus(" in SYNC_CLIENT,
     "Supabase uploader never serializes local paths, stream URLs or auth secrets": all(x not in SYNC_CLIENT for x in ("filePath", "localPath", "streamUrl", "audioUrl", "refreshToken", "service_role")),
     "history payload matches server listening metadata": all(x in PRODUCER for x in ('"played_at"', '"listened_ms"', '"completed"')),
     "manual sync orchestrates bounded push, pull and apply": "suspend fun syncLibraryOnce(" in SOCIAL_REPOSITORY and "flushLibraryOutbox(safePushSize, userId)" in SOCIAL_REPOSITORY and "stageLibraryChangePage(safePageSize, userId)" in SOCIAL_REPOSITORY and "applyStagedLibraryChanges(safePageSize, userId)" in SOCIAL_REPOSITORY,

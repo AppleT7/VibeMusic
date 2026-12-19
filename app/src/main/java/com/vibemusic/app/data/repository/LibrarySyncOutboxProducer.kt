@@ -18,7 +18,7 @@ import java.time.Instant
  *
  * This class does not perform network requests. The caller must invoke each method
  * inside the same Room transaction as the corresponding local library mutation.
- * Rows remain pending until the server migration and a verified sync worker are enabled.
+ * The manual sync flow drains this outbox only after the server acknowledges each operation.
  */
 class LibrarySyncOutboxProducer(
     private val db: AppDatabase,
