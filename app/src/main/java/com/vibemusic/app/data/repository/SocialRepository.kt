@@ -17,6 +17,7 @@ import com.vibemusic.app.data.remote.SupabaseSocialClient
 import com.vibemusic.app.data.remote.SupabaseLibrarySyncClient
 import com.vibemusic.app.data.remote.TrackVerificationResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -187,6 +188,8 @@ class SocialRepository(private val appContext: Context) {
                     pullLimitReached = pullLimitReached
                 )
             )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Throwable) {
             Result.failure(failure)
         }
