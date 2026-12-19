@@ -105,6 +105,7 @@
             const item = snapshotTrack(track);
             if (!item) return null;
             item.syncId = isUuid(track && track.syncId) ? String(track.syncId).toLowerCase() : makeId();
+            item.position = Math.max(0, Number(track && track.position) || 0);
             return item;
           }).filter(Boolean).slice(0, MAX_PLAYLIST_TRACKS)
         })) : [];
@@ -214,6 +215,7 @@
       const playlist = data.playlists.find((entry) => entry.id === cleanText(playlistId, 100));
       if (!item || !playlist || playlist.tracks.some((entry) => entry.id === item.id) || playlist.tracks.length >= MAX_PLAYLIST_TRACKS) return false;
       item.syncId = makeId();
+      item.position = playlist.tracks.length * 1024;
       playlist.tracks.push(item);
       playlist.updatedAt = Date.now();
       persist({ entityType: 'playlist_item', operation: 'upsert', playlist: clone(playlist), track: item, item });
@@ -295,6 +297,7 @@
       const track = snapshotTrack(item);
       if (!track) return false;
       track.syncId = String(item.syncId).toLowerCase();
+      track.position = Math.max(0, Number(item.position) || 0);
       const byId = playlist.tracks.find((entry) => entry.syncId === track.syncId);
       const byTrack = playlist.tracks.find((entry) => entry.id === track.id);
       if (byId) Object.assign(byId, track);
