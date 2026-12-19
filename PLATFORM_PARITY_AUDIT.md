@@ -48,7 +48,7 @@ Relevant reference files include `MainActivity.kt`, `MainViewModel.kt`, `MusicRe
 1. **Desktop remains less capable than Android, but now has a local collection on this branch.** The branch adds device-local favourites, user playlists, ordered playlist tracks and play history alongside the folder-scanned library. It does not add cross-device sync or an Android-style filesystem/library provider.
 2. **PWA now has a device-local collection on this branch, but is still not an offline music library.** Favourites retain track metadata, playlists and listening history are stored in browser `localStorage`, and the Service Worker caches the app shell. The PWA still has no local audio-file scanner or downloaded-audio manager; its collection does not cache audio files. Existing legacy favourite IDs are migrated safely without discarding them.
 3. **iOS now has a device-local collection on this branch.** Favourites retain track snapshots, playlists and play history are stored in `UserDefaults`, and the collection is accessible from «Ещё». It still has no local audio-file scanner or downloaded-audio manager. The player dock continues to display unavailable placeholders for lyrics and equalizer and delegates sleep timing to the system Clock app.
-4. **Account state is not a cross-platform media library.** The current Supabase service layer covers profiles, friends, messages and community tracks. No library-sync tables or client sync engine were found in the current repository. Local favourites on iOS/PWA are not cloud-synced.
+4. **Cross-platform sync is still not connected to clients.** This branch now prepares user-scoped Supabase library tables, a per-user revision/change feed and a shared provider-ID contract. Android has stable local UUIDs for playlists/items/history, and all clients now preserve explicit provider metadata in local records, but no client writes to or reads from the cloud-library tables yet. Local collections remain local and are not cloud-synced.
 
 ### P0 — Community track update authorization is too broad
 
@@ -62,8 +62,8 @@ The current Android client also PATCHes absolute `plays_count` / `likes_count` v
 
 ### P1 — Persistence and data safety
 
-- Android's Room schema has stable local columns such as `uri` and `remoteId`, while its primary track key is an auto-increment integer. Desktop uses file paths; iOS/PWA use service-specific track IDs. A cloud key cannot safely be derived from Android Room IDs or assumed identical across platforms.
-- Android playlist membership has a local integer `trackId` and explicit `position`; playlist identity is also a local auto-increment integer. The cloud contract must introduce stable cross-device IDs without rewriting or losing the existing local database.
+- Android's Room schema has a local auto-increment track key. Desktop scanned-file IDs are path-derived, while online IDs vary by provider. None of these local keys is itself a cross-platform cloud key.
+- Android migration 6→7 adds separate UUIDs for playlists, playlist membership rows and play-history events without changing existing numeric primary keys or foreign-key relationships. A shared provider + providerTrackId identity and per-user cloud UUID are defined separately.
 - `AppDatabase` currently includes `fallbackToDestructiveMigration()`. All Room schema changes must have explicit migrations and preservation tests; destructive fallback is a data-loss risk if a migration path is missed.
 - The proposed client-clock last-write-wins design must not be used as-is. Device clock skew, equal timestamps and stale offline replays need deterministic conflict handling. Tombstones must remain durable and be covered by tests.
 - Playlist reconciliation must use stable playlist IDs, not matching names. Two different playlists may legitimately have the same title.
@@ -71,10 +71,10 @@ The current Android client also PATCHes absolute `plays_count` / `likes_count` v
 ### P1 — Build and test coverage
 
 - The repository contains one desktop smoke-test entry point, but it expects local fixture files under `/tmp/vibemusic-music` and network/tool availability. The release workflow does not invoke it.
-- No Android unit/instrumentation test sources or iOS test target are present in the current tree. The branch adds PWA collection unit tests for migration, safe track snapshots, playlists and history; the Desktop smoke test remains a source-only persistence round-trip check and is not invoked by CI.
+- Android now has JVM unit tests for provider-ID normalization; it also has a static + SQLite-fixture check for the Room 6→7 UUID backfill. This is not yet a real emulator migration test. No Android instrumentation suite or iOS XCTest target is present. PWA collection Node tests cover legacy migration, snapshots, playlists and history; Desktop collection persistence has a deterministic test.
 - The workflows on `main` build/release packages and deploy Pages, but do not run a cross-platform gate for every pull request.
-- This audit branch adds `.github/workflows/cross-platform-ci.yml`: Android debug build, Desktop Kotlin compilation, PWA JavaScript syntax + Node unit tests and an iOS Simulator build.
-- Latest fully completed run `50490552524` (head `4bcfb49afc77558a061d5ebc7f94eaa10d46e4e7`) passed all four platform jobs. On the newer iOS collection head `957650cf064c06f4214cb84ccf0461bdf6a37f77`, PWA, Desktop and iOS jobs have passed; Android APK assembly is still running.
+- This audit branch adds .github/workflows/cross-platform-ci.yml: Android debug build + JVM tests + Room-migration guard, Desktop Kotlin compile + collection persistence test, PWA syntax + Node tests + SQL parity guard, and iOS Simulator build.
+- Latest fully completed run 50494592496 (head 0b3e07a73ae6dd67d08d53148432c9ef44483b9e) passed all four jobs, including Android APK + six provider identity JVM tests.
 - The CI workflow is a build/syntax gate, not a behaviour suite. Green builds do not prove login, playback, local data, offline flows, RLS or cross-device sync work.
 
 ## Sync design constraints before implementation
@@ -95,17 +95,17 @@ The current Android client also PATCHes absolute `plays_count` / `likes_count` v
 
 ## Recommended implementation order
 
-1. Introduce parity acceptance criteria and reusable fixtures based on Android behaviour.
-2. Build the shared library data contract and migration plan; review it before touching user data.
-3. Local favourites, playlists and history are now present on the Desktop, PWA and iOS branches as device-local features; add runtime/device acceptance tests before calling them behaviourally verified.
-4. Define the shared library data contract, stable identity, conflict policy, tombstones and offline retry behaviour, then add account-backed sync adapters platform by platform. Do not silently upload local file paths or audio files.
+1. Android remains the reference for local library behaviour; keep its Room primary keys intact and retain the additive 6→7 sync UUID migration.
+2. Shared provider identity and an additive user-scoped Supabase schema are prepared, including revisions, a unified change feed and tombstones.
+3. Local favourites, playlists and history now exist on Desktop, PWA and iOS; explicit provider metadata is preserved where a source ID is verifiable. Add runtime/device acceptance tests before calling these features behaviourally verified.
+4. Implement account-scoped outboxes and sync adapters one platform at a time, beginning with Android after a real Room upgrade test and staging Supabase RLS/concurrency/offline tests. Do not upload local file paths or audio files.
 5. Bring missing playback features across clients in coherent slices: lyrics, equalizer, sleep timer, offline downloads, then device-specific tools where there is a supported equivalent.
 6. Expand automated behaviour checks for all four targets. Mark hardware-dependent features separately when a real device is required.
 
 ## Verification status
 
 - Source inspection: completed for the platform entry points, local data models, player services, main views/controllers, configuration and workflows listed above.
-- `.github/workflows/cross-platform-ci.yml`: run `50490552524` passed Android, Desktop, PWA (including Node collection tests) and iOS Simulator. On head `957650cf064c06f4214cb84ccf0461bdf6a37f77`, PWA, Desktop and iOS passed; Android was still running when this update was prepared.
+- `.github/workflows/cross-platform-ci.yml`: run 50494592496 passed Android (APK + six provider identity JVM tests), Desktop, PWA (including Node tests + schema guard) and iOS Simulator.
 - Desktop, PWA and iOS local collections have compile/syntax/unit-test coverage as indicated above, but physical-device/browser runtime behaviour tests remain outstanding.
 - Security issue: the broad authenticated UPDATE policy on `main` is confirmed by source review; a restrictive migration is prepared on this branch but has not been applied or live-tested.
 - Supabase: an incremental migration is prepared at `supabase/migrations/20261219_community_track_write_security.sql`; it is not applied to the live project. `supabase_schema.sql` now includes the secure equivalent for fresh installations.
@@ -137,3 +137,11 @@ The current Android client also PATCHes absolute `plays_count` / `likes_count` v
 - PWA snapshots now preserve validated provider IDs from iTunes RSS/search, Apple Music RSS and UUID-backed community records. RSS row-index fallbacks are not promoted to provider IDs.
 - iOS VMTrack snapshots now preserve explicit iTunes, Apple Music and community identities. Its iTunes RSS provider ID uses only the official im:id attribute.
 - The SQL provider allowlist distinguishes ordinary YouTube results (`youtube`) from YouTube Music (`youtube_music`). No platform is yet sending these identities to Supabase.
+
+
+## Explicit provider metadata prepared (branch only)
+
+- Android's resolver and six JVM tests validate downloaded iTunes IDs, YouTube Music IDs and community UUIDs; local file paths, direct URLs and unknown IDs stay ineligible.
+- Desktop online records preserve iTunes, Apple Music, ordinary YouTube/yt-dlp and community provider metadata. Local scanner records remain local-only.
+- PWA and iOS preserve provider metadata from stable source fields only. iTunes RSS fallback labels/row positions and preview URLs are not accepted as provider identity.
+- The SQL allowlist distinguishes ordinary YouTube (youtube) from YouTube Music (youtube_music). None of this metadata is being sent to Supabase yet.

@@ -19,6 +19,7 @@ The current clients do not use one shared identifier:
 | Current source | Example in source | Canonical provider key |
 |---|---|---|
 | Android YouTube Music result | OnlineTrackResult.videoId | youtube_music + videoId |
+| Desktop yt-dlp result | yt:<11-char-video-id> | youtube + video ID |
 | Android iTunes result | itunes_12345 | itunes + 12345 |
 | PWA iTunes search | itunes:12345 | itunes + 12345 |
 | iOS iTunes search | itunes:12345 | itunes + 12345 |
@@ -33,7 +34,7 @@ Implementation rules:
 2. Normalize only IDs backed by an explicit provider result. Android itunes_123, PWA itunes:123 and iOS itunes:123 become the same pair when the suffix is the actual numeric iTunes track ID.
 3. An iTunes RSS chart: ID is eligible only when it is a verified stable Apple track ID (for example the RSS im:id), not when the app fell back to the row index.
 4. An Apple Music catalogue ID is namespaced as apple_music; do not assume it is interchangeable with an iTunes numeric track ID.
-5. YouTube Music video IDs are namespaced as youtube_music. Do not merge a YouTube video and an iTunes entry just because title/artist/duration appear similar.
+5. YouTube Music video IDs are namespaced as youtube_music; ordinary YouTube/yt-dlp video IDs use youtube. Do not merge a YouTube video, a YouTube Music result and an iTunes entry just because title/artist/duration appear similar.
 6. Community IDs use the UUID from community_tracks, without the display prefix community:.
 7. Never use title/artist fuzzy matching as an identity key. Remixes, edits, live versions and duplicate releases are distinct tracks.
 8. Unknown, positional, chat-message and local-file IDs are not promoted to provider IDs. A client may keep them locally until it can resolve a real provider identity. Provider metadata is now preserved in Desktop JSON records, PWA browser snapshots and iOS VMTrack snapshots, but the cloud adapter is still not connected.
@@ -85,22 +86,22 @@ For a new device, start from revision 0 and replay the per-user change feed. The
 ### Android
 - Keep the Room auto-increment TrackEntity.id, PlaylistEntity.id and cross-reference keys unchanged.
 - Add separate stable UUIDs for playlists, playlist items and play events in Room migration 6→7; keep the auto-increment primary keys and foreign-key relations unchanged. The branch now includes this additive migration. A cloud-track mapping and an account-scoped outbox are still pending.
-- Normalize a downloaded remoteId only when its source is known: itunes_ + numeric ID → iTunes; YouTube Music video ID → youtube_music.
+- Normalize a downloaded remoteId only when its source is known: itunes_ + numeric ID → itunes; YouTube Music search result video ID → youtube_music. Ordinary YouTube IDs use youtube and must not be inferred from that raw field.
 - Local MediaStore uri/filePath-only tracks remain local and are never uploaded.
 - Add a dedicated migration test. Review the current fallbackToDestructiveMigration() before releasing any schema change; a missing migration must not wipe a user's library.
 
 ### Desktop
 - Keep the scanned file path and current local:<md5(path)> ID local-only. That MD5 is not a cross-device identity and must not be sent.
-- Extend online track results with explicit provider and provider ID rather than guessing from arbitrary id strings.
+- Online iTunes and yt-dlp results now carry explicit provider/providerTrackId fields when the source ID passes validation; ordinary yt-dlp videos use youtube, never youtube_music. Scanned local files remain local-only.
 - Persist cloud UUID mappings separately from the local library JSON snapshots.
 
 ### PWA
-- Normalize itunes:, verified RSS chart:, chart-am: and community: only when their payload contains the matching provider ID.
+- Keep provider metadata alongside itunes:, verified RSS chart:, chart-am: and community: records only when the payload includes a validated provider ID. Never derive it from a row index, preview URL or stream URL.
 - Do not sync a random fallback ID, row index, chat: message ID or direct stream URL.
 - Keep browser storage usable when logged out and offline.
 
 ### iOS
-- Add explicit provider metadata to VMTrack; do not treat every chart: prefix as a canonical provider ID.
+- VMTrack now carries optional explicit provider metadata for iTunes, Apple Music and UUID-backed community tracks. Do not treat every chart: prefix as a canonical provider ID.
 - Keep UserDefaults data and local favourites intact while a server UUID mapping is established.
 - Scope sync cursors and pending mutations by authenticated account.
 
