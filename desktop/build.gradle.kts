@@ -12,9 +12,9 @@ plugins {
 }
 
 group = "com.vibemusic"
-version = "1.0.0"
+version = "1.2.0"
 
-val appVersion = "1.0.0"
+val appVersion = "1.2.0"
 
 kotlin {
     jvmToolchain(21)

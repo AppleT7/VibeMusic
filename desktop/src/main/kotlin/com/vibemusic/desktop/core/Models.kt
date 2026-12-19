@@ -140,7 +140,7 @@ object AppBuildInfo {
         supabaseAnonKey = System.getenv("VIBEMUSIC_SUPABASE_ANON_KEY")
             ?.takeIf { it.isNotBlank() }
             ?: props.getProperty("supabase.anonKey", "").trim()
-        version = props.getProperty("app.version", "1.0.0")
+        version = props.getProperty("app.version", "1.2.0")
     }
 
     /** Directory of bundled app resources (jpackage), used for VLC / yt-dlp / ffmpeg. */
