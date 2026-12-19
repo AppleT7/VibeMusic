@@ -92,10 +92,15 @@ if re.search(r"grant\s+delete", migration, re.IGNORECASE):
 workflow_required = (
     "workflow_dispatch:",
     "environment: staging",
+    "SUPABASE_STAGING_PROJECT_REF",
     "SUPABASE_STAGING_URL",
     "SUPABASE_STAGING_ANON_KEY",
-    "SUPABASE_STAGING_USER_A_ACCESS_TOKEN",
-    "SUPABASE_STAGING_USER_B_ACCESS_TOKEN",
+    "SUPABASE_STAGING_USER_A_EMAIL",
+    "SUPABASE_STAGING_USER_A_PASSWORD",
+    "SUPABASE_STAGING_USER_B_EMAIL",
+    "SUPABASE_STAGING_USER_B_PASSWORD",
+    "aoajubarqgzoyfnaavhf",
+    "https://aoajubarqgzoyfnaavhf.supabase.co",
     "contents: read",
 )
 for token in workflow_required:
