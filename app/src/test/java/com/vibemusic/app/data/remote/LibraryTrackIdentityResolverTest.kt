@@ -16,6 +16,32 @@ class LibraryTrackIdentityResolverTest {
     }
 
     @Test
+    fun mapsAppleMusicCatalogueIdsFromOtherPlatforms() {
+        assertEquals(
+            LibraryTrackIdentity("apple_music", "1234567890"),
+            LibraryTrackIdentityResolver.fromDownloadedRemoteId("apple_music", "1234567890")
+        )
+        assertNull(LibraryTrackIdentityResolver.fromDownloadedRemoteId("apple_music", "https://music.example/track/1"))
+    }
+
+    @Test
+    fun resolvesMetadataOnlyRowsWithoutTreatingThemAsDownloads() {
+        val synced = TrackEntity(
+            title = "Cloud metadata",
+            artist = "Artist",
+            uri = "vibemusic-sync://apple_music/1234567890",
+            filePath = "",
+            source = TrackSource.SYNCED,
+            remoteId = "1234567890",
+            remoteProvider = "apple_music"
+        )
+        assertEquals(
+            LibraryTrackIdentity("apple_music", "1234567890"),
+            LibraryTrackIdentityResolver.fromDownloadedTrack(synced)
+        )
+    }
+
+    @Test
     fun mapsYoutubeMusicIdsOnlyWhenTheProviderIsExplicit() {
         assertEquals(
             LibraryTrackIdentity("youtube_music", "dQw4w9WgXcQ"),
