@@ -166,13 +166,26 @@ class SocialRepository(private val appContext: Context) {
             var lastPulledCount = 0
             val safePageSize = pullPageSize.coerceIn(1, 500)
             val pageLimit = maxPullPages.coerceIn(1, 200)
+
+            suspend fun drainStagedInbox(): Int {
+                var total = 0
+                while (true) {
+                    verifyAccount()
+                    val count = applyStagedLibraryChanges(safePageSize, userId).getOrThrow()
+                    total += count
+                    if (count < safePageSize) return total
+                }
+            }
+
+            // Recover any page staged by an earlier run before asking the server for newer rows.
+            applied += drainStagedInbox()
             while (pullPages < pageLimit) {
                 verifyAccount()
                 val count = stageLibraryChangePage(safePageSize, userId).getOrThrow()
                 if (count == 0) break
                 lastPulledCount = count
                 staged += count
-                applied += applyStagedLibraryChanges(safePageSize, userId).getOrThrow()
+                applied += drainStagedInbox()
                 pullPages++
                 if (count < safePageSize) break
             }
