@@ -46,11 +46,27 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
     var playlistName by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             FilterChip(selected = tab == "favorites", onClick = { tab = "favorites" }, label = { Text("Избранное • ${c.collection.favorites.size}") })
             FilterChip(selected = tab == "playlists", onClick = { tab = "playlists" }, label = { Text("Плейлисты • ${c.collection.playlists.size}") })
             FilterChip(selected = tab == "history", onClick = { tab = "history" }, label = { Text("История • ${c.collection.history.size}") })
+            Spacer(Modifier.weight(1f))
+            ActionButton(
+                if (c.librarySyncBusy) "Синхронизация…" else "↻ Синхронизировать",
+                pal,
+                enabled = !c.librarySyncBusy
+            ) { c.syncLibrary() }
         }
+        Text(
+            if (c.session != null) "Облачная синхронизация запускается вручную; локальные файлы остаются на этом компьютере."
+            else "Войдите в аккаунт, чтобы синхронизировать треки с проверенным ID провайдера.",
+            color = pal.textColor.copy(alpha = 0.55f),
+            fontSize = 11.sp
+        )
 
         when (tab) {
             "favorites" -> {
