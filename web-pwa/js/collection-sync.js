@@ -535,6 +535,12 @@
       if (!row) throw new Error('Change feed references a track not yet received');
       return localTrackFromCloud(row);
     }
+    function persistRemoteCollectionChange(saved, entityType) {
+      if (saved === false) {
+        throw new Error('Could not persist remote ' + entityType + ' change');
+      }
+    }
+
     function applyChange(userId, change) {
       const state = stateFor(userId);
       const payload = change.payload || {};
@@ -552,16 +558,19 @@
         const cloudTrackId = payload.track_id;
         if (!isUuid(cloudTrackId) || cloudTrackId !== change.entity_id) throw new Error('Cloud favourite ID mismatch');
         const track = getCloudTrack(userId, cloudTrackId);
-        io.collection.applyRemoteFavorite(track, change.operation === 'upsert' && !payload.deleted_at);
+        persistRemoteCollectionChange(
+          io.collection.applyRemoteFavorite(track, change.operation === 'upsert' && !payload.deleted_at),
+          'favorite'
+        );
         return;
       }
       if (change.entity_type === 'playlist') {
         if (!isUuid(payload.id) || payload.id !== change.entity_id) throw new Error('Cloud playlist ID mismatch');
-        io.collection.applyRemotePlaylist({
+        persistRemoteCollectionChange(io.collection.applyRemotePlaylist({
           id: payload.id, name: payload.name,
           createdAt: Date.parse(payload.created_at) || Date.now(),
           updatedAt: Date.parse(payload.updated_at) || Date.now()
-        }, change.operation === 'delete' || !!payload.deleted_at);
+        }, change.operation === 'delete' || !!payload.deleted_at), 'playlist');
         return;
       }
       if (change.entity_type === 'playlist_item') {
@@ -571,17 +580,20 @@
         const track = getCloudTrack(userId, payload.track_id);
         track.syncId = payload.id;
         track.position = Number(payload.position) || 0;
-        io.collection.applyRemotePlaylistItem(payload.playlist_id, track,
-          change.operation === 'delete' || !!payload.deleted_at);
+        persistRemoteCollectionChange(
+          io.collection.applyRemotePlaylistItem(payload.playlist_id, track,
+            change.operation === 'delete' || !!payload.deleted_at),
+          'playlist item'
+        );
         return;
       }
       if (change.entity_type === 'history_event') {
         if (!isUuid(payload.id) || payload.id !== change.entity_id) throw new Error('Cloud history event ID mismatch');
         const track = getCloudTrack(userId, payload.track_id);
         const playedAt = Date.parse(payload.played_at);
-        io.collection.applyRemoteHistory(Object.assign(track, {
+        persistRemoteCollectionChange(io.collection.applyRemoteHistory(Object.assign(track, {
           eventId: payload.id, playedAt: Number.isFinite(playedAt) ? playedAt : 0
-        }), change.operation === 'delete' || !!payload.deleted_at);
+        }), change.operation === 'delete' || !!payload.deleted_at), 'history');
       }
     }
     async function applyInbox(userId, limit) {
