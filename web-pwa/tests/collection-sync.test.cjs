@@ -132,9 +132,14 @@ function fixture(initial = null) {
   let userId = USER_A;
   const collectionData = { value: initial ? clone(initial) : null };
   const syncData = new Map();
+  let failCollectionSave = false;
   const collection = createCollectionStore({
     load: () => collectionData.value,
-    save: value => { collectionData.value = value; return true; }
+    save: value => {
+      if (failCollectionSave) return false;
+      collectionData.value = value;
+      return true;
+    }
   });
   const mock = makeSupabaseMock(() => userId);
   const sync = createCollectionSync({
@@ -148,6 +153,7 @@ function fixture(initial = null) {
   return {
     collection, sync, mock, syncData,
     setUser: value => { userId = value; },
+    setCollectionSaveFailure: value => { failCollectionSave = value; },
     currentUser: () => userId
   };
 }
@@ -267,6 +273,43 @@ test('a remote playlist, membership and history feed can be applied idempotently
   assert.equal(f.collection.getPlaylists()[0].tracks[0].syncId, itemId);
   assert.equal(f.collection.getHistory().length, 1);
   assert.equal(f.collection.getHistory()[0].eventId, historyId);
+});
+
+
+test('remote inbox entry remains pending when collection persistence fails', async () => {
+  const f = fixture();
+  const trackId = uuid();
+  const cloudTrack = {
+    id: trackId, user_id: USER_A, provider: 'itunes', provider_track_id: '778899',
+    title: 'Retryable remote track', artist: 'Remote artist', album: 'Album',
+    artwork_url: '', duration_ms: 190000, created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(), deleted_at: null
+  };
+  const favorite = {
+    user_id: USER_A, track_id: trackId, created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(), deleted_at: null
+  };
+  f.mock.tables.user_library_changes.push(
+    { user_id: USER_A, server_revision: 1, entity_type: 'track', entity_id: trackId,
+      operation: 'upsert', payload: cloudTrack, created_at: cloudTrack.updated_at },
+    { user_id: USER_A, server_revision: 2, entity_type: 'favorite', entity_id: trackId,
+      operation: 'upsert', payload: favorite, created_at: favorite.updated_at }
+  );
+
+  f.setCollectionSaveFailure(true);
+  await assert.rejects(f.sync.syncOnce(), /Could not persist remote favorite change/);
+
+  const stateAfterFailure = f.syncData.get(USER_A);
+  assert.equal(stateAfterFailure.inbox.length, 1);
+  assert.equal(Number(stateAfterFailure.inbox[0].server_revision), 2);
+  assert.equal(f.collection.getFavorites().length, 0);
+
+  f.setCollectionSaveFailure(false);
+  const retry = await f.sync.syncOnce();
+  assert.equal(retry.applied, 1);
+  assert.equal(f.sync.getSummary().inbox, 0);
+  assert.equal(f.collection.getFavorites().length, 1);
+  assert.equal(f.collection.getFavorites()[0].id, 'itunes:778899');
 });
 
 test('first account sync bootstraps the existing offline library exactly once', async () => {
