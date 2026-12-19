@@ -49,6 +49,7 @@ fun DesktopRoot(controller: AppController) {
         "charts" -> "Чарты мира и РФ"
         "search" -> "Поиск и загрузка через yt-dlp"
         "library" -> "Локальная библиотека"
+        "collection" -> "Моя музыка • избранное, плейлисты и история"
         "community" -> "Выложенные здесь • анти-фейк проверка"
         "social" -> "Друзья и чат"
         "account" -> "Аккаунт VibeMusic"
