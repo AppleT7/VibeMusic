@@ -131,7 +131,8 @@ data class DesktopLibrarySyncState(
     val mappings: Map<String, String> = emptyMap(),
     val tracks: Map<String, DesktopSyncTrackSnapshot> = emptyMap(),
     val lastSyncAt: Long = 0L,
-    val skippedLocalOnly: Long = 0L
+    val skippedLocalOnly: Long = 0L,
+    val initialSnapshotQueued: Boolean = false
 )
 
 @Serializable
@@ -183,6 +184,70 @@ object DesktopLibrarySyncQueue {
         }
         if (additions.isEmpty()) return data
         val next = current.copy(queue = current.queue + additions)
+        return data.copy(syncStates = data.syncStates + (accountId to next))
+    }
+}
+
+/**
+ * Enqueues the collection that already existed on this device when the account first
+ * syncs. The flag and all initial operations are committed together, so retries never
+ * create a second bootstrap batch. Only provider-backed rows are included.
+ */
+object DesktopLibrarySyncBootstrap {
+    fun queueInitialSnapshot(data: DesktopLibraryData, userId: String): DesktopLibraryData {
+        val accountId = DesktopLibraryIds.canonicalUuid(userId) ?: return data
+        val current = data.syncStates[accountId]?.takeIf { it.userId == accountId }
+            ?: DesktopLibrarySyncState(userId = accountId)
+        if (current.initialSnapshotQueued) return data
+
+        val mutations = mutableListOf<DesktopSyncMutation>()
+        data.favorites.forEach { track ->
+            DesktopSyncTrackSnapshot.from(track)?.let { snapshot ->
+                mutations += DesktopSyncMutation(
+                    entityType = "favorite",
+                    operation = "upsert",
+                    track = snapshot
+                )
+            }
+        }
+        data.playlists.forEach { playlist ->
+            val playlistId = DesktopLibraryIds.canonicalUuid(playlist.id) ?: return@forEach
+            mutations += DesktopSyncMutation(
+                entityType = "playlist",
+                operation = "upsert",
+                playlistId = playlistId,
+                playlistName = playlist.name
+            )
+            playlist.tracks.forEach { track ->
+                val snapshot = DesktopSyncTrackSnapshot.from(track) ?: return@forEach
+                val itemId = DesktopLibraryIds.canonicalUuid(track.membershipId) ?: return@forEach
+                mutations += DesktopSyncMutation(
+                    entityType = "playlist_item",
+                    operation = "upsert",
+                    track = snapshot,
+                    playlistId = playlistId,
+                    playlistName = playlist.name,
+                    itemId = itemId,
+                    position = track.position
+                )
+            }
+        }
+        data.history.forEach { event ->
+            val snapshot = DesktopSyncTrackSnapshot.from(event) ?: return@forEach
+            val eventId = DesktopLibraryIds.canonicalUuid(event.eventId) ?: return@forEach
+            mutations += DesktopSyncMutation(
+                entityType = "history_event",
+                operation = "upsert",
+                track = snapshot,
+                eventId = eventId,
+                playedAt = event.playedAt
+            )
+        }
+
+        val next = current.copy(
+            queue = current.queue + mutations,
+            initialSnapshotQueued = true
+        )
         return data.copy(syncStates = data.syncStates + (accountId to next))
     }
 }
