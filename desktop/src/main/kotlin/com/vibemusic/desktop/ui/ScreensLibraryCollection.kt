@@ -54,7 +54,12 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
 
         when (tab) {
             "favorites" -> {
-                SectionTitle("Избранное", pal)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    SectionTitle("Избранное", pal)
+                    ActionButton("▶ Слушать всё", pal, primary = true, enabled = c.collection.favorites.isNotEmpty()) {
+                        c.playSavedQueue(c.collection.favorites)
+                    }
+                }
                 if (c.collection.favorites.isEmpty()) {
                     CollectionEmptyState(
                         title = "Здесь пока пусто",
@@ -118,6 +123,10 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                                     SectionTitle(selected.name, pal)
                                     Text("${selected.tracks.size} трек(ов)", color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp)
                                 }
+                                ActionButton("▶ Слушать", pal, primary = true, enabled = selected.tracks.isNotEmpty()) {
+                                    c.playSavedQueue(selected.tracks)
+                                }
+                                Spacer(Modifier.width(6.dp))
                                 ActionButton("+ Добавить треки", pal, primary = true) { showAddTrack = true }
                                 Spacer(Modifier.width(6.dp))
                                 ActionButton("Удалить плейлист", pal) {
