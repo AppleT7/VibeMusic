@@ -229,7 +229,17 @@ class DesktopLibrarySyncClient {
             val itemId = DesktopLibraryIds.canonicalUuid(mutation.itemId) ?: return false
             val trackSnapshot = mutation.track ?: return false
             if (mutation.operation == "upsert") {
-                ensurePlaylist(playlistId, mutation.playlistName.orEmpty(), null)
+                // Membership changes must not be blocked by a concurrent remote rename.
+                // The playlist row is already queued before this operation; only verify
+                // that the remote parent exists and is still active.
+                val parent = getOne(
+                    "user_library_playlists",
+                    "id,name,deleted_at",
+                    mapOf("user_id" to ("eq." + userId), "id" to ("eq." + playlistId))
+                ) ?: error("Playlist must be created before its membership")
+                check(parent.isNull("deleted_at")) {
+                    "Playlist was deleted remotely; stale membership upload was blocked"
+                }
                 val track = ensureTrack(trackSnapshot)
                 val position = (mutation.position ?: 0L).coerceAtLeast(0L)
                 val filters = mapOf("user_id" to ("eq." + userId), "id" to ("eq." + itemId))
