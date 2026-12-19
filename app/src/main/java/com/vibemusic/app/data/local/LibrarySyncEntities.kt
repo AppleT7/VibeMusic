@@ -65,8 +65,8 @@ interface LibrarySyncDao {
     @Query("SELECT * FROM library_sync_state WHERE userId = :userId")
     suspend fun getState(userId: String): LibrarySyncStateEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertState(state: LibrarySyncStateEntity)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertStateIfAbsent(state: LibrarySyncStateEntity): Long
 
     @Query("UPDATE library_sync_state SET lastServerRevision = :revision, updatedAt = :updatedAt WHERE userId = :userId")
     suspend fun advanceCursor(userId: String, revision: Long, updatedAt: Long): Int
