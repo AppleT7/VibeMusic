@@ -29,13 +29,13 @@ This workflow targets only the dedicated Supabase staging project:
 1. Open **Actions → Library sync · staging checks and client builds**.
 2. Choose **Run workflow**, select `staging`, and start it.
 3. Wait for the run's jobs to complete. A successful run verifies the two-account RLS/change-feed smoke test and creates separate staging-only artifacts:
-   - `VibeMusic-Staging-Android-APK` — Android debug APK.
-   - `VibeMusic-Staging-Linux-Desktop` — Linux `.deb` and/or `.AppImage` packages.
+   - `VibeMusic-Staging-Android-APK` — Android staging APK (separate app ID, safe to install alongside production).
+   - `VibeMusic-Staging-Linux-Desktop` — Linux `.deb` and/or `.AppImage` packages with a separate staging package name.
    - `VibeMusic-Staging-PWA` — a ZIP containing the PWA with its config pinned to staging.
-   - `VibeMusic-Staging-iOS-Simulator` — an unsigned app for the iOS Simulator, not a physical-device IPA.
+   - `VibeMusic-Staging-iOS-Simulator` — an unsigned app for the iOS Simulator with a separate bundle ID, not a physical-device IPA.
 4. Download the artifacts from the completed workflow run. They expire after 14 days.
 
-These builds are for testing only. Do not upload them to a public release or use them as production builds. Sign into them with the dedicated staging test accounts, never with a production account. The Android and Desktop builds use staging config embedded at build time. The PWA bundle contains a staging-only `config.js`; serve the extracted files over HTTP rather than opening `index.html` directly. The iOS artifact is intended for a Mac with the iOS Simulator.
+These builds are for testing only. Do not upload them to a public release or use them as production builds. Sign into them with the dedicated staging test accounts, never with a production account. The Android build uses the separate package ID `com.vibemusic.app.staging` and is labelled **VibeMusic STAGING**; it can be installed alongside the production app. The Desktop package names are `VibeMusic-Staging` / `vibemusic-staging`, and the iOS Simulator bundle ID is `com.vibemusic.ios.staging`. The PWA bundle contains a staging-only `config.js`; serve the extracted files over HTTP rather than opening `index.html` directly. The iOS artifact is intended for a Mac with the iOS Simulator.
 
 ## Cross-platform test sequence
 
