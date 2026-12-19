@@ -47,7 +47,7 @@ The migration supabase/migrations/20261219_library_sync_foundation.sql introduce
 - user_library_favorites: a soft-deletable favourite relation to a user library track.
 - user_library_playlists: stable UUID playlist ID, independent of its display name.
 - user_library_playlist_items: stable UUID membership ID, playlist/track references and an ordered position.
-- user_library_history: append-only play events with client event UUID and played_at.
+- user_library_history: append-only play events with client event UUID, played_at, listened_ms and completed. Platforms without qualified-session metadata use the server defaults (0/false).
 - user_library_sync_state: server-owned monotonic revision per user.
 - user_library_changes: one ordered change feed across all collection tables. The row snapshot is written in the same transaction as the source row.
 
