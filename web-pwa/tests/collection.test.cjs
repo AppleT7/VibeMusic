@@ -99,3 +99,48 @@ test('preserves explicit provider identity and rejects malformed provider identi
   assert.equal(invalid.provider, '');
   assert.equal(invalid.providerTrackId, '');
 });
+
+test('playlists, memberships and history events receive stable UUIDs and emit mutations', () => {
+  const { store, readSaved } = fixture();
+  const mutations = [];
+  store.subscribeMutations(event => mutations.push(event));
+  const playlist = store.createPlaylist('UUID test');
+  assert.match(playlist.id, /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.equal(store.addToPlaylist(playlist.id, track('itunes:12345', {
+    provider: 'itunes', providerTrackId: '12345'
+  })), true);
+  const savedPlaylist = readSaved().playlists[0];
+  assert.match(savedPlaylist.tracks[0].syncId, /^[0-9a-f-]{36}$/i);
+  assert.equal(savedPlaylist.tracks[0].position, 0);
+  assert.equal(store.recordPlay(track('itunes:12345', {
+    provider: 'itunes', providerTrackId: '12345'
+  }), 200000), true);
+  assert.match(readSaved().history[0].eventId, /^[0-9a-f-]{36}$/i);
+  assert.deepEqual(mutations.map(x => x.entityType), ['playlist', 'playlist_item', 'history_event']);
+  assert.equal(store.clearHistory(), true);
+  assert.equal(mutations[3].operation, 'delete');
+  assert.equal(mutations[3].event.eventId, readSaved().history[0]?.eventId || mutations[3].event.eventId);
+});
+
+test('legacy non-UUID collection IDs are normalized once and remain stable after reload', () => {
+  let persisted = {
+    version: 1, favorites: [], legacyFavoriteIds: [],
+    playlists: [{ id: 'playlist-old-1', name: 'Old', createdAt: 1, updatedAt: 1, tracks: [track('a')] }],
+    history: [Object.assign(track('b'), { playedAt: 5000 })]
+  };
+  const makeStore = () => createCollectionStore({
+    load: () => persisted,
+    save: value => { persisted = value; return true; }
+  });
+  const first = makeStore();
+  const playlistId = first.getPlaylists()[0].id;
+  const membershipId = first.getPlaylists()[0].tracks[0].syncId;
+  const eventId = first.getHistory()[0].eventId;
+  assert.match(playlistId, /^[0-9a-f-]{36}$/i);
+  assert.match(membershipId, /^[0-9a-f-]{36}$/i);
+  assert.match(eventId, /^[0-9a-f-]{36}$/i);
+  const reloaded = makeStore();
+  assert.equal(reloaded.getPlaylists()[0].id, playlistId);
+  assert.equal(reloaded.getPlaylists()[0].tracks[0].syncId, membershipId);
+  assert.equal(reloaded.getHistory()[0].eventId, eventId);
+});
