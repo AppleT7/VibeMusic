@@ -62,8 +62,9 @@ Relevant reference files include `MainActivity.kt`, `MainViewModel.kt`, `MusicRe
 
 - The repository contains one desktop smoke-test entry point, but it expects local fixture files under `/tmp/vibemusic-music` and network/tool availability. The release workflow does not invoke it.
 - No Android unit/instrumentation test sources or iOS test target are present in the current tree. No PWA automated tests are present.
-- The current workflows build/release packages and deploy Pages, but do not provide a consistent cross-platform test suite for library behaviour or sync.
-- CI green means a package built; it does not prove that login, playback, local data, offline flows or cross-device sync work.
+- The workflows on `main` build/release packages and deploy Pages, but do not run a cross-platform gate for every pull request.
+- This audit branch also adds `.github/workflows/cross-platform-ci.yml`: Android debug build, Desktop Kotlin compilation, PWA JavaScript syntax checks and an iOS Simulator build. GitHub does not run a new pull-request workflow until its definition is present on the base/default branch, so this workflow is prepared but has no execution result yet.
+- The first CI version is a build/syntax gate, not a behaviour suite. A green build still does not prove login, playback, local data, offline flows or cross-device sync work.
 
 ## Sync design constraints before implementation
 
@@ -93,6 +94,7 @@ Relevant reference files include `MainActivity.kt`, `MainViewModel.kt`, `MusicRe
 ## Verification status
 
 - Source inspection: completed for the platform entry points, local data models, player services, main views/controllers, configuration and workflows listed above.
+- Prepared `.github/workflows/cross-platform-ci.yml` for future PR/push checks; not yet executed.
 - Runtime/device tests: not yet performed.
 - Supabase schema changes: none applied.
-- Application code changes: none in this audit-only commit.
+- Application feature code changes: none; this branch contains audit documentation and CI infrastructure only.
