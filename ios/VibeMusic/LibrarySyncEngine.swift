@@ -629,7 +629,7 @@ final class LibrarySyncEngine {
         var previous = state.lastServerRevision
         var page: [VMCollectionSyncChange] = []
         for row in result {
-            let revision = row.int64("server_revision")
+            let revision = Int64(row.int("server_revision"))
             guard revision > previous else { throw vmError("Нарушен порядок ревизий облачной библиотеки.") }
             let type = row.str("entity_type")
             guard ["track", "favorite", "playlist", "playlist_item", "history_event"].contains(type) else {
@@ -831,4 +831,9 @@ final class LibrarySyncEngine {
             "duration_ms": Int(snapshot.durationMs)
         ]
     }
+}
+
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }
