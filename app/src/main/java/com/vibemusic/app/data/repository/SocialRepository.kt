@@ -70,6 +70,29 @@ class SocialRepository(private val appContext: Context) {
         }
     }
 
+    /**
+     * Stages one ordered server change page in Room. Visible collection rows are not
+     * mutated here; the durable inbox is consumed by the follow-up Room applier.
+     */
+    suspend fun stageLibraryChangePage(limit: Int = 100): Result<Int> {
+        val account = accountState.value
+        if (!account.isCloudAccount || !account.isCloudConfigured ||
+            account.userId.isBlank() || account.accessToken.isBlank()
+        ) {
+            return Result.failure(IllegalStateException("Sign in to a configured cloud account first"))
+        }
+        return withFreshToken { token ->
+            librarySyncClient.pullAndStageChanges(
+                baseUrl = account.supabaseUrl,
+                anonKey = account.supabaseAnonKey,
+                accessToken = token,
+                userId = account.userId,
+                db = db,
+                limit = limit
+            )
+        }
+    }
+
     suspend fun ensureSelfNotesEntry() {
         val acc = accountState.value
         val noteFriend = FriendEntity(
