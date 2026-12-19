@@ -552,7 +552,8 @@ final class AppStore: ObservableObject {
 
     func toggleFavorite() {
         guard let cur = player.current else { return }
-        if favorites.contains(cur.id) {
+        let wasFavorite = favorites.contains(cur.id)
+        if wasFavorite {
             favorites.remove(cur.id)
             favoriteTracks.removeAll { $0.id == cur.id }
             showToast("Удалено из избранного")
@@ -563,13 +564,15 @@ final class AppStore: ObservableObject {
             if favoriteTracks.count > 500 { favoriteTracks = Array(favoriteTracks.prefix(500)) }
             showToast("Добавлено в избранное")
         }
-        persistCollection()
+        persistCollection(mutations: [favoriteMutation(cur, operation: wasFavorite ? "delete" : "upsert")].compactMap { $0 })
     }
 
     func removeFavorite(trackID: String) {
+        let removed = favoriteTracks.first { $0.id == trackID }
         favorites.remove(trackID)
         favoriteTracks.removeAll { $0.id == trackID }
-        persistCollection()
+        let mutations = removed.flatMap { favoriteMutation($0, operation: "delete") }.map { [$0] } ?? []
+        persistCollection(mutations: mutations)
     }
 
     @discardableResult
@@ -577,14 +580,23 @@ final class AppStore: ObservableObject {
         let cleanName = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
         guard !cleanName.isEmpty, playlists.count < 50 else { return false }
         let now = Date()
-        playlists.append(VMPlaylist(id: UUID().uuidString, name: cleanName, tracks: [], createdAt: now, updatedAt: now))
-        persistCollection()
+        let playlist = VMPlaylist(id: UUID().uuidString.lowercased(), name: cleanName, tracks: [], createdAt: now, updatedAt: now)
+        playlists.append(playlist)
+        persistCollection(mutations: [
+            VMCollectionSyncMutation(entityType: "playlist", operation: "upsert", playlistId: playlist.id, playlistName: playlist.name)
+        ])
         return true
     }
 
     func deletePlaylist(id: String) {
+        guard let playlist = playlists.first(where: { $0.id == id }) else { return }
+        let itemMutations = playlist.tracks.compactMap {
+            playlistItemMutation(playlist: playlist, track: $0, operation: "delete")
+        }
         playlists.removeAll { $0.id == id }
-        persistCollection()
+        persistCollection(mutations: itemMutations + [
+            VMCollectionSyncMutation(entityType: "playlist", operation: "delete", playlistId: playlist.id, playlistName: playlist.name)
+        ])
     }
 
     @discardableResult
@@ -593,22 +605,32 @@ final class AppStore: ObservableObject {
               let index = playlists.firstIndex(where: { $0.id == playlistID }),
               playlists[index].tracks.count < 500,
               !playlists[index].tracks.contains(where: { $0.id == current.id }) else { return false }
-        playlists[index].tracks.append(current)
+        let position = playlists[index].tracks.count * 1024
+        var item = current
+        item.membershipId = UUID().uuidString.lowercased()
+        item.position = position
+        playlists[index].tracks.append(item)
         playlists[index].updatedAt = Date()
-        persistCollection()
+        let playlist = playlists[index]
+        let mutation = playlistItemMutation(playlist: playlist, track: item, operation: "upsert")
+        persistCollection(mutations: mutation.map { [$0] } ?? [])
         return true
     }
 
     func removeTrack(trackID: String, from playlistID: String) {
-        guard let index = playlists.firstIndex(where: { $0.id == playlistID }) else { return }
+        guard let index = playlists.firstIndex(where: { $0.id == playlistID }),
+              let removed = playlists[index].tracks.first(where: { $0.id == trackID }) else { return }
+        let playlist = playlists[index]
         playlists[index].tracks.removeAll { $0.id == trackID }
         playlists[index].updatedAt = Date()
-        persistCollection()
+        let mutation = playlistItemMutation(playlist: playlist, track: removed, operation: "delete")
+        persistCollection(mutations: mutation.map { [$0] } ?? [])
     }
 
     func clearPlayHistory() {
+        let mutations = playHistory.compactMap { historyMutation($0, operation: "delete") }
         playHistory = []
-        persistCollection()
+        persistCollection(mutations: mutations)
     }
 
     private func recordPlayback(_ track: VMTrack) {
@@ -620,9 +642,11 @@ final class AppStore: ObservableObject {
         playHistory.removeAll {
             $0.track.id == track.id && now.timeIntervalSince($0.playedAt) >= 0 && now.timeIntervalSince($0.playedAt) < 60
         }
-        playHistory.insert(VMPlayHistoryEntry(id: UUID().uuidString, track: track, playedAt: now), at: 0)
+        let entry = VMPlayHistoryEntry(id: UUID().uuidString.lowercased(), track: track, playedAt: now)
+        playHistory.insert(entry, at: 0)
         if playHistory.count > 100 { playHistory = Array(playHistory.prefix(100)) }
-        persistCollection()
+        let mutation = historyMutation(entry, operation: "upsert")
+        persistCollection(mutations: mutation.map { [$0] } ?? [])
     }
 
     // MARK: Community
