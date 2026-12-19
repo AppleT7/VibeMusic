@@ -124,6 +124,7 @@ struct VMCollectionSyncResult {
     var favorites: [VMTrack]
     var playlists: [VMPlaylist]
     var history: [VMPlayHistoryEntry]
+    var inboxThroughRevision: Int64?
     var outcome: VMCollectionSyncOutcome
 }
 
@@ -185,6 +186,27 @@ final class LibrarySyncEngine {
     func pendingCount(userId: String?) -> Int {
         guard let userId, UUID(uuidString: userId) != nil else { return 0 }
         return loadState(userId).queue.count
+    }
+
+    // The inbox is acknowledged only after AppStore has persisted the resulting collection.
+    // If the app exits before that point, the same changes remain available for replay.
+    func acknowledgeAppliedInbox(userId: String, throughRevision: Int64) throws {
+        guard UUID(uuidString: userId) != nil,
+              api.session?.userId.lowercased() == userId.lowercased() else {
+            throw vmError("Аккаунт изменился до подтверждения входящих изменений.")
+        }
+        var state = loadState(userId)
+        let retainedInbox = state.inbox.filter { $0.serverRevision > throughRevision }
+        guard retainedInbox.count != state.inbox.count else { return }
+        state.inbox = retainedInbox
+
+        let data: Data
+        do {
+            data = try JSONEncoder().encode(state)
+        } catch {
+            throw vmError("Не удалось сохранить состояние входящей очереди.")
+        }
+        defaults.set(data, forKey: stateKey(userId))
     }
 
     private func bootstrapOperationKey(_ mutation: VMCollectionSyncMutation) -> String? {
@@ -302,10 +324,12 @@ final class LibrarySyncEngine {
             let count = try await pullPage(userId: userId, state: &state, limit: max(1, min(pageSize, 500)))
             if count == 0 { break }
             pulled += count
-            applied += try await applyInbox(
+            // applyInbox replays the durable inbox; count only the newly pulled page here.
+            _ = try await applyInbox(
                 userId: userId, state: &state,
                 favorites: &nextFavorites, playlists: &nextPlaylists, history: &nextHistory
             )
+            applied += count
             if count < max(1, min(pageSize, 500)) { break }
         }
         state.lastSyncAt = Date()
@@ -314,6 +338,7 @@ final class LibrarySyncEngine {
             favorites: nextFavorites,
             playlists: nextPlaylists,
             history: nextHistory,
+            inboxThroughRevision: state.inbox.map { $0.serverRevision }.max(),
             outcome: VMCollectionSyncOutcome(
                 pushed: pushed,
                 skippedLocalOnly: skipped,
@@ -860,7 +885,7 @@ final class LibrarySyncEngine {
                 throw vmError("Неизвестный тип входящего изменения.")
             }
         }
-        nextState.inbox.removeAll()
+        // Keep the durable inbox until AppStore confirms collection persistence.
         state = nextState
         favorites = nextFavorites
         playlists = nextPlaylists
