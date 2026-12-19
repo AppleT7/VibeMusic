@@ -405,6 +405,17 @@ class AppController {
         playQueue(listOf(item), 0)
     }
 
+    fun playSavedQueue(tracks: List<DesktopTrackRecord>) {
+        val items = tracks.map { it.toPlayItem() }.filter { item ->
+            (!item.localPath.isNullOrBlank() && File(item.localPath).isFile) || !item.webpageUrl.isNullOrBlank()
+        }
+        if (items.isEmpty()) {
+            notify("В этой подборке нет доступных для воспроизведения треков", true)
+            return
+        }
+        playQueue(items, 0)
+    }
+
     private fun recordPlay(item: PlayItem) {
         // History is an event list, not a set: replaying the same song should create
         // another entry. Give every play a unique event key while preserving its source.
