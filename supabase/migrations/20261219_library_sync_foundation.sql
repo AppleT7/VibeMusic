@@ -388,7 +388,7 @@ grant insert (id, playlist_id, track_id, position) on public.user_library_playli
 grant update (position, deleted_at) on public.user_library_playlist_items to authenticated;
 
 grant select on public.user_library_history to authenticated;
-grant insert (id, track_id, played_at) on public.user_library_history to authenticated;
+grant insert (id, track_id, played_at, listened_ms, completed) on public.user_library_history to authenticated;
 grant update (deleted_at) on public.user_library_history to authenticated;
 
 revoke all on function public.stamp_user_library_revision() from public, anon, authenticated;
