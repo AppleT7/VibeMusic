@@ -19,7 +19,7 @@ MIGRATIONS_DIR = ROOT / "supabase/migrations"
 migration_files = sorted(MIGRATIONS_DIR.glob("*.sql"))
 migration_versions: list[str] = []
 for migration_file in migration_files:
-    match = re.match(r"^(\\d{14})_", migration_file.name)
+    match = re.match(r"^(\d{14})_", migration_file.name)
     if not match:
         raise SystemExit(
             f"Migration filename must start with a unique 14-digit timestamp: {migration_file.name}"
