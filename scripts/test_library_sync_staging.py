@@ -134,6 +134,12 @@ def check(condition: bool, message: str) -> None:
 
 def main() -> int:
     base_url = required_env("SUPABASE_STAGING_URL")
+    expected_project_ref = required_env("SUPABASE_STAGING_PROJECT_REF")
+    actual_host = urllib.parse.urlparse(base_url).hostname
+    check(
+        actual_host == f"{expected_project_ref}.supabase.co",
+        "Refusing to run: SUPABASE_STAGING_URL does not match the explicitly configured staging project",
+    )
     anon_key = required_env("SUPABASE_STAGING_ANON_KEY")
     token_a = required_env("SUPABASE_STAGING_USER_A_ACCESS_TOKEN")
     token_b = required_env("SUPABASE_STAGING_USER_B_ACCESS_TOKEN")
