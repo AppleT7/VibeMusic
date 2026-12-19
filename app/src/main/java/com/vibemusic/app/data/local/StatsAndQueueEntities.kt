@@ -71,7 +71,7 @@ interface StatsDao {
     @Query("SELECT * FROM play_events WHERE startedAt >= :sinceMs AND (listenedMs >= 15000 OR completed = 1) ORDER BY startedAt DESC")
     suspend fun getEventsSince(sinceMs: Long): List<PlayEventEntity>
 
-    @Query("SELECT * FROM play_events WHERE listenedMs >= 15000 OR completed = 1 ORDER BY startedAt DESC")
+    @Query("SELECT * FROM play_events WHERE listenedMs >= 15000 OR completed = 1 ORDER BY startedAt DESC LIMIT 200")
     suspend fun getEligibleEventsForLibrarySync(): List<PlayEventEntity>
 
     @Query("SELECT * FROM play_events ORDER BY startedAt DESC")
