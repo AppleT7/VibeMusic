@@ -128,6 +128,9 @@ interface LibrarySyncDao {
     @Query("SELECT * FROM library_sync_outbox WHERE userId = :userId AND status = 'pending' ORDER BY createdAt ASC, operationId ASC LIMIT :limit")
     suspend fun getPending(userId: String, limit: Int): List<LibrarySyncOutboxEntity>
 
+    @Query("SELECT COUNT(*) FROM library_sync_outbox WHERE userId = :userId AND status = 'blocked'")
+    suspend fun getBlockedCount(userId: String): Int
+
     @Query("SELECT COUNT(*) FROM library_sync_outbox WHERE userId = :userId AND status = 'pending'")
     fun observePendingCount(userId: String): Flow<Int>
 
