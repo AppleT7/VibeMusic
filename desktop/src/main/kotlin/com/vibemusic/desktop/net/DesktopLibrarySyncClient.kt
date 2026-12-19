@@ -576,6 +576,9 @@ class DesktopLibrarySyncClient {
                         val snapshot = nextState.tracks[cloudTrackId]
                             ?: error("Cloud playlist item references a track not yet applied")
                         val deleted = change.operation == "delete" || !payload.isNull("deleted_at")
+                        if (!deleted && nextData.playlists.none { it.id == playlistId }) {
+                            error("Cloud playlist item references a playlist not yet applied")
+                        }
                         nextData = nextData.copy(playlists = nextData.playlists.map { playlist ->
                             if (playlist.id != playlistId) playlist
                             else if (deleted) playlist.copy(tracks = playlist.tracks.filterNot { it.membershipId == itemId })
