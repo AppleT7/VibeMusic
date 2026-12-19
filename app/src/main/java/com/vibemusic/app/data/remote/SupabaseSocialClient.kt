@@ -990,13 +990,41 @@ class SupabaseSocialClient {
             client.newCall(req).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) error(extractError(body, resp.code))
+
+                // Likes are fetched through a user-scoped RLS view of the like table.
+                // Keep community browsing resilient while an older backend is awaiting migration.
+                val likedRemoteIds = if (!accessToken.isNullOrBlank()) {
+                    runCatching {
+                        val likesReq = Request.Builder()
+                            .url("$base/rest/v1/community_track_likes?select=track_id")
+                            .apply(authHeaders(anonKey, accessToken))
+                            .get()
+                            .build()
+                        client.newCall(likesReq).execute().use { likesResp ->
+                            val likesBody = likesResp.body?.string().orEmpty()
+                            if (!likesResp.isSuccessful) error(extractError(likesBody, likesResp.code))
+                            val likes = JSONArray(likesBody)
+                            buildSet {
+                                for (i in 0 until likes.length()) {
+                                    likes.optJSONObject(i)?.optString("track_id")
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?.let(::add)
+                                }
+                            }
+                        }
+                    }.getOrDefault(emptySet())
+                } else {
+                    emptySet()
+                }
+
                 val arr = JSONArray(body)
                 (0 until arr.length()).mapNotNull { i ->
                     val o = arr.optJSONObject(i) ?: return@mapNotNull null
                     val audio = o.optString("audio_url")
                     if (!audio.startsWith("http")) return@mapNotNull null
+                    val remoteId = o.optString("id")
                     CommunityTrackEntity(
-                        remoteId = o.optString("id"),
+                        remoteId = remoteId,
                         title = o.optString("title"),
                         artist = o.optString("artist"),
                         genre = o.optString("genre", "Независимый"),
@@ -1008,7 +1036,7 @@ class SupabaseSocialClient {
                         artworkUri = o.optString("cover_url", "").takeIf { it.startsWith("http") },
                         playsCount = o.optInt("plays_count", 0),
                         likesCount = o.optInt("likes_count", 0),
-                        isLikedByMe = false,
+                        isLikedByMe = remoteId in likedRemoteIds,
                         createdAt = parseIsoTimeMs(o.optString("created_at")),
                         uploaderId = o.optString("uploader_id", ""),
                         uploaderPublicId = o.optString("uploader_public_id", ""),
