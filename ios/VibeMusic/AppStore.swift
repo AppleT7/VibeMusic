@@ -33,6 +33,29 @@ final class AppStore: ObservableObject {
     @Published var favorites: Set<String> = []
     @Published var toast: VMToast? = nil
 
+    // Device-local collection. These records are never uploaded to the account.
+    @Published var favoriteTracks: [VMTrack] = []
+    @Published var playlists: [VMPlaylist] = []
+    @Published var playHistory: [VMPlayHistoryEntry] = []
+
+    var legacyFavoriteCount: Int {
+        favorites.subtracting(Set(favoriteTracks.map { $0.id })).count
+    }
+
+    private static func loadStored<T: Decodable>(_ type: T.Type, key: String) -> T? {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
+    private func persistCollection() {
+        let defaults = UserDefaults.standard
+        let encoder = JSONEncoder()
+        if let data = try? encoder.encode(favoriteTracks) { defaults.set(data, forKey: "vm.favoriteTracks") }
+        if let data = try? encoder.encode(playlists) { defaults.set(data, forKey: "vm.playlists") }
+        if let data = try? encoder.encode(playHistory) { defaults.set(data, forKey: "vm.playHistory") }
+        defaults.set(Array(favorites).sorted(), forKey: "vm.favorites")
+    }
+
     // Charts
     @Published var chartRegion: String = "Мир"
     @Published var chartItems: [VMTrack] = []
@@ -79,9 +102,12 @@ final class AppStore: ObservableObject {
            let t = try? VMTheme.importVm(saved) {
             theme = t
         }
-        if let favs = UserDefaults.standard.stringArray(forKey: "vm.favorites") {
-            favorites = Set(favs)
-        }
+        let defaults = UserDefaults.standard
+        if let favs = defaults.stringArray(forKey: "vm.favorites") { favorites = Set(favs) }
+        favoriteTracks = Self.loadStored([VMTrack].self, key: "vm.favoriteTracks") ?? []
+        playlists = Self.loadStored([VMPlaylist].self, key: "vm.playlists") ?? []
+        playHistory = Self.loadStored([VMPlayHistoryEntry].self, key: "vm.playHistory") ?? []
+        favorites.formUnion(favoriteTracks.map { $0.id })
         isLoggedIn = api.isLoggedIn
         profile = api.cachedProfile
         player.onTrackChanged = { [weak self] track in
@@ -89,6 +115,9 @@ final class AppStore: ObservableObject {
             Task { @MainActor in
                 await self.api.syncNowPlaying(title: track.title, artist: track.artist)
             }
+        }
+        player.onPlaybackStarted = { [weak self] track in
+            Task { @MainActor in self?.recordPlayback(track) }
         }
         if isLoggedIn {
             Task { await restoreAuth() }
@@ -331,12 +360,75 @@ final class AppStore: ObservableObject {
         guard let cur = player.current else { return }
         if favorites.contains(cur.id) {
             favorites.remove(cur.id)
+            favoriteTracks.removeAll { $0.id == cur.id }
             showToast("Удалено из избранного")
         } else {
             favorites.insert(cur.id)
+            favoriteTracks.removeAll { $0.id == cur.id }
+            favoriteTracks.insert(cur, at: 0)
+            if favoriteTracks.count > 500 { favoriteTracks = Array(favoriteTracks.prefix(500)) }
             showToast("Добавлено в избранное")
         }
-        UserDefaults.standard.set(Array(favorites), forKey: "vm.favorites")
+        persistCollection()
+    }
+
+    func removeFavorite(trackID: String) {
+        favorites.remove(trackID)
+        favoriteTracks.removeAll { $0.id == trackID }
+        persistCollection()
+    }
+
+    @discardableResult
+    func createPlaylist(name: String) -> Bool {
+        let cleanName = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+        guard !cleanName.isEmpty, playlists.count < 50 else { return false }
+        let now = Date()
+        playlists.append(VMPlaylist(id: UUID().uuidString, name: cleanName, tracks: [], createdAt: now, updatedAt: now))
+        persistCollection()
+        return true
+    }
+
+    func deletePlaylist(id: String) {
+        playlists.removeAll { $0.id == id }
+        persistCollection()
+    }
+
+    @discardableResult
+    func addCurrentTrack(to playlistID: String) -> Bool {
+        guard let current = player.current,
+              let index = playlists.firstIndex(where: { $0.id == playlistID }),
+              playlists[index].tracks.count < 500,
+              !playlists[index].tracks.contains(where: { $0.id == current.id }) else { return false }
+        playlists[index].tracks.append(current)
+        playlists[index].updatedAt = Date()
+        persistCollection()
+        return true
+    }
+
+    func removeTrack(trackID: String, from playlistID: String) {
+        guard let index = playlists.firstIndex(where: { $0.id == playlistID }) else { return }
+        playlists[index].tracks.removeAll { $0.id == trackID }
+        playlists[index].updatedAt = Date()
+        persistCollection()
+    }
+
+    func clearPlayHistory() {
+        playHistory = []
+        persistCollection()
+    }
+
+    private func recordPlayback(_ track: VMTrack) {
+        let now = Date()
+        if let latest = playHistory.first,
+           latest.track.id == track.id,
+           now.timeIntervalSince(latest.playedAt) >= 0,
+           now.timeIntervalSince(latest.playedAt) < 60 { return }
+        playHistory.removeAll {
+            $0.track.id == track.id && now.timeIntervalSince($0.playedAt) >= 0 && now.timeIntervalSince($0.playedAt) < 60
+        }
+        playHistory.insert(VMPlayHistoryEntry(id: UUID().uuidString, track: track, playedAt: now), at: 0)
+        if playHistory.count > 100 { playHistory = Array(playHistory.prefix(100)) }
+        persistCollection()
     }
 
     // MARK: Community
