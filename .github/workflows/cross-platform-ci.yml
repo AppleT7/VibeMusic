@@ -38,8 +38,8 @@ jobs:
           test -d "${ANDROID_HOME}"
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
 
-      - name: Assemble debug APK
-        run: gradle :app:assembleDebug --no-daemon
+      - name: Assemble debug APK and run provider identity tests
+        run: gradle :app:assembleDebug :app:testDebugUnitTest --no-daemon
 
   desktop:
     name: Desktop · compileKotlin

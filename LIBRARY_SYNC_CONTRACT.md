@@ -29,7 +29,7 @@ The current clients do not use one shared identifier:
 
 Implementation rules:
 
-1. Use (provider, provider_track_id) as the provider identity. The pair is case-sensitive after trimming; provider-specific normalization occurs before persistence.
+1. Use (provider, provider_track_id) as the provider identity. The pair is case-sensitive after trimming; provider-specific normalization occurs before persistence. The Android branch has a pure resolver for known downloaded iTunes/YouTube IDs and community UUIDs, with JVM tests; it does not yet write cloud rows.
 2. Normalize only IDs backed by an explicit provider result. Android itunes_123, PWA itunes:123 and iOS itunes:123 become the same pair when the suffix is the actual numeric iTunes track ID.
 3. An iTunes RSS chart: ID is eligible only when it is a verified stable Apple track ID (for example the RSS im:id), not when the app fell back to the row index.
 4. An Apple Music catalogue ID is namespaced as apple_music; do not assume it is interchangeable with an iTunes numeric track ID.
