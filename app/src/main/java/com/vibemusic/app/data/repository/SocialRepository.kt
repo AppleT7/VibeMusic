@@ -66,8 +66,8 @@ class SocialRepository(private val appContext: Context) {
         playlistDao.getPlaylistById(playlistId)?.let { libraryOutbox.playlist(it) }
     }
 
-    suspend fun enqueuePlaylistSync(playlist: PlaylistEntity) {
-        libraryOutbox.playlist(playlist)
+    suspend fun enqueuePlaylistSync(playlist: PlaylistEntity, previousName: String? = null) {
+        libraryOutbox.playlist(playlist, previousName = previousName)
     }
 
     suspend fun enqueuePlaylistDeletion(playlist: PlaylistEntity) {
