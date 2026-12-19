@@ -166,11 +166,14 @@ def main() -> int:
 
     baseline_rows = rows(api.request(
         token_a, "GET", "user_library_changes",
-        filters={"user_id": "eq." + user_a},
+        filters={
+            "user_id": "eq." + user_a,
+            "order": "server_revision.desc",
+            "limit": "1",
+        },
         select="server_revision",
-        # The feed is read in descending order only to capture a starting cursor.
     ))
-    baseline_revision = max((int(row["server_revision"]) for row in baseline_rows), default=0)
+    baseline_revision = int(baseline_rows[0]["server_revision"]) if baseline_rows else 0
 
     print("2/6 Create a provider-backed library row and its dependent collection records.")
     track = one(api.request(
