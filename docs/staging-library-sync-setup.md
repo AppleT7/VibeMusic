@@ -25,6 +25,8 @@ This workflow runs only against the dedicated Supabase staging project:
 
 ## Run the test
 
+For an owner-authored pull request from this repository targeting `main`, the staging smoke test runs automatically when the PR changes the workflow, test script, migrations or bootstrap schema. Other PRs and forks do not receive the staging environment secrets. Once this workflow exists on the default branch, it can also be started manually:
+
 1. Open **Actions → Library sync · staging RLS and change feed**.
 2. Choose **Run workflow**, select `staging`, and start it.
 3. A successful run verifies two-account isolation, ownership enforcement, revision ordering, change-feed payloads, duplicate-favorite rejection, and tombstone behavior.
