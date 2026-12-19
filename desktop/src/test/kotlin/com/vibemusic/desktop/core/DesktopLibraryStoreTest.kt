@@ -103,6 +103,24 @@ fun main() {
         check(!bootstrapWire.contains("/private/music/local-copy.mp3")) {
             "The durable first-sync outbox must not contain local file paths"
         }
+        val pendingFavorite = DesktopSyncMutation(
+            entityType = "favorite",
+            operation = "upsert",
+            track = snapshot
+        )
+        val withPendingFavorite = expected.copy(
+            syncStates = mapOf(
+                userA to DesktopLibrarySyncState(userId = userA, queue = listOf(pendingFavorite))
+            )
+        )
+        val deduplicatedBootstrap = DesktopLibrarySyncBootstrap.queueInitialSnapshot(
+            withPendingFavorite, userA
+        ).syncStates.getValue(userA)
+        check(deduplicatedBootstrap.queue.count {
+            it.entityType == "favorite" && it.operation == "upsert"
+        } == 1) {
+            "The initial snapshot must not duplicate a favourite already waiting in the account outbox"
+        }
         check(DesktopLibrarySyncBootstrap.queueInitialSnapshot(expected, "not-a-user") == expected) {
             "A signed-out/invalid account must not bootstrap a cloud outbox"
         }
