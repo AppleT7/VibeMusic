@@ -1,6 +1,6 @@
 # Политика конфиденциальности VibeMusic / VibeMusic Privacy Policy
 
-*Дата обновления / Last updated: 2026-12-18*
+*Дата обновления / Last updated: 2026-12-19*
 
 ---
 
