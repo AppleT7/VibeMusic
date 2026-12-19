@@ -293,6 +293,62 @@ class AppController {
 
     fun refreshCommunity() = loadCommunity()
 
+    /** Manual sync only. Local playback and editing remain available offline. */
+    fun syncLibrary() {
+        val account = session
+        if (account == null) {
+            notify("Войдите в аккаунт VibeMusic, чтобы синхронизировать библиотеку", true)
+            return
+        }
+        val config = prefs.supabaseConfig()
+        if (!config.isConfigured) {
+            notify("Supabase не настроен в параметрах приложения", true)
+            return
+        }
+        if (librarySyncBusy) return
+
+        scope.launch {
+            librarySyncBusy = true
+            try {
+                require(account.refreshToken.isNotBlank()) { "Сессия устарела. Войдите в аккаунт повторно." }
+                val tokens = supabase.refreshSession(
+                    config.url,
+                    config.anonKey,
+                    account.refreshToken
+                ).getOrThrow()
+                require(tokens.first.isNotBlank()) { "Supabase не вернул новый access token" }
+                check(session?.userId == account.userId) {
+                    "Аккаунт изменился до начала синхронизации. Повторите операцию."
+                }
+                val refreshed = account.copy(
+                    accessToken = tokens.first,
+                    refreshToken = tokens.second.ifBlank { account.refreshToken }
+                )
+                session = refreshed
+                prefs.saveSession(refreshed)
+
+                val result = librarySyncClient.syncOnce(
+                    url = config.url,
+                    anonKey = config.anonKey,
+                    userId = refreshed.userId,
+                    accessToken = refreshed.accessToken,
+                    initial = collection,
+                    persist = { saved -> libraryStore.save(saved) }
+                )
+                collection = libraryStore.load()
+                notify(
+                    "Синхронизация завершена: отправлено ${result.pushed}, " +
+                        "получено ${result.applied}, локальных без стабильного ID: ${result.skippedLocalOnly}"
+                )
+            } catch (failure: Throwable) {
+                collection = libraryStore.load()
+                notify(failure.message ?: "Не удалось синхронизировать медиатеку", true)
+            } finally {
+                librarySyncBusy = false
+            }
+        }
+    }
+
     private fun saveCollection(
         next: DesktopLibraryData,
         mutations: List<DesktopSyncMutation> = emptyList()
