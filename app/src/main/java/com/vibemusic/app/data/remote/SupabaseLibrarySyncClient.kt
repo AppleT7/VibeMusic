@@ -296,7 +296,7 @@ class SupabaseLibrarySyncClient {
         throw failure(response)
     }
 
-    private fun findTrack(
+    private suspend fun findTrack(
         base: String,
         anonKey: String,
         token: String,
