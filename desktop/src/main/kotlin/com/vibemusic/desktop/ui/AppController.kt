@@ -14,6 +14,7 @@ import com.vibemusic.desktop.core.DesktopLibraryData
 import com.vibemusic.desktop.core.DesktopLibraryStore
 import com.vibemusic.desktop.core.DesktopLibraryIds
 import com.vibemusic.desktop.core.DesktopLibrarySyncQueue
+import com.vibemusic.desktop.core.DesktopLibrarySyncMerge
 import com.vibemusic.desktop.core.DesktopSyncMutation
 import com.vibemusic.desktop.core.DesktopSyncTrackSnapshot
 import com.vibemusic.desktop.core.DesktopPlaylist
@@ -327,15 +328,38 @@ class AppController {
                 session = refreshed
                 prefs.saveSession(refreshed)
 
+                val baseline = libraryStore.load()
+                val baselineQueueIds = baseline.syncStates[refreshed.userId]?.queue
+                    ?.mapTo(mutableSetOf()) { it.operationId }
+                    ?: mutableSetOf()
                 val result = librarySyncClient.syncOnce(
                     url = config.url,
                     anonKey = config.anonKey,
                     userId = refreshed.userId,
                     accessToken = refreshed.accessToken,
-                    initial = collection,
-                    persist = { saved -> libraryStore.save(saved) }
+                    initial = baseline,
+                    persist = { saved ->
+                        val latest = libraryStore.load()
+                        val savedState = saved.syncStates[refreshed.userId]
+                        if (savedState != null) {
+                            val latestState = latest.syncStates[refreshed.userId]
+                            val pendingLocalMutations = latestState?.queue.orEmpty().filter { operation ->
+                                operation.operationId !in baselineQueueIds &&
+                                    savedState.queue.none { it.operationId == operation.operationId }
+                            }
+                            val mergedState = savedState.copy(
+                                queue = savedState.queue + pendingLocalMutations
+                            )
+                            libraryStore.save(latest.copy(
+                                syncStates = latest.syncStates + (refreshed.userId to mergedState)
+                            ))
+                        }
+                    }
                 )
-                collection = libraryStore.load()
+                val latest = libraryStore.load()
+                val merged = DesktopLibrarySyncMerge.merge(baseline, latest, result.data)
+                    .copy(syncStates = latest.syncStates)
+                collection = libraryStore.save(merged)
                 notify(
                     "Синхронизация завершена: отправлено ${result.pushed}, " +
                         "получено ${result.applied}, локальных без стабильного ID: ${result.skippedLocalOnly}"
@@ -353,7 +377,11 @@ class AppController {
         next: DesktopLibraryData,
         mutations: List<DesktopSyncMutation> = emptyList()
     ) {
-        val queued = DesktopLibrarySyncQueue.enqueue(next, session?.userId, mutations)
+        // Sync progress may be persisted on an IO thread while the user is still editing
+        // the local collection. Always carry forward the latest account-scoped sync state.
+        val latest = libraryStore.load()
+        val withLatestSyncState = next.copy(syncStates = latest.syncStates)
+        val queued = DesktopLibrarySyncQueue.enqueue(withLatestSyncState, session?.userId, mutations)
         collection = runCatching { libraryStore.save(queued) }
             .getOrElse {
                 notify("Не удалось сохранить медиатеку: ${it.message}", true)
