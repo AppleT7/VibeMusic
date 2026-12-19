@@ -25,8 +25,22 @@
     if (!track || typeof track !== 'object') return null;
     const id = cleanText(track.id, 300);
     if (!id) return null;
+    const provider = cleanText(track.provider, 32);
+    const rawProviderTrackId = cleanText(track.providerTrackId, 512);
+    const providerPatterns = {
+      itunes: /^[1-9][0-9]*$/,
+      apple_music: /^[A-Za-z0-9._-]{1,512}$/,
+      youtube_music: /^[A-Za-z0-9_-]{11}$/,
+      youtube: /^[A-Za-z0-9_-]{11}$/,
+      community: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    };
+    const validProviderId = providerPatterns[provider] && providerPatterns[provider].test(rawProviderTrackId);
     return {
       id,
+      provider: validProviderId ? provider : '',
+      providerTrackId: validProviderId
+        ? (provider === 'community' ? rawProviderTrackId.toLowerCase() : rawProviderTrackId)
+        : '',
       title: cleanText(track.title, 300) || 'Без названия',
       artist: cleanText(track.artist, 300) || 'Неизвестный исполнитель',
       album: cleanText(track.album, 300),

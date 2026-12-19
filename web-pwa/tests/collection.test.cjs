@@ -82,3 +82,20 @@ test('legacy favourite migration does not clear the old key when saving fails', 
   assert.equal(migrateLegacyFavorites(store, () => false, () => { legacyIds = []; }), false);
   assert.deepEqual(legacyIds, ['legacy-a']);
 });
+
+test('preserves explicit provider identity and rejects malformed provider identifiers', () => {
+  const { store } = fixture();
+  store.toggleFavorite(track('itunes:12345', {
+    provider: 'itunes', providerTrackId: '12345'
+  }));
+  const saved = store.getFavorites()[0];
+  assert.equal(saved.provider, 'itunes');
+  assert.equal(saved.providerTrackId, '12345');
+
+  const invalid = store.snapshotTrack({
+    id: 'local:/music/a.mp3', title: 'Local', artist: 'Artist',
+    provider: 'youtube_music', providerTrackId: '/music/a.mp3'
+  });
+  assert.equal(invalid.provider, '');
+  assert.equal(invalid.providerTrackId, '');
+});

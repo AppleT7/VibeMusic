@@ -71,6 +71,7 @@ enum ITunesAPI {
                 let rawId = ((idObj["attributes"] as? [String: Any])?.str("im:id")).flatMap { $0.isEmpty ? nil : $0 }
                     ?? (idObj["label"] as? String).flatMap { $0.isEmpty ? nil : $0 }
                     ?? String(i)
+                let stableItunesId = rawId.range(of: "^[1-9][0-9]*$", options: .regularExpression) == nil ? nil : rawId
                 items.append(VMTrack(
                     id: "chart:" + rawId,
                     title: name,
@@ -81,7 +82,9 @@ enum ITunesAPI {
                     durationMs: 30000,
                     source: "iTunes Charts",
                     webpageUrl: page,
-                    isPreview: true
+                    isPreview: true,
+                    provider: stableItunesId == nil ? nil : "itunes",
+                    providerTrackId: stableItunesId
                 ))
             }
             if !items.isEmpty { return items }
@@ -99,8 +102,10 @@ enum ITunesAPI {
             let title = o.str("name")
             let artist = o.str("artistName")
             guard !title.isEmpty, !artist.isEmpty else { return nil }
+            let rawAppleId = o.str("id")
+            let stableAppleId = rawAppleId.range(of: "^[A-Za-z0-9._-]{1,512}$", options: .regularExpression) == nil ? nil : rawAppleId
             return VMTrack(
-                id: "chart-am:" + o.str("id", String(i)),
+                id: "chart-am:" + (stableAppleId ?? String(i)),
                 title: title,
                 artist: artist,
                 album: o.str("collectionName"),
@@ -109,7 +114,9 @@ enum ITunesAPI {
                 durationMs: 30000,
                 source: "Apple Music Charts",
                 webpageUrl: o.str("url"),
-                isPreview: true
+                isPreview: true,
+                provider: stableAppleId == nil ? nil : "apple_music",
+                providerTrackId: stableAppleId
             )
         }
         if items.isEmpty { throw vmError("Не удалось загрузить чарт") }
@@ -128,7 +135,9 @@ enum ITunesAPI {
             let artist = r.str("artistName")
             let preview = r.str("previewUrl")
             guard !title.isEmpty, !artist.isEmpty, !preview.isEmpty else { return nil }
-            let id = r.str("trackId", preview)
+            let rawTrackId = r.str("trackId")
+            let stableTrackId = rawTrackId.range(of: "^[1-9][0-9]*$", options: .regularExpression) == nil ? nil : rawTrackId
+            let id = rawTrackId.isEmpty ? preview : rawTrackId
             return VMTrack(
                 id: "itunes:" + id,
                 title: title,
@@ -139,7 +148,9 @@ enum ITunesAPI {
                 durationMs: r.double("trackTimeMillis", 30000),
                 source: "iTunes (превью 30с)",
                 webpageUrl: r.str("trackViewUrl"),
-                isPreview: true
+                isPreview: true,
+                provider: stableTrackId == nil ? nil : "itunes",
+                providerTrackId: stableTrackId
             )
         }
     }

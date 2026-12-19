@@ -807,7 +807,7 @@ create table if not exists public.user_library_sync_state (
 create table if not exists public.user_library_tracks (
     id uuid primary key default gen_random_uuid(),
     user_id uuid not null references auth.users(id) on delete cascade,
-    provider text not null check (provider in ('itunes', 'apple_music', 'youtube_music', 'community')),
+    provider text not null check (provider in ('itunes', 'apple_music', 'youtube_music', 'youtube', 'community')),
     provider_track_id text not null check (length(btrim(provider_track_id)) between 1 and 512),
     title text not null check (length(title) <= 300),
     artist text not null default '' check (length(artist) <= 300),

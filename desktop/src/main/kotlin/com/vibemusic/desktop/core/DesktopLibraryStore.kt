@@ -20,7 +20,9 @@ data class DesktopTrackRecord(
     val artworkSource: String? = null,
     val localPath: String? = null,
     val webpageUrl: String? = null,
-    val source: String = ""
+    val source: String = "",
+    val provider: String? = null,
+    val providerTrackId: String? = null
 ) {
     val canReplay: Boolean
         get() = (!localPath.isNullOrBlank() && File(localPath).isFile) || !webpageUrl.isNullOrBlank()

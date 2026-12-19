@@ -22,7 +22,9 @@ fun main() {
             album = "Collection test",
             durationMs = 180_000L,
             webpageUrl = "https://example.test/track/1",
-            source = "test"
+            source = "test",
+            provider = "itunes",
+            providerTrackId = "123456"
         )
         val playlist = DesktopPlaylist(
             id = "playlist-regression",

@@ -95,6 +95,7 @@ class YtDlpService {
                 val thumb = o["thumbnails"]?.jsonArray?.lastOrNull()?.jsonObject?.get("url")
                     ?.jsonPrimitive?.contentOrNull
                     ?: (if (id.isNotBlank()) "https://i.ytimg.com/vi/$id/hqdefault.jpg" else null)
+                val stableVideoId = id.takeIf { it.matches(Regex("^[A-Za-z0-9_-]{11}$")) }
                 OnlineTrack(
                     id = "yt:$id",
                     title = title,
@@ -102,7 +103,9 @@ class YtDlpService {
                     artworkUrl = thumb,
                     durationMs = durationSec * 1000L,
                     source = "YouTube / yt-dlp",
-                    webpageUrl = url
+                    webpageUrl = url,
+                    provider = stableVideoId?.let { "youtube" },
+                    providerTrackId = stableVideoId
                 )
             }
         }

@@ -43,6 +43,8 @@ struct VMTrack: Identifiable, Equatable, Codable {
     var webpageUrl: String = ""
     var isPreview: Bool = true
     var communityId: String? = nil
+    var provider: String? = nil
+    var providerTrackId: String? = nil
 }
 
 struct VMPlaylist: Identifiable, Codable, Equatable {
@@ -171,7 +173,9 @@ struct CommunityTrack: Identifiable, Equatable {
             source: "Общий чарт VibeMusic",
             webpageUrl: socialLink,
             isPreview: false,
-            communityId: id
+            communityId: id,
+            provider: UUID(uuidString: id) == nil ? nil : "community",
+            providerTrackId: UUID(uuidString: id)?.uuidString.lowercased()
         )
     }
 }

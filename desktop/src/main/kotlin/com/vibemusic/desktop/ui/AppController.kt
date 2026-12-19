@@ -55,10 +55,14 @@ data class PlayItem(
     val streamUrl: String? = null,
     val webpageUrl: String? = null,
     val source: String = "",
-    val durationMs: Long = 0L
+    val durationMs: Long = 0L,
+    val provider: String? = null,
+    val providerTrackId: String? = null
 )
 
 class AppController {
+    private val communityUuidRegex = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
     val prefs = DesktopPrefs()
     val supabase = SupabaseClient()
     val charts = ChartsClient()
@@ -309,7 +313,9 @@ class AppController {
         artworkSource = localArtworkPath ?: artworkUrl,
         localPath = localPath,
         webpageUrl = webpageUrl,
-        source = source
+        source = source,
+        provider = provider,
+        providerTrackId = providerTrackId
     )
 
     private fun DesktopTrackRecord.toPlayItem() = PlayItem(
@@ -321,7 +327,9 @@ class AppController {
         localArtworkPath = artworkSource?.takeUnless { it.startsWith("http://") || it.startsWith("https://") },
         webpageUrl = webpageUrl,
         source = source,
-        durationMs = durationMs
+        durationMs = durationMs,
+        provider = provider,
+        providerTrackId = providerTrackId
     )
 
     fun isFavorite(trackId: String): Boolean = collection.favorites.any { it.id == trackId }
@@ -460,7 +468,9 @@ class AppController {
             streamUrl = preview,
             webpageUrl = if (preview == null) "ytsearch1:${entry.artist} ${entry.title}" else null,
             source = "Чарт ${entry.region}",
-            durationMs = 30000L
+            durationMs = 30000L,
+            provider = entry.provider,
+            providerTrackId = entry.providerTrackId
         )
         playQueue(listOf(item), 0)
     }
@@ -472,7 +482,9 @@ class AppController {
             streamUrl = track.streamUrl,
             webpageUrl = track.webpageUrl ?: if (track.streamUrl == null) track.id.removePrefix("yt:") else null,
             source = track.source,
-            durationMs = track.durationMs
+            durationMs = track.durationMs,
+            provider = track.provider,
+            providerTrackId = track.providerTrackId
         )
         val normalized = if (item.webpageUrl != null && !item.webpageUrl.startsWith("http")) {
             item.copy(webpageUrl = "https://www.youtube.com/watch?v=${item.webpageUrl}")
@@ -484,7 +496,9 @@ class AppController {
         val item = PlayItem(
             id = "community:${track.id}", title = track.title, artist = track.artist,
             artworkUrl = track.coverUrl, streamUrl = track.audioUrl,
-            source = "Сообщество • ${track.uploaderPublicId.ifBlank { "VibeMusic" }}"
+            source = "Сообщество • ${track.uploaderPublicId.ifBlank { "VibeMusic" }}",
+            provider = "community".takeIf { communityUuidRegex.matches(track.id) },
+            providerTrackId = track.id.lowercase().takeIf { communityUuidRegex.matches(track.id) }
         )
         playQueue(listOf(item), 0)
     }
