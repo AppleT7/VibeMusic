@@ -130,8 +130,8 @@ struct VMCollectionSyncResult {
 final class LibrarySyncEngine {
     private let api: SupabaseService
     private let defaults = UserDefaults.standard
-    private let maxQueue = 2_000
     private let maxInbox = 2_000
+    private var activeQueueBaselines: [String: Set<String>] = [:]
 
     init(api: SupabaseService) {
         self.api = api
@@ -151,7 +151,18 @@ final class LibrarySyncEngine {
     }
 
     private func saveState(_ state: VMCollectionSyncState) {
-        guard let data = try? JSONEncoder().encode(state) else { return }
+        var merged = state
+        if let baselineIDs = activeQueueBaselines[state.userId],
+           let storedData = defaults.data(forKey: stateKey(state.userId)),
+           let latest = try? JSONDecoder().decode(VMCollectionSyncState.self, from: storedData),
+           latest.userId == state.userId {
+            let currentIDs = Set(merged.queue.map { $0.id })
+            let additionsDuringSync = latest.queue.filter {
+                !baselineIDs.contains($0.id) && !currentIDs.contains($0.id)
+            }
+            merged.queue.append(contentsOf: additionsDuringSync)
+        }
+        guard let data = try? JSONEncoder().encode(merged) else { return }
         defaults.set(data, forKey: stateKey(state.userId))
     }
 
@@ -188,6 +199,8 @@ final class LibrarySyncEngine {
             throw vmError("Аккаунт изменился. Войдите снова и повторите синхронизацию.")
         }
         var state = loadState(userId)
+        activeQueueBaselines[userId] = Set(state.queue.map { $0.id })
+        defer { activeQueueBaselines.removeValue(forKey: userId) }
         var nextFavorites = favorites
         var nextPlaylists = playlists
         var nextHistory = history
@@ -237,7 +250,7 @@ final class LibrarySyncEngine {
                 skippedLocalOnly: skipped,
                 pulled: pulled,
                 applied: applied,
-                pending: state.queue.count
+                pending: loadState(userId).queue.count
             )
         )
     }
