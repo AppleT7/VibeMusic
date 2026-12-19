@@ -24,6 +24,14 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
+data class LibrarySyncSummary(
+    val pushed: Int,
+    val staged: Int,
+    val applied: Int,
+    val pushQueueRemaining: Boolean,
+    val pullLimitReached: Boolean
+)
+
 class SocialRepository(private val appContext: Context) {
     private val db = AppDatabase.getInstance(appContext)
     private val socialDao = db.socialDao()
@@ -101,6 +109,76 @@ class SocialRepository(private val appContext: Context) {
     }
 
     /**
+     * Runs one explicit, bounded library sync cycle for the currently signed-in account.
+     * This is intentionally called only from the user's manual sync action.
+     */
+    suspend fun syncLibraryOnce(
+        pushBatchSize: Int = 50,
+        pullPageSize: Int = 100,
+        maxPushBatches: Int = 100,
+        maxPullPages: Int = 100
+    ): Result<LibrarySyncSummary> {
+        val startingAccount = accountState.value
+        val userId = startingAccount.userId
+        if (!startingAccount.isCloudAccount || !startingAccount.isCloudConfigured ||
+            userId.isBlank() || startingAccount.accessToken.isBlank()
+        ) {
+            return Result.failure(IllegalStateException("Войдите в облачный аккаунт и настройте Supabase"))
+        }
+
+        fun verifyAccount() {
+            val current = accountState.value
+            check(current.isCloudAccount && current.isCloudConfigured && current.userId == userId) {
+                "Аккаунт изменился во время синхронизации. Повторите операцию."
+            }
+        }
+
+        return try {
+            var pushed = 0
+            var pushBatches = 0
+            val safePushSize = pushBatchSize.coerceIn(1, 200)
+            while (pushBatches < maxPushBatches.coerceIn(1, 200)) {
+                verifyAccount()
+                val count = flushLibraryOutbox(safePushSize).getOrThrow()
+                pushed += count
+                pushBatches++
+                if (count < safePushSize) break
+            }
+            verifyAccount()
+            val pushQueueRemaining = db.librarySyncDao().getPending(userId, 1).isNotEmpty()
+
+            var staged = 0
+            var applied = 0
+            var pullPages = 0
+            var pullLimitReached = false
+            val safePageSize = pullPageSize.coerceIn(1, 500)
+            val pageLimit = maxPullPages.coerceIn(1, 200)
+            while (pullPages < pageLimit) {
+                verifyAccount()
+                val count = stageLibraryChangePage(safePageSize).getOrThrow()
+                if (count == 0) break
+                staged += count
+                applied += applyStagedLibraryChanges(safePageSize).getOrThrow()
+                pullPages++
+                if (count < safePageSize) break
+            }
+            if (pullPages == pageLimit) pullLimitReached = true
+            verifyAccount()
+            Result.success(
+                LibrarySyncSummary(
+                    pushed = pushed,
+                    staged = staged,
+                    applied = applied,
+                    pushQueueRemaining = pushQueueRemaining,
+                    pullLimitReached = pullLimitReached
+                )
+            )
+        } catch (failure: Throwable) {
+            Result.failure(failure)
+        }
+    }
+
+    /**
      * Stages one ordered server change page in Room. Visible collection rows are not
      * mutated here; the durable inbox is consumed by the follow-up Room applier.
      */
@@ -112,14 +190,19 @@ class SocialRepository(private val appContext: Context) {
             return Result.failure(IllegalStateException("Sign in to a configured cloud account first"))
         }
         return withFreshToken { token ->
-            librarySyncClient.pullAndStageChanges(
-                baseUrl = account.supabaseUrl,
-                anonKey = account.supabaseAnonKey,
-                accessToken = token,
-                userId = account.userId,
-                db = db,
-                limit = limit
-            )
+            val current = accountState.value
+            if (!current.isCloudAccount || current.userId != account.userId) {
+                Result.failure(IllegalStateException("Аккаунт изменился во время синхронизации. Повторите операцию."))
+            } else {
+                librarySyncClient.pullAndStageChanges(
+                    baseUrl = account.supabaseUrl,
+                    anonKey = account.supabaseAnonKey,
+                    accessToken = token,
+                    userId = account.userId,
+                    db = db,
+                    limit = limit
+                )
+            }
         }
     }
 
