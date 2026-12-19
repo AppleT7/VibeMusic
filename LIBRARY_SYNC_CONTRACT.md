@@ -41,7 +41,7 @@ Implementation rules:
 
 ## Server data model
 
-The migration supabase/migrations/20261219_library_sync_foundation.sql introduces user-scoped rows:
+The migration supabase/migrations/20261219200444_library_sync_foundation.sql introduces user-scoped rows:
 
 - user_library_tracks: one metadata snapshot per user/provider/provider-ID pair. The server UUID is the canonical cloud track ID for that user's collection.
 - user_library_favorites: a soft-deletable favourite relation to a user library track.
