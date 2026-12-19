@@ -159,7 +159,7 @@ class SupabaseSocialClient {
     suspend fun testConnection(url: String, anonKey: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val base = baseUrl(url)
-            require(base.startsWith("http")) { "Укажите URL вида https://xxxx.supabase.co" }
+            require(base.startsWith("http")) { "Сервер приложения не настроен в этой сборке" }
             require(anonKey.trim().length >= 20) { "Укажите корректный Anon Key" }
             val req = Request.Builder()
                 .url("$base/rest/v1/community_tracks?select=id&limit=1")
@@ -169,9 +169,9 @@ class SupabaseSocialClient {
             client.newCall(req).execute().use { resp ->
                 val txt = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    error("Ошибка Supabase (${resp.code}): ${extractError(txt, resp.code)}")
+                    error("Ошибка сервера (${resp.code}): ${extractError(txt, resp.code)}")
                 }
-                "Подключено к Supabase! Схема готова."
+                "Подключение работает."
             }
         }
     }

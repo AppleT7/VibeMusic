@@ -111,6 +111,16 @@ fun SocialHubScreen(
     onApplySharedTheme: (code: String) -> Unit,
     onNotify: (String) -> Unit
 ) {
+    if (!account.isSignedIn) {
+        AccountGateScreen(
+            title = "Друзья и чат",
+            message = "Войдите в аккаунт, чтобы добавлять друзей и общаться в чате.",
+            onBack = onBack,
+            onOpenAccount = onOpenAccount
+        )
+        return
+    }
+
     val clipboard = LocalClipboardManager.current
     var activePeer by remember { mutableStateOf<FriendEntity?>(null) }
     var searchQuery by remember { mutableStateOf("") }

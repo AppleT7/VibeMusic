@@ -120,6 +120,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -198,6 +200,8 @@ import com.vibemusic.app.ui.theme.SpotifyGreen
 import com.vibemusic.app.ui.theme.SpotifyTextPrimary
 import com.vibemusic.app.ui.theme.SpotifyTextSecondary
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
@@ -218,6 +222,8 @@ fun NowPlayingSheet(
     isLoadingLyrics: Boolean,
     waveformBars: List<Float> = emptyList(),
     visualizerBars: FloatArray = FloatArray(0),
+    visualizerBarsFlow: StateFlow<FloatArray>? = null,
+    playbackStateFlow: StateFlow<PlaybackUiState>? = null,
     savedQueues: List<SavedQueueEntity> = emptyList(),
     isDownloadingCurrentTrack: Boolean = false,
     isCurrentTrackDownloaded: Boolean = false,
@@ -308,20 +314,6 @@ fun NowPlayingSheet(
     val animatedMidColor by animateColorAsState(targetValue = secondaryColor, animationSpec = tween(550), label = "c2")
     val animatedGlowColor by animateColorAsState(targetValue = tertiaryColor, animationSpec = tween(650), label = "c3")
 
-    val meshTransition = rememberInfiniteTransition(label = "mesh")
-    val meshShift by meshTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Reverse),
-        label = "meshShift"
-    )
-    val auraPhase by meshTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(8500, easing = LinearEasing), RepeatMode.Restart),
-        label = "auraPhase"
-    )
-
     val vinylTransition = rememberInfiniteTransition(label = "vinyl")
     val vinylAngle by vinylTransition.animateFloat(
         initialValue = 0f,
@@ -390,25 +382,38 @@ fun NowPlayingSheet(
         else WaveformExtractor.deterministicWaveform("${track.artist}_${track.title}")
     }
 
-    val bgBrush = if (prefs.meshGradientBg) {
-        Brush.linearGradient(
-            colors = listOf(
-                animatedTopColor.copy(alpha = 0.9f),
-                animatedMidColor.copy(alpha = 0.7f),
-                SpotifyBlack,
-                SpotifyBlack
-            ),
-            start = Offset(0f, 300f * meshShift),
-            end = Offset(900f, 1800f - 300f * meshShift)
-        )
-    } else {
-        Brush.verticalGradient(listOf(animatedTopColor.copy(alpha = 0.85f), SpotifyBlack, SpotifyBlack))
+    val fallbackBarsFlow = remember(visualizerBars) { MutableStateFlow(visualizerBars) }
+    val fallbackPlaybackFlow = remember { MutableStateFlow(state) }
+    val resolvedBarsFlow = visualizerBarsFlow ?: fallbackBarsFlow
+    val resolvedPlaybackFlow = playbackStateFlow ?: fallbackPlaybackFlow
+    val hudBarsState = resolvedBarsFlow.collectAsState()
+    val hudPlaybackState = resolvedPlaybackFlow.collectAsState()
+    val sleepTimerStateHolder = rememberUpdatedState(sleepTimerState)
+    val hudActions = remember { CustomHudActions() }
+    hudActions.onDismiss = onDismiss
+    hudActions.onOpenQueue = { showQueue = true }
+    hudActions.onPlayPause = onPlayPause
+    hudActions.onNext = onNext
+    hudActions.onPrevious = onPrevious
+    hudActions.onSeekTo = onSeekTo
+    hudActions.onToggleShuffle = onToggleShuffle
+    hudActions.onCycleRepeat = onCycleRepeat
+    hudActions.onToggleFavorite = onToggleFavorite
+    hudActions.onOpenEqualizer = onOpenEqualizer
+    hudActions.onOpenSleepTimer = onOpenSleepTimer
+    hudActions.onOpenLyrics = {
+        onLoadLyrics(track)
+        showLyrics = true
     }
-
-    val bassEnergy = remember(state.isPlaying, visualizerBars) {
-        if (state.isPlaying && visualizerBars.isNotEmpty()) {
-            visualizerBars.take(6).average().toFloat().coerceIn(0.12f, 1f)
-        } else 0.18f
+    hudActions.onOpenSpeed = { showSpeedSheet = true }
+    hudActions.onOpenAudioOutput = onOpenAudioOutput
+    hudActions.onClearLoop = onClearLoop
+    hudActions.onOpenShare = {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "Слушаю сейчас: ${track.artist} — ${track.title}")
+        }
+        context.startActivity(Intent.createChooser(send, "Поделиться треком"))
     }
 
     Surface(
@@ -437,71 +442,14 @@ fun NowPlayingSheet(
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                // Living shimmering glow emanating outward from the artwork theme palette
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(bgBrush)
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val originY = size.height * 0.36f
-                        val c1Center = Offset(
-                            x = size.width * (0.50f + 0.16f * cos(auraPhase)),
-                            y = originY + size.height * 0.05f * sin(auraPhase)
-                        )
-                        val r1 = size.width * (0.76f + 0.16f * bassEnergy)
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    animatedTopColor.copy(alpha = 0.72f + 0.16f * bassEnergy),
-                                    animatedTopColor.copy(alpha = 0.28f),
-                                    Color.Transparent
-                                ),
-                                center = c1Center,
-                                radius = r1
-                            ),
-                            radius = r1,
-                            center = c1Center
-                        )
-
-                        val c2Center = Offset(
-                            x = size.width * (0.50f - 0.18f * cos(auraPhase * 0.85f)),
-                            y = originY - size.height * 0.06f * cos(auraPhase)
-                        )
-                        val r2 = size.width * (0.64f + 0.14f * bassEnergy)
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    animatedGlowColor.copy(alpha = 0.56f + 0.20f * bassEnergy),
-                                    animatedGlowColor.copy(alpha = 0.18f),
-                                    Color.Transparent
-                                ),
-                                center = c2Center,
-                                radius = r2
-                            ),
-                            radius = r2,
-                            center = c2Center
-                        )
-
-                        val c3Center = Offset(
-                            x = size.width * (0.50f + 0.10f * sin(auraPhase * 1.2f)),
-                            y = originY + size.height * 0.10f
-                        )
-                        val r3 = size.width * 0.85f
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    animatedMidColor.copy(alpha = 0.45f),
-                                    Color.Transparent
-                                ),
-                                center = c3Center,
-                                radius = r3
-                            ),
-                            radius = r3,
-                            center = c3Center
-                        )
-                    }
-                }
+                NowPlayingGlowBackground(
+                    meshGradient = prefs.meshGradientBg,
+                    topColor = animatedTopColor,
+                    midColor = animatedMidColor,
+                    glowColor = animatedGlowColor,
+                    barsState = hudBarsState,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
 
             AnimatedVisibility(
@@ -759,7 +707,8 @@ fun NowPlayingSheet(
                                             val coverSquareRadius = if (prefs.playerLayout == PlayerLayoutStyle.FULLSCREEN) 22.dp else 18.dp
                                             if (isRing) {
                                                 Canvas(modifier = Modifier.fillMaxSize()) {
-                                                    val bars = if (visualizerBars.isNotEmpty()) visualizerBars else FloatArray(24) { if (state.isPlaying) 0.16f else 0.08f }
+                                                    val rawBars = hudBarsState.value
+                                                    val bars = if (rawBars.isNotEmpty()) rawBars else FloatArray(24) { if (state.isPlaying) 0.16f else 0.08f }
                                                     val avg = bars.average().toFloat().coerceIn(0f, 1f)
                                                     if (prefs.playerLayout == PlayerLayoutStyle.VINYL) {
                                                         val baseR = (size.minDimension / 2f) * (0.84f + avg * 0.05f)
@@ -838,7 +787,7 @@ fun NowPlayingSheet(
                                                     Box(
                                                         modifier = Modifier
                                                             .fillMaxSize(if (isRing) 0.82f else 0.92f)
-                                                            .rotate(if (state.isPlaying) vinylAngle else 0f)
+                                                            .graphicsLayer { rotationZ = if (state.isPlaying) vinylAngle else 0f }
                                                             .clip(CircleShape)
                                                             .background(
                                                                 Brush.radialGradient(
@@ -902,69 +851,19 @@ fun NowPlayingSheet(
                 @Composable
                 fun BottomPlayerControls(compact: Boolean = false) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        // Live Audio Visualizer (BARS / WAVE) — ONLY in COVER mode so it never blocks video or squeezes lyrics
+                        // Live Audio Visualizer (BARS / WAVE) — draw-phase isolated, never recomposes the sheet
                         if (!compact &&
                             prefs.nowPlayingVisualMode == NowPlayingVisualMode.COVER &&
-                            (prefs.visualizerStyle == VisualizerStyle.BARS || prefs.visualizerStyle == VisualizerStyle.WAVE) &&
-                            visualizerBars.isNotEmpty()
+                            (prefs.visualizerStyle == VisualizerStyle.BARS || prefs.visualizerStyle == VisualizerStyle.WAVE)
                         ) {
-                            Canvas(
+                            LiveVisualizerStrip(
+                                style = prefs.visualizerStyle,
+                                barsState = hudBarsState,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(34.dp)
                                     .padding(bottom = 6.dp)
-                            ) {
-                                if (prefs.visualizerStyle == VisualizerStyle.BARS) {
-                                    val barW = size.width / (visualizerBars.size * 1.45f)
-                                    val gap = barW * 0.45f
-                                    val barBrush = Brush.verticalGradient(
-                                        listOf(Color.White.copy(alpha = 0.92f), SpotifyGreen, SpotifyGreen.copy(alpha = 0.35f))
-                                    )
-                                    visualizerBars.forEachIndexed { idx, amp ->
-                                        val h = (size.height * amp).coerceAtLeast(3.dp.toPx())
-                                        val x = idx * (barW + gap)
-                                        drawRoundRect(
-                                            brush = barBrush,
-                                            topLeft = Offset(x, size.height - h),
-                                            size = Size(barW, h),
-                                            cornerRadius = CornerRadius(barW / 2f, barW / 2f)
-                                        )
-                                    }
-                                } else {
-                                    val n = visualizerBars.size
-                                    val pts = List(n) { idx ->
-                                        val x = idx.toFloat() / (n - 1).coerceAtLeast(1) * size.width
-                                        val amp = visualizerBars[idx].coerceIn(0.05f, 1f)
-                                        val y = size.height * (1f - amp * 0.90f)
-                                        Offset(x, y)
-                                    }
-                                    val strokePath = Path()
-                                    val fillPath = Path()
-                                    pts.forEachIndexed { i, p ->
-                                        if (i == 0) {
-                                            strokePath.moveTo(p.x, p.y)
-                                            fillPath.moveTo(p.x, size.height)
-                                            fillPath.lineTo(p.x, p.y)
-                                        } else {
-                                            val prev = pts[i - 1]
-                                            val midX = (prev.x + p.x) / 2f
-                                            strokePath.cubicTo(midX, prev.y, midX, p.y, p.x, p.y)
-                                            fillPath.cubicTo(midX, prev.y, midX, p.y, p.x, p.y)
-                                        }
-                                    }
-                                    fillPath.lineTo(size.width, size.height)
-                                    fillPath.close()
-                                    drawPath(
-                                        path = fillPath,
-                                        brush = Brush.verticalGradient(listOf(SpotifyGreen.copy(alpha = 0.38f), Color.Transparent))
-                                    )
-                                    drawPath(
-                                        path = strokePath,
-                                        color = SpotifyGreen,
-                                        style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
-                                    )
-                                }
-                            }
+                            )
                         }
 
                         // Live 1-line synced lyrics subtitle (clean cinema subtitle in VIDEO mode, subtle glass pill in COVER mode)
@@ -1443,307 +1342,6 @@ fun NowPlayingSheet(
                     }
                 }
 
-                @Composable
-                fun HudPill(
-                    label: String,
-                    icon: ImageVector? = null,
-                    active: Boolean = false,
-                    onClick: () -> Unit
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(if (active) SpotifyGreen.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
-                            .clickable(onClick = onClick)
-                            .padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        if (icon != null) {
-                            Icon(icon, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(5.dp))
-                        }
-                        Text(
-                            text = label,
-                            color = if (active) SpotifyGreen else SpotifyTextPrimary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                @Composable
-                fun CustomHudPlayer(modifier: Modifier = Modifier) {
-                    val hudLayouts = prefs.hudLayouts
-                    val outputIcon = rememberActiveAudioOutputIcon()
-
-                    BoxWithConstraints(modifier = modifier) {
-                        val density = LocalDensity.current
-                        val maxW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
-                        val maxH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-                        val unit = (maxWidth - 24.dp).coerceIn(220.dp, 400.dp)
-
-                        fun elemSize(id: String): Pair<Dp, Dp> = when (id) {
-                            HudElements.ARTWORK -> {
-                                val s = unit * 0.38f
-                                s to s
-                            }
-                            HudElements.VISUALIZER_RING -> {
-                                val s = unit * 0.54f
-                                s to s
-                            }
-                            HudElements.TITLE_ARTIST -> unit to 56.dp
-                            HudElements.SEEKBAR -> unit to 52.dp
-                            HudElements.PLAY_PAUSE -> 64.dp to 64.dp
-                            HudElements.LYRICS_PILL, HudElements.SPEED_BTN -> 108.dp to 40.dp
-                            else -> 46.dp to 46.dp
-                        }
-
-                        HudElements.allIds.forEach { id ->
-                            val l = hudLayouts[id] ?: HudElements.defaultLayouts.getValue(id)
-                            if (l.visible) {
-                                val (w, h) = elemSize(id)
-                                val wPx = with(density) { w.toPx() }
-                                val hPx = with(density) { h.toPx() }
-                                Box(
-                                    modifier = Modifier
-                                        .offset {
-                                            IntOffset(
-                                                (l.xFraction * maxW - wPx / 2f).roundToInt(),
-                                                (l.yFraction * maxH - hPx / 2f).roundToInt()
-                                            )
-                                        }
-                                        .size(w, h)
-                                        .graphicsLayer {
-                                            scaleX = l.scale
-                                            scaleY = l.scale
-                                            alpha = l.alpha
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    when (id) {
-                                        HudElements.ARTWORK -> ArtworkImage(
-                                            artworkUri = track.artworkUri,
-                                            contentDescription = track.title,
-                                            size = w,
-                                            cornerRadius = 18.dp,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .shadow(18.dp, RoundedCornerShape(18.dp))
-                                        )
-                                        HudElements.VISUALIZER_RING -> Canvas(modifier = Modifier.fillMaxSize()) {
-                                            val cx = size.width / 2f
-                                            val cy = size.height / 2f
-                                            val r = size.minDimension * 0.40f
-                                            drawCircle(
-                                                color = SpotifyGreen.copy(alpha = 0.18f),
-                                                radius = r,
-                                                center = Offset(cx, cy),
-                                                style = Stroke(width = 4.dp.toPx())
-                                            )
-                                            val bars = if (visualizerBars.isNotEmpty()) visualizerBars else activeWaveform.toFloatArray()
-                                            val count = 36
-                                            for (i in 0 until count) {
-                                                val amp = if (bars.isNotEmpty()) {
-                                                    bars[i % bars.size].coerceIn(0.08f, 1f)
-                                                } else 0.15f
-                                                val angle = (2.0 * PI * i) / count
-                                                val outer = r + size.minDimension * 0.14f * amp * (if (state.isPlaying) 1f else 0.55f)
-                                                drawLine(
-                                                    color = SpotifyGreen.copy(alpha = 0.45f + amp * 0.5f),
-                                                    start = Offset(cx + cos(angle).toFloat() * r, cy + sin(angle).toFloat() * r),
-                                                    end = Offset(cx + cos(angle).toFloat() * outer, cy + sin(angle).toFloat() * outer),
-                                                    strokeWidth = 2.5.dp.toPx(),
-                                                    cap = StrokeCap.Round
-                                                )
-                                            }
-                                            drawCircle(
-                                                color = SpotifyGreen.copy(alpha = 0.85f),
-                                                radius = r * 0.92f,
-                                                center = Offset(cx, cy),
-                                                style = Stroke(width = 2.dp.toPx())
-                                            )
-                                        }
-                                        HudElements.TITLE_ARTIST -> Column(
-                                            modifier = Modifier.fillMaxSize(),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.Center
-                                        ) {
-                                            Text(
-                                                text = track.title,
-                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                                color = SpotifyTextPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                textAlign = TextAlign.Center
-                                            )
-                                            Spacer(Modifier.height(2.dp))
-                                            Text(
-                                                text = track.artist,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = SpotifyTextSecondary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                textAlign = TextAlign.Center
-                                            )
-                                        }
-                                        HudElements.SEEKBAR -> VibePlayerSeekbar(
-                                            trackUri = track.uri,
-                                            style = prefs.seekbarStyle,
-                                            waveform = activeWaveform,
-                                            positionMs = state.positionMs,
-                                            durationMs = state.durationMs,
-                                            loopPointAMs = state.loopPointAMs,
-                                            loopPointBMs = state.loopPointBMs,
-                                            hapticsEnabled = prefs.hapticsEnabled,
-                                            onSeekTo = onSeekTo,
-                                            onClearLoop = onClearLoop
-                                        )
-                                        HudElements.FAVORITE_BTN -> IconButton(
-                                            onClick = {
-                                                if (prefs.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                onToggleFavorite()
-                                            },
-                                            modifier = Modifier.fillMaxSize()
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                                contentDescription = "Любимое",
-                                                tint = if (isFavorite) SpotifyGreen else SpotifyTextPrimary,
-                                                modifier = Modifier.size(26.dp)
-                                            )
-                                        }
-                                        HudElements.OUTPUT_BTN -> IconButton(
-                                            onClick = onOpenAudioOutput,
-                                            modifier = Modifier.fillMaxSize()
-                                        ) {
-                                            Icon(outputIcon, contentDescription = "Вывод звука", tint = SpotifyGreen, modifier = Modifier.size(23.dp))
-                                        }
-                                        HudElements.SHUFFLE_BTN -> IconButton(
-                                            onClick = onToggleShuffle,
-                                            modifier = Modifier.fillMaxSize()
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Shuffle,
-                                                contentDescription = "Перемешать",
-                                                tint = if (state.shuffleEnabled) SpotifyGreen else SpotifyTextSecondary,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                        HudElements.PREV_BTN -> IconButton(onClick = onPrevious, modifier = Modifier.fillMaxSize()) {
-                                            Icon(Icons.Default.SkipPrevious, contentDescription = "Назад", tint = SpotifyTextPrimary, modifier = Modifier.size(28.dp))
-                                        }
-                                        HudElements.PLAY_PAUSE -> Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .shadow(14.dp, CircleShape)
-                                                .clip(CircleShape)
-                                                .background(SpotifyGreen)
-                                                .clickable {
-                                                    if (prefs.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    onPlayPause()
-                                                },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                                contentDescription = "Play/Pause",
-                                                tint = Color.Black,
-                                                modifier = Modifier.size(32.dp)
-                                            )
-                                        }
-                                        HudElements.NEXT_BTN -> IconButton(onClick = onNext, modifier = Modifier.fillMaxSize()) {
-                                            Icon(Icons.Default.SkipNext, contentDescription = "Вперёд", tint = SpotifyTextPrimary, modifier = Modifier.size(28.dp))
-                                        }
-                                        HudElements.REPEAT_BTN -> IconButton(onClick = onCycleRepeat, modifier = Modifier.fillMaxSize()) {
-                                            val repeatActive = state.repeatMode != Player.REPEAT_MODE_OFF
-                                            val icon = if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat
-                                            Icon(icon, contentDescription = "Повтор", tint = if (repeatActive) SpotifyGreen else SpotifyTextSecondary, modifier = Modifier.size(22.dp))
-                                        }
-                                        HudElements.LYRICS_PILL -> HudPill(
-                                            label = "Текст",
-                                            icon = Icons.Default.Lyrics,
-                                            onClick = {
-                                                onLoadLyrics(track)
-                                                showLyrics = true
-                                            }
-                                        )
-                                        HudElements.EQ_BTN -> IconButton(onClick = onOpenEqualizer, modifier = Modifier.fillMaxSize()) {
-                                            Icon(
-                                                imageVector = Icons.Default.Equalizer,
-                                                contentDescription = "Эквалайзер",
-                                                tint = if (state.dspMode != "Обычный") SpotifyGreen else SpotifyTextPrimary,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                        HudElements.SPEED_BTN -> {
-                                            val speedModified = abs(state.playbackSpeed - 1f) >= 0.03f
-                                            val speedText = if (abs(state.playbackSpeed - state.playbackSpeed.roundToInt()) < 0.03f) {
-                                                "${state.playbackSpeed.roundToInt()}.0x"
-                                            } else {
-                                                String.format("%.2gx", state.playbackSpeed)
-                                            }
-                                            HudPill(
-                                                label = speedText,
-                                                active = speedModified,
-                                                onClick = { showSpeedSheet = true }
-                                            )
-                                        }
-                                        HudElements.TIMER_BTN -> IconButton(onClick = onOpenSleepTimer, modifier = Modifier.fillMaxSize()) {
-                                            Icon(
-                                                imageVector = Icons.Default.NightsStay,
-                                                contentDescription = "Таймер сна",
-                                                tint = if (sleepTimerState.isActive) SpotifyGreen else SpotifyTextSecondary,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                        HudElements.SHARE_BTN -> IconButton(
-                                            onClick = {
-                                                val send = Intent(Intent.ACTION_SEND).apply {
-                                                    type = "text/plain"
-                                                    putExtra(Intent.EXTRA_TEXT, "Слушаю сейчас: ${track.artist} — ${track.title}")
-                                                }
-                                                context.startActivity(Intent.createChooser(send, "Поделиться треком"))
-                                            },
-                                            modifier = Modifier.fillMaxSize()
-                                        ) {
-                                            Icon(Icons.Default.Share, contentDescription = "Поделиться", tint = SpotifyTextPrimary, modifier = Modifier.size(22.dp))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(onClick = onDismiss, modifier = Modifier.size(38.dp)) {
-                                Icon(
-                                    imageVector = Icons.Default.KeyboardArrowDown,
-                                    contentDescription = "Свернуть",
-                                    tint = SpotifyTextPrimary.copy(alpha = 0.85f),
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
-                            IconButton(onClick = { showQueue = true }, modifier = Modifier.size(38.dp)) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                                    contentDescription = "Очередь",
-                                    tint = SpotifyTextPrimary.copy(alpha = 0.85f)
-                                )
-                            }
-                        }
-                    }
-                }
-
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1751,7 +1349,17 @@ fun NowPlayingSheet(
                         .navigationBarsPadding()
                 ) {
                     if (prefs.playerLayout == PlayerLayoutStyle.CUSTOM_HUD) {
-                        CustomHudPlayer(modifier = Modifier.fillMaxSize())
+                        CustomHudPlayer(
+                            modifier = Modifier.fillMaxSize(),
+                            prefs = prefs,
+                            track = track,
+                            isFavorite = isFavorite,
+                            sleepTimerState = sleepTimerStateHolder,
+                            waveform = activeWaveform,
+                            playbackState = hudPlaybackState,
+                            visualizerBars = hudBarsState,
+                            actions = hudActions
+                        )
                     } else if (isLandscape) {
                         // Flagship 2-Column Landscape Split Layout (100% visible without scrolling!)
                         Row(
@@ -2601,7 +2209,7 @@ fun NowPlayingSheet(
 }
 
 @Composable
-private fun VibePlayerSeekbar(
+internal fun VibePlayerSeekbar(
     trackUri: String,
     style: SeekbarStyle,
     waveform: List<Float>,

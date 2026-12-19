@@ -386,19 +386,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _translatedLyrics.value = emptyList()
                     lastLoadedLyricsUri = null
                 }
-                AudioVisualizerEngine.bind(
-                    context = getApplication(),
-                    scope = viewModelScope,
-                    audioSessionId = 0,
-                    isPlaying = st.isPlaying,
-                    enabled = prefs.state.value.visualizerStyle != VisualizerStyle.OFF,
-                    waveformProvider = { _currentWaveform.value },
-                    progressFractionProvider = {
-                        if (st.durationMs > 0) st.positionMs.toFloat() / st.durationMs.toFloat() else 0f
-                    }
-                )
+                bindVisualizer(st)
             }
         }
+        viewModelScope.launch {
+            prefs.state.collect {
+                bindVisualizer(playerController.uiState.value)
+            }
+        }
+    }
+
+    private fun bindVisualizer(st: PlaybackUiState) {
+        val prefsState = prefs.state.value
+        AudioVisualizerEngine.bind(
+            context = getApplication(),
+            scope = viewModelScope,
+            audioSessionId = 0,
+            isPlaying = st.isPlaying,
+            enabled = prefsState.visualizerStyle != VisualizerStyle.OFF ||
+                prefsState.playerLayout == PlayerLayoutStyle.CUSTOM_HUD,
+            waveformProvider = { _currentWaveform.value },
+            progressFractionProvider = {
+                val latest = playerController.uiState.value
+                if (latest.durationMs > 0) latest.positionMs.toFloat() / latest.durationMs.toFloat() else 0f
+            }
+        )
     }
 
     override fun onCleared() {
@@ -1774,14 +1786,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun createLocalProfile(username: String, displayName: String, bio: String) {
-        viewModelScope.launch {
-            socialRepository.createLocalProfile(username, displayName, bio)
-                .onSuccess { _messages.tryEmit("Профиль создан: $displayName") }
-                .onFailure { _socialError.value = it.localizedMessage }
-        }
-    }
-
     fun updateProfile(displayName: String, bio: String) {
         viewModelScope.launch {
             _isSocialLoading.value = true
@@ -1862,17 +1866,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _isSocialLoading.value = true
             _socialError.value = null
             socialRepository.resolveGoogleOAuthUrl()
-                .onSuccess { url -> onOpenUrl(url) }
-                .onFailure { err -> _socialError.value = err.localizedMessage }
-            _isSocialLoading.value = false
-        }
-    }
-
-    fun requestAppleOAuthUrl(onOpenUrl: (String) -> Unit) {
-        viewModelScope.launch {
-            _isSocialLoading.value = true
-            _socialError.value = null
-            socialRepository.resolveAppleOAuthUrl()
                 .onSuccess { url -> onOpenUrl(url) }
                 .onFailure { err -> _socialError.value = err.localizedMessage }
             _isSocialLoading.value = false

@@ -93,7 +93,6 @@ fun AccountScreen(
     profileCode: String,
     onBack: () -> Unit,
     onPickAvatar: () -> Unit,
-    onCreateLocalProfile: (username: String, displayName: String, bio: String) -> Unit,
     onUpdateProfile: (displayName: String, bio: String) -> Unit,
     onSetShareListening: (Boolean) -> Unit,
     onSignUpCloud: (email: String, password: String, username: String, displayName: String) -> Unit,
@@ -102,28 +101,21 @@ fun AccountScreen(
     onCancelPendingOtp: () -> Unit = {},
     onSignInCloud: (email: String, password: String) -> Unit,
     onSignInWithGoogle: () -> Unit,
-    onSignInWithApple: () -> Unit = {},
     onSignOut: () -> Unit,
     onDeleteAccount: () -> Unit = {},
-    onConfigureSupabase: (url: String, anonKey: String) -> Unit,
     onNotify: (String) -> Unit
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
 
-    // Default to Cloud Login if server is configured, else Offline/Local first
-    var authMode by remember(account.isCloudConfigured) {
-        mutableIntStateOf(if (account.isCloudConfigured) 0 else 2)
-    } // 0 = Email SignIn, 1 = Email SignUp, 2 = Offline Profile
+    // 0 = Email SignIn, 1 = Email SignUp (cloud account only)
+    var authMode by remember { mutableIntStateOf(0) }
     var usernameInput by remember(account.username) { mutableStateOf(account.username) }
     var displayNameInput by remember(account.displayName) { mutableStateOf(account.displayName) }
     var bioInput by remember(account.bio) { mutableStateOf(account.bio) }
     var emailInput by remember(account.email) { mutableStateOf(account.email) }
     var passwordInput by remember { mutableStateOf("") }
 
-    var showCloudConfig by remember { mutableStateOf(false) }
-    var sbUrlInput by remember(account.supabaseUrl) { mutableStateOf(account.supabaseUrl) }
-    var sbKeyInput by remember(account.supabaseAnonKey) { mutableStateOf(account.supabaseAnonKey) }
     var otpCodeInput by remember(pendingConfirmationEmail) { mutableStateOf("") }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
@@ -165,7 +157,7 @@ fun AccountScreen(
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
-                        text = if (account.isCloudAccount) "Облако" else "Офлайн ID",
+                        text = if (account.isCloudAccount) "Аккаунт" else "Гость",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (account.isCloudAccount) SpotifyGreen else SpotifyTextSecondary
@@ -295,31 +287,20 @@ fun AccountScreen(
                             Spacer(Modifier.width(8.dp))
                             Text("Войти через Google", fontWeight = FontWeight.Bold)
                         }
-                        OutlinedButton(
-                            enabled = !isLoading,
-                            onClick = onSignInWithApple,
-                            colors = ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF0C0C0E), contentColor = Color.White),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("  Войти через Apple", fontWeight = FontWeight.Bold, color = Color.White)
-                        }
-                        if (!account.isCloudConfigured) {
-                            Text(
-                                text = "Для облачного входа через Google или почту нужен Supabase в проекте или в настройках ниже. Можно сразу создать Офлайн-профиль с личным ID.",
-                                fontSize = 11.sp,
-                                color = SpotifyTextSecondary
-                            )
-                        }
+                        Text(
+                            text = "Введите почту и пароль или войдите через Google. Мы отправим код подтверждения на почту.",
+                            fontSize = 11.sp,
+                            color = SpotifyTextSecondary
+                        )
                     }
                 }
 
-                // Auth Switcher: Email Login / Register / Offline Profile
+                // Auth Switcher: Email Login / Register
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Вход (Почта)", "Регистрация", "Офлайн ID").forEachIndexed { idx, label ->
+                    listOf("Вход (Почта)", "Регистрация").forEachIndexed { idx, label ->
                         val active = authMode == idx
                         Box(
                             modifier = Modifier
@@ -422,44 +403,6 @@ fun AccountScreen(
                                 ) {
                                     if (isLoading) CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.Black, strokeWidth = 2.dp)
                                     else Text("Зарегистрироваться", fontWeight = FontWeight.Bold)
-                                }
-                            }
-                            else -> {
-                                Text("Быстрый профиль без сервера", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text(
-                                    "Создайте имя и никнейм сразу — вы получите личный ID (VM-XXXXXX), работают друзья по визитке и заметки треков/стилей.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = SpotifyTextSecondary
-                                )
-                                OutlinedTextField(
-                                    value = usernameInput,
-                                    onValueChange = { usernameInput = it },
-                                    label = { Text("Никнейм (латиницей, без @)") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                OutlinedTextField(
-                                    value = displayNameInput,
-                                    onValueChange = { displayNameInput = it },
-                                    label = { Text("Имя в профиле") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                OutlinedTextField(
-                                    value = bioInput,
-                                    onValueChange = { bioInput = it },
-                                    label = { Text("Статус / О себе (необязательно)") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Button(
-                                    enabled = !isLoading,
-                                    onClick = { onCreateLocalProfile(usernameInput, displayNameInput, bioInput) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black),
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Создать профиль", fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -699,68 +642,6 @@ fun AccountScreen(
                 )
             }
 
-            // Show manual server setup only when owner hasn't baked credentials into BuildConfig
-            if (!account.hasBuiltInCloud) {
-                VibeGlassCard(cornerRadius = 18.dp) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showCloudConfig = !showCloudConfig },
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Сервер приложения (для владельца)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text(
-                                    text = if (account.isCloudConfigured) "Сервер подключён: ${account.supabaseUrl}"
-                                    else "По умолчанию выключено — вшейте ключ в local.properties перед сборкой APK",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (account.isCloudConfigured) SpotifyGreen else SpotifyTextSecondary
-                                )
-                            }
-                            Icon(
-                                imageVector = if (showCloudConfig) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = null,
-                                tint = SpotifyTextPrimary
-                            )
-                        }
-
-                        AnimatedVisibility(visible = showCloudConfig) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(
-                                    value = sbUrlInput,
-                                    onValueChange = { sbUrlInput = it },
-                                    label = { Text("Supabase Project URL") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                OutlinedTextField(
-                                    value = sbKeyInput,
-                                    onValueChange = { sbKeyInput = it },
-                                    label = { Text("Supabase Anon Public Key") },
-                                    maxLines = 3,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Button(
-                                    enabled = !isLoading && sbUrlInput.isNotBlank() && sbKeyInput.isNotBlank(),
-                                    onClick = { onConfigureSupabase(sbUrlInput, sbKeyInput) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black),
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(if (isLoading) "Проверка..." else "Проверить и подключить", fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
             // Telegram Support Card
             OutlinedButton(
                 onClick = {

@@ -11,6 +11,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,10 +28,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NightsStay
@@ -40,6 +44,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -54,7 +59,9 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -75,6 +82,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -82,30 +90,100 @@ import androidx.compose.ui.unit.sp
 import com.vibemusic.app.data.prefs.HudElementLayout
 import com.vibemusic.app.data.prefs.HudElements
 import com.vibemusic.app.data.prefs.UserPreferencesState
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private fun hudEditorElementSize(id: String, unit: Dp): Pair<Dp, Dp> = when (id) {
-    HudElements.ARTWORK -> {
-        val s = unit * 0.38f
-        s to s
+private fun maxSize(a: Dp, b: Dp): Dp = if (a > b) a else b
+
+private fun findFreeHudSpot(
+    id: String,
+    current: Map<String, HudElementLayout>,
+    maxW: Float,
+    maxH: Float,
+    density: Density
+): Pair<Float, Float> {
+    val preferred = HudElements.defaultLayouts[id] ?: HudElementLayout(0.5f, 0.5f)
+    if (id == HudElements.VISUALIZER_RING) {
+        val artwork = current[HudElements.ARTWORK]
+        if (artwork != null && artwork.visible) return artwork.xFraction to artwork.yFraction
+        return preferred.xFraction to preferred.yFraction
     }
-    HudElements.VISUALIZER_RING -> {
-        val s = unit * 0.52f
-        s to s
+    fun halfSize(elementId: String, layout: HudElementLayout): Pair<Float, Float> {
+        val base = hudElementBaseSize(elementId)
+        val w = maxSize(base.first * layout.scale, HUD_MIN_TOUCH_DP)
+        val h = maxSize(base.second * layout.scale, HUD_MIN_TOUCH_DP)
+        val wpx = with(density) { w.toPx() }
+        val hpx = with(density) { h.toPx() }
+        return (wpx * 0.5f) to (hpx * 0.5f)
     }
-    HudElements.TITLE_ARTIST -> (unit * 0.90f) to 56.dp
-    HudElements.SEEKBAR -> (unit * 0.92f) to 54.dp
-    HudElements.PLAY_PAUSE -> 64.dp to 64.dp
-    HudElements.LYRICS_PILL, HudElements.SPEED_BTN -> 108.dp to 40.dp
-    else -> 46.dp to 46.dp
+    val myLayout = current[id] ?: preferred
+    val (myHalfWpx, myHalfHpx) = halfSize(id, myLayout)
+    val halfX = (myHalfWpx / maxW).coerceAtMost(0.49f)
+    val halfY = (myHalfHpx / maxH).coerceAtMost(0.49f)
+    val occupied = current.mapNotNull { (otherId, layout) ->
+        if (otherId == id || !layout.visible || otherId == HudElements.VISUALIZER_RING) return@mapNotNull null
+        val (owpx, ohpx) = halfSize(otherId, layout)
+        floatArrayOf(
+            layout.xFraction - owpx / maxW,
+            layout.yFraction - ohpx / maxH,
+            layout.xFraction + owpx / maxW,
+            layout.yFraction + ohpx / maxH
+        )
+    }
+    val marginPx = with(density) { 4.dp.toPx() }
+    val marginX = marginPx / maxW
+    val marginY = marginPx / maxH
+    var bestX = preferred.xFraction.coerceIn(halfX, 1f - halfX)
+    var bestY = preferred.yFraction.coerceIn(halfY, 1f - halfY)
+    var bestScore = Float.MAX_VALUE
+    fun isFree(cx: Float, cy: Float, mx: Float, my: Float): Boolean {
+        val left = cx - halfX - mx
+        val right = cx + halfX + mx
+        val top = cy - halfY - my
+        val bottom = cy + halfY + my
+        for (o in occupied) {
+            val overlapX = left < o[2] && right > o[0]
+            val overlapY = top < o[3] && bottom > o[1]
+            if (overlapX && overlapY) return false
+        }
+        return true
+    }
+    var found = false
+    for (attempt in 0..1) {
+        val mx = if (attempt == 0) marginX else -marginX
+        val my = if (attempt == 0) marginY else -marginY
+        var x = halfX
+        while (x <= 1f - halfX + 0.0001f) {
+            var y = halfY
+            while (y <= 1f - halfY + 0.0001f) {
+                if (isFree(x, y, mx, my)) {
+                    val dx = x - preferred.xFraction
+                    val dy = y - preferred.yFraction
+                    val score = dx * dx + dy * dy
+                    if (score < bestScore) {
+                        bestScore = score
+                        bestX = x
+                        bestY = y
+                        found = true
+                    }
+                }
+                y += 0.035f
+            }
+            x += 0.035f
+        }
+        if (found) break
+    }
+    return bestX to bestY
 }
 
 /**
- * Full-screen live custom HUD editor: 16 draggable elements over a snap grid,
- * bottom inspector (size / opacity / visibility / grid snap), HUD presets and reset.
- * Works on a local draft and commits with [onSave].
+ * Full-screen 1:1 HUD editor. The coordinate space matches the real NowPlaying CUSTOM_HUD canvas
+ * exactly (full safe area); tools/inspector are floating translucent panels that never shrink
+ * the canvas, can be collapsed to a single "Настройки HUD" button and moved to top/bottom.
+ * Hidden elements are not drawn on the canvas at all and are revealed from a floating list
+ * into the nearest free non-overlapping spot.
  */
 @Composable
 fun HudEditorOverlay(
@@ -119,13 +197,22 @@ fun HudEditorOverlay(
     val textColor = Color(prefs.textColorHex)
     val cardColor = Color(prefs.cardColorHex)
     val surfaceColor = Color(prefs.surfaceColorHex)
+    val bgColor = Color(prefs.bgColorHex)
+    val density = LocalDensity.current
 
     var layouts by remember { mutableStateOf(HudElements.normalize(initialLayouts)) }
     var selectedId by remember { mutableStateOf(HudElements.ARTWORK) }
     var snapToGrid by remember { mutableStateOf(true) }
-    var activePreset by remember { mutableStateOf<String?>(null) }
+    var activePreset by remember { mutableStateOf<String?>("classic") }
+    var panelCollapsed by remember { mutableStateOf(true) }
+    var panelAtBottom by remember { mutableStateOf(true) }
+    var showHiddenList by remember { mutableStateOf(false) }
+    var canvasW by remember { mutableFloatStateOf(0f) }
+    var canvasH by remember { mutableFloatStateOf(0f) }
 
-    BackHandler(enabled = true) { onDismiss() }
+    BackHandler(enabled = true) {
+        if (panelCollapsed) panelCollapsed = false else onDismiss()
+    }
 
     fun updateSelected(transform: (HudElementLayout) -> HudElementLayout) {
         val id = selectedId
@@ -134,100 +221,61 @@ fun HudEditorOverlay(
         activePreset = null
     }
 
-    Column(
+    fun hideSelected() {
+        val id = selectedId
+        val current = layouts[id] ?: HudElements.defaultLayouts.getValue(id)
+        layouts = layouts + (id to current.copy(visible = false))
+        activePreset = null
+        val nextVisible = HudElements.allIds.firstOrNull { it != id && (layouts[it]?.visible == true) }
+        if (nextVisible != null) selectedId = nextVisible
+    }
+
+    fun revealHidden(id: String) {
+        val current = layouts[id] ?: HudElements.defaultLayouts.getValue(id)
+        val (fx, fy) = findFreeHudSpot(id, layouts, canvasW.coerceAtLeast(1f), canvasH.coerceAtLeast(1f), density)
+        layouts = layouts + (id to current.copy(xFraction = fx, yFraction = fy, visible = true))
+        selectedId = id
+        activePreset = null
+        showHiddenList = false
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(prefs.bgColorHex))
-            .statusBarsPadding()
-            .navigationBarsPadding()
+            .background(bgColor)
     ) {
-        Row(
+        // Full-screen 1:1 HUD coordinate canvas (never shrunk by panels)
+        BoxWithConstraints(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
         ) {
-            IconButton(onClick = onDismiss) {
-                Icon(Icons.Default.Close, contentDescription = "Закрыть редактор", tint = textColor)
+            val maxW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+            val maxH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+            SideEffect {
+                canvasW = maxW
+                canvasH = maxH
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Редактор HUD",
-                    color = textColor,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 16.sp
-                )
-                Text(
-                    text = "Перетаскивайте элементы • видимы ${layouts.values.count { it.visible }} из ${HudElements.allIds.size}",
-                    color = textColor.copy(alpha = 0.6f),
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            TextButton(onClick = {
-                layouts = HudElements.normalize(emptyMap())
-                selectedId = HudElements.ARTWORK
-                activePreset = "classic"
-                onNotify("Раскладка сброшена к значениям по умолчанию")
-            }) {
-                Text("Сброс", color = accent, fontWeight = FontWeight.Bold)
-            }
-        }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            HudElements.presets.forEach { preset ->
-                FilterChip(
-                    selected = activePreset == preset.key,
-                    onClick = {
-                        layouts = HudElements.presetLayouts(preset.key)
-                        activePreset = preset.key
-                        selectedId = HudElements.ARTWORK
-                        onNotify("HUD-пресет: ${preset.name}")
-                    },
-                    label = { Text(preset.name, fontSize = 12.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = accent,
-                        selectedLabelColor = Color.Black,
-                        labelColor = textColor
+            // Background aura similar to the real player
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(accent.copy(alpha = 0.16f), Color.Transparent),
+                        center = Offset(size.width * 0.5f, size.height * 0.27f),
+                        radius = size.width * 0.95f
                     )
                 )
             }
-            FilterChip(
-                selected = snapToGrid,
-                onClick = { snapToGrid = !snapToGrid },
-                label = { Text(if (snapToGrid) "Сетка: вкл" else "Сетка: выкл", fontSize = 12.sp) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = accent,
-                    selectedLabelColor = Color.Black,
-                    labelColor = textColor
-                )
-            )
-        }
 
-        BoxWithConstraints(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp)
-        ) {
-            val density = LocalDensity.current
-            val maxW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
-            val maxH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-            val unit = (maxWidth - 20.dp).coerceIn(200.dp, 400.dp)
-
-            if (snapToGrid) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
+            // Snap grid + magnetic center guides (draw phase only)
+            val selectedLayout = layouts[selectedId] ?: HudElements.defaultLayouts.getValue(selectedId)
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                if (snapToGrid) {
                     val cols = 12
                     val rows = 16
-                    val lineColor = Color.White.copy(alpha = 0.07f)
+                    val lineColor = Color.White.copy(alpha = 0.08f)
                     for (i in 1 until cols) {
                         val x = size.width * i / cols
                         drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), 1f)
@@ -237,86 +285,110 @@ fun HudEditorOverlay(
                         drawLine(lineColor, Offset(0f, y), Offset(size.width, y), 1f)
                     }
                 }
+                if (abs(selectedLayout.xFraction - 0.5f) <= 0.031f) {
+                    val x = size.width * 0.5f
+                    drawLine(
+                        color = accent.copy(alpha = 0.9f),
+                        start = Offset(x, 0f),
+                        end = Offset(x, size.height),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+                if (abs(selectedLayout.yFraction - 0.5f) <= 0.031f) {
+                    val y = size.height * 0.5f
+                    drawLine(
+                        color = accent.copy(alpha = 0.9f),
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
             }
 
+            // Visible elements only (ring first = lower z, never intercepts artwork touches)
             HudElements.allIds.forEach { id ->
                 val layout = layouts[id] ?: HudElements.defaultLayouts.getValue(id)
-                val (w, h) = hudEditorElementSize(id, unit)
-                val wPx = with(density) { w.toPx() }
-                val hPx = with(density) { h.toPx() }
-                val selected = selectedId == id
-                val borderColor = if (selected) accent else Color.White.copy(alpha = if (layout.visible) 0.18f else 0.32f)
+                if (layout.visible) {
+                    val base = hudElementBaseSize(id)
+                    val visualW = base.first * layout.scale
+                    val visualH = base.second * layout.scale
+                    val hitW = maxSize(visualW, HUD_MIN_TOUCH_DP)
+                    val hitH = maxSize(visualH, HUD_MIN_TOUCH_DP)
+                    val hitWpx = with(density) { hitW.toPx() }
+                    val hitHpx = with(density) { hitH.toPx() }
+                    val selected = selectedId == id
 
-                Box(
-                    modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                (layout.xFraction * maxW - wPx / 2f).roundToInt(),
-                                (layout.yFraction * maxH - hPx / 2f).roundToInt()
-                            )
-                        }
-                        .size(w, h)
-                        .graphicsLayer {
-                            scaleX = layout.scale
-                            scaleY = layout.scale
-                            alpha = if (layout.visible) layout.alpha else 0.32f
-                        }
-                        .clip(RoundedCornerShape(8.dp))
-                        .border(if (selected) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(8.dp))
-                        .pointerInput(id, snapToGrid, maxW, maxH) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                selectedId = id
-                                activePreset = null
-                                val startLayout = layouts[id] ?: HudElements.defaultLayouts.getValue(id)
-                                var totalDx = 0f
-                                var totalDy = 0f
-                                var moved = false
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) break
-                                    val delta = change.positionChange()
-                                    if (delta.x != 0f || delta.y != 0f) {
-                                        change.consume()
-                                        moved = true
-                                        totalDx += delta.x
-                                        totalDy += delta.y
-                                        var nx = (startLayout.xFraction + totalDx / maxW).coerceIn(0f, 1f)
-                                        var ny = (startLayout.yFraction + totalDy / maxH).coerceIn(0f, 1f)
-                                        if (snapToGrid) {
-                                            nx = (nx * 12f).roundToInt().coerceIn(0, 12) / 12f
-                                            ny = (ny * 16f).roundToInt().coerceIn(0, 16) / 16f
-                                        }
-                                        layouts = layouts + (id to startLayout.copy(xFraction = nx, yFraction = ny))
-                                    }
-                                }
-                                if (!moved) selectedId = id
+                    Box(
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    (layout.xFraction * maxW - hitWpx / 2f).roundToInt(),
+                                    (layout.yFraction * maxH - hitHpx / 2f).roundToInt()
+                                )
                             }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    HudEditorDemoElement(
-                        id = id,
-                        width = w,
-                        height = h,
-                        accent = accent,
-                        textColor = textColor,
-                        cardColor = cardColor,
-                        surfaceColor = surfaceColor
-                    )
-                    if (!layout.visible) {
+                            .size(hitW, hitH)
+                            .pointerInput(id, snapToGrid, maxW, maxH) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    selectedId = id
+                                    activePreset = null
+                                    val startLayout = layouts[id] ?: HudElements.defaultLayouts.getValue(id)
+                                    var totalDx = 0f
+                                    var totalDy = 0f
+                                    var moved = false
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) break
+                                        val delta = change.positionChange()
+                                        if (delta.x != 0f || delta.y != 0f) {
+                                            change.consume()
+                                            moved = true
+                                            totalDx += delta.x
+                                            totalDy += delta.y
+                                            var nx = (startLayout.xFraction + totalDx / maxW).coerceIn(0f, 1f)
+                                            var ny = (startLayout.yFraction + totalDy / maxH).coerceIn(0f, 1f)
+                                            // Magnetic center guides first (always available near 0.5)
+                                            if (abs(nx - 0.5f) <= 0.025f) nx = 0.5f
+                                            if (abs(ny - 0.5f) <= 0.025f) ny = 0.5f
+                                            if (snapToGrid) {
+                                                if (nx != 0.5f) nx = (nx * 12f).roundToInt().coerceIn(0, 12) / 12f
+                                                if (ny != 0.5f) ny = (ny * 16f).roundToInt().coerceIn(0, 16) / 16f
+                                            }
+                                            layouts = layouts + (id to startLayout.copy(xFraction = nx, yFraction = ny))
+                                        }
+                                    }
+                                    if (!moved) selectedId = id
+                                }
+                            }
+                            .clip(RoundedCornerShape(10.dp))
+                            .then(
+                                if (selected) {
+                                    Modifier.border(2.dp, accent, RoundedCornerShape(10.dp))
+                                } else {
+                                    Modifier.border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Box(
                             modifier = Modifier
-                                .matchParentSize()
-                                .background(Color.Black.copy(alpha = 0.5f)),
+                                .size(base.first, base.second)
+                                .graphicsLayer {
+                                    scaleX = layout.scale
+                                    scaleY = layout.scale
+                                    alpha = layout.alpha
+                                },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = "скрыт",
-                                color = Color.White.copy(alpha = 0.85f),
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold
+                            HudEditorDemoElement(
+                                id = id,
+                                accent = accent,
+                                textColor = textColor,
+                                cardColor = cardColor,
+                                surfaceColor = surfaceColor
                             )
                         }
                     }
@@ -324,129 +396,300 @@ fun HudEditorOverlay(
             }
         }
 
-        val selectedLayout = layouts[selectedId] ?: HudElements.defaultLayouts.getValue(selectedId)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                .background(Color(0xFF16161C))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        // Floating hidden-elements list (opposite side of the main panel)
+        val hiddenIds = HudElements.allIds.filter { (layouts[it] ?: HudElements.defaultLayouts.getValue(it)).visible == false }
+        if (showHiddenList && hiddenIds.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .align(if (panelAtBottom) Alignment.TopCenter else Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .then(if (panelAtBottom) Modifier.statusBarsPadding() else Modifier.navigationBarsPadding())
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF15161C).copy(alpha = 0.92f))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = "Элемент: ${HudElements.labels[selectedId] ?: selectedId}",
-                    color = textColor,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "x ${"%.2f".format(selectedLayout.xFraction)} • y ${"%.2f".format(selectedLayout.yFraction)}",
-                    color = textColor.copy(alpha = 0.55f),
-                    fontSize = 11.sp
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Размер", color = textColor.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text("${(selectedLayout.scale * 100).roundToInt()}%", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-            Slider(
-                value = selectedLayout.scale.coerceIn(0.4f, 2.5f),
-                onValueChange = { value -> updateSelected { it.copy(scale = value) } },
-                valueRange = 0.4f..2.5f,
-                colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent)
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Прозрачность", color = textColor.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text("${(selectedLayout.alpha * 100).roundToInt()}%", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-            Slider(
-                value = selectedLayout.alpha.coerceIn(0.05f, 1f),
-                onValueChange = { value -> updateSelected { it.copy(alpha = value) } },
-                valueRange = 0.05f..1f,
-                colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent)
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Привязать к сетке (12×16)",
-                    color = textColor,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
-                )
-                Switch(
-                    checked = snapToGrid,
-                    onCheckedChange = { snapToGrid = it },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.Black,
-                        checkedTrackColor = accent
-                    )
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { updateSelected { it.copy(visible = !it.visible) } },
-                    modifier = Modifier.weight(1f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (selectedLayout.visible) "Скрыть" else "Показать",
+                        text = "Скрытые элементы — нажмите, чтобы добавить",
                         color = textColor,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { showHiddenList = false }, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Закрыть список", tint = textColor, modifier = Modifier.size(16.dp))
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    hiddenIds.forEach { hid ->
+                        val label = HudElements.labels[hid] ?: hid
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(surfaceColor.copy(alpha = 0.92f))
+                                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
+                                .clickable { revealHidden(hid) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
+                            Text(label, color = textColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Collapsed floating button
+        if (panelCollapsed) {
+            Row(
+                modifier = Modifier
+                    .align(if (panelAtBottom) Alignment.BottomCenter else Alignment.TopCenter)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .then(if (panelAtBottom) Modifier.navigationBarsPadding() else Modifier.statusBarsPadding())
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color(0xFF15161C).copy(alpha = 0.88f))
+                    .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(24.dp))
+                    .clickable { panelCollapsed = false }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.Tune, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                Text("Настройки HUD", color = textColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+        } else {
+            // Floating translucent settings/inspector panel (does not shrink canvas)
+            Column(
+                modifier = Modifier
+                    .align(if (panelAtBottom) Alignment.BottomCenter else Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .then(if (panelAtBottom) Modifier.navigationBarsPadding() else Modifier.statusBarsPadding())
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xFF15161C).copy(alpha = 0.88f))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Настройки HUD", color = textColor, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                        Text(
+                            text = "Видимы ${layouts.values.count { it.visible }} из ${HudElements.allIds.size} • перетаскивайте элементы",
+                            color = textColor.copy(alpha = 0.6f),
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = { panelAtBottom = !panelAtBottom },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (panelAtBottom) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = if (panelAtBottom) "Переместить панель вверх" else "Переместить панель вниз",
+                            tint = textColor
+                        )
+                    }
+                    IconButton(
+                        onClick = { panelCollapsed = true },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (panelAtBottom) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                            contentDescription = "Свернуть настройки HUD",
+                            tint = textColor
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HudElements.presets.forEach { preset ->
+                        FilterChip(
+                            selected = activePreset == preset.key,
+                            onClick = {
+                                layouts = HudElements.presetLayouts(preset.key)
+                                activePreset = preset.key
+                                selectedId = HudElements.ARTWORK
+                                showHiddenList = false
+                                onNotify("HUD-пресет: ${preset.name}")
+                            },
+                            label = { Text(preset.name, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = accent,
+                                selectedLabelColor = Color.Black,
+                                labelColor = textColor
+                            )
+                        )
+                    }
+                    FilterChip(
+                        selected = snapToGrid,
+                        onClick = { snapToGrid = !snapToGrid },
+                        label = { Text(if (snapToGrid) "Сетка: вкл" else "Сетка: выкл", fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = accent,
+                            selectedLabelColor = Color.Black,
+                            labelColor = textColor
+                        )
                     )
                 }
-                OutlinedButton(
-                    onClick = {
+
+                val selectedLayout = layouts[selectedId] ?: HudElements.defaultLayouts.getValue(selectedId)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Выбран: ${HudElements.labels[selectedId] ?: selectedId}",
+                        color = accent,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "x ${"%.2f".format(selectedLayout.xFraction)} • y ${"%.2f".format(selectedLayout.yFraction)}",
+                        color = textColor.copy(alpha = 0.6f),
+                        fontSize = 10.sp
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Размер", color = textColor.copy(alpha = 0.8f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${(selectedLayout.scale * 100).roundToInt()}%", color = accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Slider(
+                            value = selectedLayout.scale.coerceIn(0.4f, 2.5f),
+                            onValueChange = { value -> updateSelected { it.copy(scale = value) } },
+                            valueRange = 0.4f..2.5f,
+                            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent),
+                            modifier = Modifier.height(30.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Прозрачность", color = textColor.copy(alpha = 0.8f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${(selectedLayout.alpha * 100).roundToInt()}%", color = accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Slider(
+                            value = selectedLayout.alpha.coerceIn(0.05f, 1f),
+                            onValueChange = { value -> updateSelected { it.copy(alpha = value) } },
+                            valueRange = 0.05f..1f,
+                            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent),
+                            modifier = Modifier.height(30.dp)
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Сетка 12×16",
+                        color = textColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = snapToGrid,
+                        onCheckedChange = { snapToGrid = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.Black,
+                            checkedTrackColor = accent
+                        )
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            if (selectedLayout.visible) hideSelected() else updateSelected { it.copy(visible = true) }
+                        },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = if (selectedLayout.visible) "Скрыть" else "Показать",
+                            color = textColor,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { showHiddenList = !showHiddenList },
+                        enabled = hiddenIds.isNotEmpty(),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "+ Элементы (${hiddenIds.size})",
+                            color = if (hiddenIds.isNotEmpty()) accent else textColor.copy(alpha = 0.4f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = {
                         layouts = HudElements.normalize(emptyMap())
                         selectedId = HudElements.ARTWORK
                         activePreset = "classic"
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Сброс", color = textColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Отмена", color = textColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Button(
-                    onClick = { onSave(HudElements.normalize(layouts)) },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.Black)
-                ) {
-                    Text("Сохранить", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        showHiddenList = false
+                        onNotify("Раскладка сброшена к значениям по умолчанию")
+                    }) {
+                        Text("Сброс", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Text("Отмена", color = textColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Button(
+                        onClick = {
+                            onSave(HudElements.normalize(layouts))
+                            panelCollapsed = false
+                        },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.Black)
+                    ) {
+                        Text("Сохранить", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
@@ -454,10 +697,8 @@ fun HudEditorOverlay(
 }
 
 @Composable
-private fun HudEditorDemoElement(
+private fun BoxScope.HudEditorDemoElement(
     id: String,
-    width: Dp,
-    height: Dp,
     accent: Color,
     textColor: Color,
     cardColor: Color,
@@ -480,7 +721,7 @@ private fun HudEditorDemoElement(
                     imageVector = Icons.Default.MusicNote,
                     contentDescription = null,
                     tint = Color.White.copy(alpha = 0.9f),
-                    modifier = Modifier.size(width * 0.34f)
+                    modifier = Modifier.size(46.dp)
                 )
             }
         }
@@ -591,20 +832,22 @@ private fun HudEditorDemoElement(
                 )
             }
         }
-        HudElements.LYRICS_PILL -> {
-            HudEditorPill(icon = Icons.Default.Lyrics, label = "Текст", accent = accent, textColor = textColor, cardColor = cardColor)
-        }
-        HudElements.SPEED_BTN -> {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(cardColor)
-                    .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(20.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("1.0x", color = textColor, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
-            }
+        HudElements.LYRICS_PILL -> HudEditorPill(
+            icon = Icons.Default.Lyrics,
+            label = "Текст",
+            accent = accent,
+            textColor = textColor,
+            cardColor = cardColor
+        )
+        HudElements.SPEED_BTN -> Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(20.dp))
+                .background(cardColor)
+                .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(20.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("1.0x", color = textColor, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
         }
         HudElements.EQ_BTN -> HudEditorIcon(Icons.Default.Equalizer, accent, textColor, cardColor)
         HudElements.TIMER_BTN -> HudEditorIcon(Icons.Default.NightsStay, accent, textColor, cardColor)
@@ -615,15 +858,13 @@ private fun HudEditorDemoElement(
         HudElements.PREV_BTN -> HudEditorIcon(Icons.Default.SkipPrevious, accent, textColor, cardColor)
         HudElements.NEXT_BTN -> HudEditorIcon(Icons.Default.SkipNext, accent, textColor, cardColor)
         HudElements.REPEAT_BTN -> HudEditorIcon(Icons.Default.Repeat, accent, textColor, cardColor)
-        else -> {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(surfaceColor.copy(alpha = 0.4f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(id.take(4), color = textColor, fontSize = 9.sp)
-            }
+        else -> Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(surfaceColor.copy(alpha = 0.4f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(id.take(4), color = textColor, fontSize = 9.sp)
         }
     }
 }
@@ -637,7 +878,7 @@ private fun HudEditorIcon(
 ) {
     Box(
         modifier = Modifier
-            .size(40.dp)
+            .size(42.dp)
             .clip(CircleShape)
             .background(cardColor)
             .border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape),

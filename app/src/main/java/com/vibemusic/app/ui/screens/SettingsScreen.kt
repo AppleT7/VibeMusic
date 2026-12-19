@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Block
@@ -433,6 +434,19 @@ fun SettingsScreen(
                     Spacer(Modifier.width(8.dp))
                     Text("Написать в Telegram (${AppLinks.SUPPORT_TELEGRAM_HANDLE})", color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold)
                 }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        settingsCtx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppLinks.DONATE_URL)))
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Favorite, contentDescription = null, tint = Color(0xFFF472B6), modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Поддержать автора", color = Color(0xFFF472B6), fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text("Добровольная поддержка разработки VibeMusic", style = MaterialTheme.typography.labelSmall, color = SpotifyTextSecondary)
             }
         }
     }

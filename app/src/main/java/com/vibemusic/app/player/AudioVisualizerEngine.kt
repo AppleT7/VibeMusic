@@ -206,7 +206,7 @@ object AudioVisualizerEngine {
         if (simJob?.isActive == true) return
         simJob = scope.launch(Dispatchers.Default) {
             var tick = 0
-            while (true) {
+            while (isActiveVisualizer) {
                 // Only run waveform fallback if live PCM TeeAudioProcessor hasn't fired recently
                 if (System.currentTimeMillis() - lastLivePcmMs > 600L) {
                     val wf = waveformProvider()

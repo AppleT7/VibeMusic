@@ -74,6 +74,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,6 +82,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -98,6 +100,7 @@ import com.vibemusic.app.data.prefs.AppPreferences
 import com.vibemusic.app.data.prefs.NavBarStyle
 import com.vibemusic.app.data.remote.NativeGoogleSignInHelper
 import com.vibemusic.app.player.ShakeDetector
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import com.vibemusic.app.ui.components.AddToPlaylistDialog
 import com.vibemusic.app.ui.components.AmbientSoundSheet
@@ -264,7 +267,6 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
     val isLoadingCharts by vm.isLoadingCharts.collectAsState()
     val waveRecommendations by vm.waveRecommendations.collectAsState()
     val currentWaveform by vm.currentWaveform.collectAsState()
-    val visualizerBars by vm.visualizerBars.collectAsState()
     val savedQueues by vm.savedQueues.collectAsState()
     val artistOnlineTracks by vm.artistOnlineTracks.collectAsState()
     val isLoadingArtistOnline by vm.isLoadingArtistOnline.collectAsState()
@@ -497,27 +499,36 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
     var clipboardThemeCode by remember { mutableStateOf<String?>(null) }
     var lastHandledClipboard by remember { mutableStateOf("") }
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                runCatching {
-                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
-                    if (clip != lastHandledClipboard) {
-                        val themeMatch = Regex("""(VM[12]:[A-Za-z0-9+/=_-]+)""").find(clip)?.groupValues?.getOrNull(1)
-                        val isMusicLink = listOf("open.spotify.com/", "music.yandex.", "soundcloud.com/", "music.apple.com/", "youtube.com/playlist")
-                            .any { clip.contains(it, ignoreCase = true) }
-                        if (themeMatch != null) {
-                            clipboardThemeCode = themeMatch
-                        } else if (isMusicLink) {
-                            clipboardMusicUrl = clip
-                        }
-                    }
+    val windowInfo = LocalWindowInfo.current
+    fun readClipboardWhenFocused() {
+        // Android 10+ denies clipboard reads to windows without focus; never touch it at launch.
+        if (!windowInfo.isWindowFocused) return
+        runCatching {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+            if (clip.isNotBlank() && clip != lastHandledClipboard) {
+                val themeMatch = Regex("""(VM[12]:[A-Za-z0-9+/=_-]+)""").find(clip)?.groupValues?.getOrNull(1)
+                val isMusicLink = listOf("open.spotify.com/", "music.yandex.", "soundcloud.com/", "music.apple.com/", "youtube.com/playlist")
+                    .any { clip.contains(it, ignoreCase = true) }
+                if (themeMatch != null) {
+                    clipboardThemeCode = themeMatch
+                } else if (isMusicLink) {
+                    clipboardMusicUrl = clip
                 }
             }
         }
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) readClipboardWhenFocused()
+        }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(windowInfo) {
+        snapshotFlow { windowInfo.isWindowFocused }
+            .distinctUntilChanged()
+            .collect { focused -> if (focused) readClipboardWhenFocused() }
     }
 
     val currentTrackFavorite = remember(playbackState.currentTrack, favoriteTracks) {
@@ -783,7 +794,6 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                 profileCode = vm.exportProfileCode(),
                                 onBack = { showAccount = false },
                                 onPickAvatar = { accountAvatarPicker.launch(arrayOf("image/*")) },
-                                onCreateLocalProfile = { u, d, b -> vm.createLocalProfile(u, d, b) },
                                 onUpdateProfile = { d, b -> vm.updateProfile(d, b) },
                                 onSetShareListening = { vm.setShareListeningStatus(it) },
                                 onSignUpCloud = { e, p, u, d -> vm.signUpCloud(e, p, u, d) },
@@ -812,14 +822,8 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                         }
                                     }
                                 },
-                                onSignInWithApple = {
-                                    vm.requestAppleOAuthUrl { url ->
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
-                                    }
-                                },
                                 onSignOut = { vm.signOutAccount() },
                                 onDeleteAccount = { vm.deleteAccount() },
-                                onConfigureSupabase = { url, key -> vm.configureSupabase(url, key) },
                                 onNotify = { vm.showMessage(it) }
                             )
                         }
@@ -855,6 +859,8 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                             StatsScreen(
                                 stats = statsSummary,
                                 allTracks = allTracks,
+                                account = accountState,
+                                onOpenAccount = { showAccount = true },
                                 onBack = { showStats = false },
                                 onLoadPeriod = { vm.loadStats(it) },
                                 onPlayTrackByTitle = { tit, art ->
@@ -1176,7 +1182,8 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                 isTranslatingLyrics = isTranslatingLyrics,
                 isLoadingLyrics = isLoadingLyrics,
                 waveformBars = currentWaveform,
-                visualizerBars = visualizerBars,
+                visualizerBarsFlow = vm.visualizerBars,
+                playbackStateFlow = vm.playbackState,
                 savedQueues = savedQueues,
                 isDownloadingCurrentTrack = playbackState.currentTrack?.let { t ->
                     downloadingPlayingUris.contains(t.uri) ||

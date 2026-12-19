@@ -71,6 +71,7 @@ import androidx.core.content.FileProvider
 import com.vibemusic.app.data.local.ArtistStatRow
 import com.vibemusic.app.data.local.TrackEntity
 import com.vibemusic.app.data.local.TrackStatRow
+import com.vibemusic.app.data.prefs.SocialAccountState
 import com.vibemusic.app.ui.theme.SpotifyCard
 import com.vibemusic.app.ui.theme.SpotifyGreen
 import com.vibemusic.app.ui.theme.SpotifyTextPrimary
@@ -97,10 +98,21 @@ data class StatsSummary(
 fun StatsScreen(
     stats: StatsSummary,
     allTracks: List<TrackEntity>,
+    account: SocialAccountState = SocialAccountState(),
+    onOpenAccount: () -> Unit = {},
     onBack: () -> Unit,
     onLoadPeriod: (Int) -> Unit,
     onPlayTrackByTitle: (String, String) -> Unit
 ) {
+    if (!account.isSignedIn) {
+        AccountGateScreen(
+            title = "Vibe Wrapped • Статистика",
+            message = "Войдите в аккаунт, чтобы вести статистику прослушиваний: часы в приложении, любимые треки, топ артистов и графики.",
+            onBack = onBack,
+            onOpenAccount = onOpenAccount
+        )
+        return
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedDays by remember { mutableIntStateOf(30) }

@@ -66,11 +66,6 @@ class SocialRepository(private val appContext: Context) {
         return testRes
     }
 
-    suspend fun createLocalProfile(username: String, displayName: String, bio: String): Result<Unit> = runCatching {
-        prefs.saveLocalAccount(username, displayName, bio)
-        ensureSelfNotesEntry()
-    }
-
     suspend fun updateProfile(displayName: String, bio: String): Result<Unit> {
         val acc = accountState.value
         prefs.updateProfileFields(displayName, bio)
@@ -235,11 +230,11 @@ class SocialRepository(private val appContext: Context) {
     suspend fun resolveGoogleOAuthUrl(): Result<String> {
         val acc = accountState.value
         if (!acc.isCloudConfigured) {
-            return Result.failure(IllegalStateException("Вход через Google требует подключённый Supabase URL и Key в проекте"))
+            return Result.failure(IllegalStateException("Вход через Google временно недоступен. Попробуйте почту с кодом подтверждения."))
         }
         val enabled = cloud.isGoogleProviderEnabled(acc.supabaseUrl, acc.supabaseAnonKey)
         if (!enabled) {
-            return Result.failure(IllegalStateException("Вход через Google ещё не включён в панели Supabase (сейчас работает регистрация и вход по почте и паролю)."))
+            return Result.failure(IllegalStateException("Вход через Google временно недоступен. Используйте почту и пароль."))
         }
         return Result.success(cloud.buildGoogleOAuthUrl(acc.supabaseUrl))
     }
@@ -247,11 +242,11 @@ class SocialRepository(private val appContext: Context) {
     suspend fun resolveAppleOAuthUrl(): Result<String> {
         val acc = accountState.value
         if (!acc.isCloudConfigured) {
-            return Result.failure(IllegalStateException("Вход через Apple требует подключённый Supabase в проекте"))
+            return Result.failure(IllegalStateException("Вход через Apple временно недоступен."))
         }
         val enabled = cloud.isAppleProviderEnabled(acc.supabaseUrl, acc.supabaseAnonKey)
         if (!enabled) {
-            return Result.failure(IllegalStateException("Вход через Apple ещё не включён в панели Supabase (требуется Apple Services ID). Сейчас работает Google и почта с кодом."))
+            return Result.failure(IllegalStateException("Вход через Apple временно недоступен. Используйте почту или Google."))
         }
         return Result.success(cloud.buildAppleOAuthUrl(acc.supabaseUrl))
     }
@@ -324,7 +319,7 @@ class SocialRepository(private val appContext: Context) {
     suspend fun searchCloudUsers(query: String): Result<List<FriendEntity>> {
         val acc = accountState.value
         if (!acc.isCloudAccount || !acc.isCloudConfigured) {
-            return Result.failure(IllegalStateException("Поиск онлайн доступен при входе в облачный аккаунт Supabase"))
+            return Result.failure(IllegalStateException("Поиск людей доступен после входа в аккаунт."))
         }
         return withFreshToken { token ->
             cloud.searchProfiles(acc.supabaseUrl, acc.supabaseAnonKey, token, query, acc.userId)

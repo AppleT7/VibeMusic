@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Laptop
@@ -117,6 +118,7 @@ fun ProfileHubScreen(
     }
 
     val socialSubtitle = when {
+        !account.isSignedIn -> "Войдите, чтобы общаться"
         pendingRequestsCount > 0 -> "Новых заявок: $pendingRequestsCount"
         friendsCount > 0 -> "Друзей: $friendsCount • Чат и треки"
         else -> "Музыка и стили в чате"
@@ -124,7 +126,7 @@ fun ProfileHubScreen(
     val tools = listOf(
         StudioTool("Друзья и чат", socialSubtitle, Icons.AutoMirrored.Filled.Chat, SpotifyGreen, onOpenSocialHub),
         StudioTool("Выложить трек", "В чарт VibeMusic", Icons.Default.CloudUpload, SpotifyGreen, onOpenUploadCommunityTrack),
-        StudioTool("Vibe Wrapped", "Статистика и итоги", Icons.Default.BarChart, SpotifyGreen, onOpenStats),
+        StudioTool("Vibe Wrapped", if (account.isSignedIn) "Статистика и итоги" else "Войдите, чтобы смотреть", Icons.Default.BarChart, SpotifyGreen, onOpenStats),
         StudioTool("Фоновые звуки", if (ambientState.isActive) ambientState.type.label else "Дождь, винил, шум", Icons.Default.WaterDrop, Color(0xFF38BDF8), onOpenAmbientMixer),
         StudioTool("Кастомизация", "Темы, плеер, лого", Icons.Default.Palette, Color(0xFFA855F7), onOpenCustomization),
         StudioTool("Пакет в полёт", "Офлайн без сети", Icons.Default.FlightTakeoff, Color(0xFF3B82F6), onOpenTravelPack),
@@ -166,7 +168,11 @@ fun ProfileHubScreen(
                             .padding(16.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            val avatarModel = account.avatarUri?.takeIf { it.isNotBlank() } ?: prefs.customLogoUri
+                            val avatarModel = if (account.isSignedIn) {
+                                account.avatarUri?.takeIf { it.isNotBlank() } ?: prefs.customLogoUri
+                            } else {
+                                null
+                            }
                             Box(
                                 modifier = Modifier
                                     .size(58.dp)
@@ -189,7 +195,7 @@ fun ProfileHubScreen(
                             Spacer(Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (account.isSignedIn) account.displayName.ifBlank { account.username } else "VibeMusic Studio",
+                                    text = if (account.isSignedIn) account.displayName.ifBlank { account.username } else "Гостевой режим",
                                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -206,40 +212,74 @@ fun ProfileHubScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(Modifier.height(4.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(SpotifyGreen)
-                                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                                    ) {
-                                        Text(rankLabel, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp), color = Color.Black)
-                                    }
-                                    Row(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(Color.White.copy(alpha = 0.1f))
-                                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(Icons.Default.LocalFireDepartment, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(13.dp))
-                                        Spacer(Modifier.width(3.dp))
-                                        Text("${statsSummary.streakDays} дн.", style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp), color = SpotifyTextPrimary)
+                                if (account.isSignedIn) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(SpotifyGreen)
+                                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        ) {
+                                            Text(rankLabel, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp), color = Color.Black)
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(Color.White.copy(alpha = 0.1f))
+                                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Default.LocalFireDepartment, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(13.dp))
+                                            Spacer(Modifier.width(3.dp))
+                                            Text("${statsSummary.streakDays} дн.", style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp), color = SpotifyTextPrimary)
+                                        }
                                     }
                                 }
                             }
                         }
 
-                        Spacer(Modifier.height(16.dp))
+                        if (account.isSignedIn) {
+                            Spacer(Modifier.height(16.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                HeroKpiItem("Треков", "${allTracks.size}", Modifier.weight(1f))
+                                HeroKpiItem("Часов", String.format("%.1f", totalHours), Modifier.weight(1f))
+                                HeroKpiItem("Любимых", "${favoriteTracks.size}", Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+            if (!account.isSignedIn) {
+                item {
+                    VibeGlassCard(cornerRadius = 18.dp) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            HeroKpiItem("Треков", "${allTracks.size}", Modifier.weight(1f))
-                            HeroKpiItem("Часов", String.format("%.1f", totalHours), Modifier.weight(1f))
-                            HeroKpiItem("Любимых", "${favoriteTracks.size}", Modifier.weight(1f))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Default.BarChart, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(20.dp))
+                                Text("Статистика прослушиваний", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                            }
+                            Text(
+                                "Войдите в аккаунт, чтобы вести статистику прослушиваний: часы, любимые треки, топ артистов и графики.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = SpotifyTextSecondary
+                            )
+                            Button(
+                                onClick = onOpenAccount,
+                                colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Войти / Регистрация", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
@@ -377,6 +417,37 @@ fun ProfileHubScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Обращение в поддержку", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                             Text("Telegram: ${AppLinks.SUPPORT_TELEGRAM_HANDLE}", style = MaterialTheme.typography.labelMedium, color = Color(0xFF38BDF8))
+                        }
+                    }
+                }
+            }
+
+            item {
+                VibeGlassCard(
+                    cornerRadius = 18.dp,
+                    onClick = {
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppLinks.DONATE_URL)))
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFF472B6).copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Favorite, contentDescription = null, tint = Color(0xFFF472B6), modifier = Modifier.size(20.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Поддержать автора", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                            Text("Добровольная поддержка разработки VibeMusic", style = MaterialTheme.typography.labelMedium, color = SpotifyTextSecondary)
                         }
                     }
                 }

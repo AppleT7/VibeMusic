@@ -32,7 +32,7 @@ data class SocialAccountState(
         get() = supabaseUrl.trim().startsWith("http") && supabaseAnonKey.trim().length >= 20
 
     val isSignedIn: Boolean
-        get() = userId.isNotBlank() && username.isNotBlank()
+        get() = isCloudAccount && userId.isNotBlank() && username.isNotBlank()
 
     val isModeratorOrAdmin: Boolean
         get() = role.equals("admin", ignoreCase = true) || role.equals("moderator", ignoreCase = true)
@@ -55,9 +55,12 @@ class SocialPreferences(context: Context) {
         val savedUrl = prefs.getString(KEY_SB_URL, "")?.trim()?.trimEnd('/').orEmpty()
         val savedKey = prefs.getString(KEY_SB_KEY, "")?.trim().orEmpty()
 
-        val uid = prefs.getString(KEY_USER_ID, "") ?: ""
-        val username = prefs.getString(KEY_USERNAME, "") ?: ""
-        var pubId = prefs.getString(KEY_PUBLIC_ID, "") ?: ""
+        val isCloud = prefs.getBoolean(KEY_IS_CLOUD, false)
+        // Legacy offline local profiles are no longer supported: without a cloud account
+        // the user is simply a guest without a profile.
+        val uid = if (isCloud) prefs.getString(KEY_USER_ID, "") ?: "" else ""
+        val username = if (isCloud) prefs.getString(KEY_USERNAME, "") ?: "" else ""
+        var pubId = if (isCloud) prefs.getString(KEY_PUBLIC_ID, "") ?: "" else ""
         if (uid.isNotBlank() && pubId.isBlank()) {
             pubId = generateLocalPublicId(uid)
             prefs.edit().putString(KEY_PUBLIC_ID, pubId).apply()
@@ -68,17 +71,17 @@ class SocialPreferences(context: Context) {
             supabaseAnonKey = savedKey.ifBlank { builtInKey },
             userId = uid,
             publicId = pubId,
-            email = prefs.getString(KEY_EMAIL, "") ?: "",
+            email = if (isCloud) prefs.getString(KEY_EMAIL, "") ?: "" else "",
             username = username,
-            displayName = prefs.getString(KEY_DISPLAY_NAME, "") ?: "",
-            bio = prefs.getString(KEY_BIO, "") ?: "",
-            avatarUri = prefs.getString(KEY_AVATAR_URI, null),
-            role = prefs.getString(KEY_ROLE, "user") ?: "user",
-            verifiedArtistName = prefs.getString(KEY_VERIFIED_ARTIST, "") ?: "",
-            accessToken = prefs.getString(KEY_ACCESS_TOKEN, "") ?: "",
-            refreshToken = prefs.getString(KEY_REFRESH_TOKEN, "") ?: "",
+            displayName = if (isCloud) prefs.getString(KEY_DISPLAY_NAME, "") ?: "" else "",
+            bio = if (isCloud) prefs.getString(KEY_BIO, "") ?: "" else "",
+            avatarUri = if (isCloud) prefs.getString(KEY_AVATAR_URI, null) else null,
+            role = if (isCloud) prefs.getString(KEY_ROLE, "user") ?: "user" else "user",
+            verifiedArtistName = if (isCloud) prefs.getString(KEY_VERIFIED_ARTIST, "") ?: "" else "",
+            accessToken = if (isCloud) prefs.getString(KEY_ACCESS_TOKEN, "") ?: "" else "",
+            refreshToken = if (isCloud) prefs.getString(KEY_REFRESH_TOKEN, "") ?: "" else "",
             shareListeningStatus = prefs.getBoolean(KEY_SHARE_STATUS, true),
-            isCloudAccount = prefs.getBoolean(KEY_IS_CLOUD, false),
+            isCloudAccount = isCloud,
             hasBuiltInCloud = hasBuiltIn
         )
     }
@@ -89,32 +92,6 @@ class SocialPreferences(context: Context) {
         prefs.edit()
             .putString(KEY_SB_URL, cleanUrl)
             .putString(KEY_SB_KEY, cleanKey)
-            .apply()
-        _state.value = loadState()
-    }
-
-    fun saveLocalAccount(username: String, displayName: String, bio: String = "", avatarUri: String? = null) {
-        val cleanUser = normalizeUsername(username).ifBlank { "meloman_${(100..999).random()}" }
-        val cleanName = displayName.trim().ifBlank { cleanUser }
-        val uid = _state.value.userId.takeIf { it.isNotBlank() && !_state.value.isCloudAccount }
-            ?: "local_${UUID.randomUUID().toString().take(12)}"
-        val pubId = _state.value.publicId.takeIf { it.isNotBlank() && !_state.value.isCloudAccount }
-            ?: generateLocalPublicId(uid)
-        prefs.edit()
-            .putString(KEY_USER_ID, uid)
-            .putString(KEY_PUBLIC_ID, pubId)
-            .putString(KEY_EMAIL, "")
-            .putString(KEY_USERNAME, cleanUser)
-            .putString(KEY_DISPLAY_NAME, cleanName)
-            .putString(KEY_BIO, bio.trim())
-            .putString(KEY_ROLE, "user")
-            .putString(KEY_VERIFIED_ARTIST, "")
-            .apply {
-                if (avatarUri != null) putString(KEY_AVATAR_URI, avatarUri)
-            }
-            .putString(KEY_ACCESS_TOKEN, "")
-            .putString(KEY_REFRESH_TOKEN, "")
-            .putBoolean(KEY_IS_CLOUD, false)
             .apply()
         _state.value = loadState()
     }
