@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createCollectionStore } = require('../js/collection.js');
+const { createCollectionStore, migrateLegacyFavorites } = require('../js/collection.js');
 
 function fixture(legacy = []) {
   let saved = null;
@@ -59,4 +59,26 @@ test('history deduplicates quick resume events and can be cleared', () => {
   assert.deepEqual(store.getHistory().map((entry) => entry.id), ['b', 'a']);
   assert.equal(store.clearHistory(), true);
   assert.equal(store.getHistory().length, 0);
+});
+
+test('legacy favourites are cleared only after migration is saved and stay removed after reload', () => {
+  let legacyIds = ['legacy-a'], persisted = null, nextId = 0;
+  const makeStore = () => createCollectionStore({
+    load: () => persisted, save: (value) => { persisted = value; },
+    loadLegacyFavorites: () => legacyIds, createId: () => 'playlist-' + (++nextId)
+  });
+  const first = makeStore();
+  assert.equal(migrateLegacyFavorites(first, data => { persisted = data; return true; }, () => { legacyIds = []; }), true);
+  assert.deepEqual(legacyIds, []);
+  assert.equal(first.toggleFavorite(track('legacy-a')), false);
+  const reloaded = makeStore();
+  assert.equal(reloaded.isFavorite('legacy-a'), false);
+  assert.equal(reloaded.getLegacyFavoriteCount(), 0);
+});
+
+test('legacy favourite migration does not clear the old key when saving fails', () => {
+  let legacyIds = ['legacy-a'];
+  const store = createCollectionStore({ load: () => null, loadLegacyFavorites: () => legacyIds });
+  assert.equal(migrateLegacyFavorites(store, () => false, () => { legacyIds = []; }), false);
+  assert.deepEqual(legacyIds, ['legacy-a']);
 });

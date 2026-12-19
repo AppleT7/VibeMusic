@@ -9,7 +9,7 @@
 Настоящая Политика конфиденциальности описывает, какие данные обрабатывает приложение **VibeMusic** (`com.vibemusic.app`) при использовании вами приложения и облачных функций.
 
 ### 1. Какие данные могут обрабатываться
-- **Локальные данные на устройстве (без регистрации):** ваши плейлисты, скачанные треки, история прослушивания, статистика, настройки эквалайзера и кастомизации интерфейса хранятся локально на вашем устройстве.
+- **Локальные данные на устройстве (без регистрации):** избранное, метаданные треков в коллекции, плейлисты, история прослушивания, скачанные треки, настройки и кастомизация хранятся локально. В PWA избранное, плейлисты и история находятся в хранилище браузера на этом устройстве; они не отправляются в облако и могут быть удалены при очистке данных сайта. Сами аудиофайлы PWA в коллекцию не скачивает.
 - **Данные аккаунта (по желанию при входе):**
   - адрес электронной почты (`email`);
   - отображаемое имя, никнейм и уникальный идентификатор (`VM-XXXXXX`);
@@ -39,7 +39,7 @@
 This Privacy Policy explains how **VibeMusic** (`com.vibemusic.app`) collects and processes data when you use the app and its optional cloud features.
 
 ### 1. Data We Process
-- **Local device data (no account required):** playlists, downloaded audio files, listening history, local statistics, equalizer settings, and UI theme customizations are stored locally on your device.
+- **Local device data (no account required):** favourites, track metadata in your collection, playlists, listening history, downloaded audio files, settings and UI theme customizations are stored locally. In the PWA, favourites, playlists and history live in this browser on this device; they are not uploaded to the cloud and may be erased when site data is cleared. The PWA collection does not download audio files.
 - **Optional account data:**
   - email address;
   - display name, username, unique user ID (`VM-XXXXXX`), and profile avatar;

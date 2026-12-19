@@ -10,6 +10,10 @@
     save: (value) => VM.lsSet('vm.collection', value),
     loadLegacyFavorites: () => VM.lsGet('vm.favorites', []),
   });
+  VM.migrateLegacyFavorites(VM.collection,
+    (data) => VM.lsSet('vm.collection', data),
+    () => VM.lsDel('vm.favorites')
+  );
 
   // ---------- State ----------
   function loadTheme() {

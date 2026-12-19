@@ -36,7 +36,8 @@
     } catch (_) { return fallback; }
   };
   VM.lsSet = (key, value) => {
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) {}
+    try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+    catch (_) { return false; }
   };
   VM.lsDel = (key) => { try { localStorage.removeItem(key); } catch (_) {} };
 

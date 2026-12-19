@@ -187,5 +187,13 @@
     };
   }
 
-  return { createCollectionStore, snapshotTrack };
+  function migrateLegacyFavorites(store, persist, clearLegacy) {
+    if (!store || typeof store.getLegacyFavoriteCount !== 'function' || store.getLegacyFavoriteCount() === 0) return false;
+    let saved = false;
+    try { saved = typeof persist === 'function' && persist(store.getData()) === true; } catch (_) {}
+    if (!saved) return false;
+    try { if (typeof clearLegacy === 'function') clearLegacy(); return true; }
+    catch (_) { return false; }
+  }
+  return { createCollectionStore, snapshotTrack, migrateLegacyFavorites };
 });

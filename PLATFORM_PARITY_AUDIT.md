@@ -6,7 +6,7 @@ Branch: `parity/audit-baseline`
 
 ## Scope and limits
 
-This is a source-level audit of the current `main` branch. It does not claim that features were exercised on physical devices. Builds and manual runtime checks must be recorded separately. Android is the reference implementation and should only be changed when a verified defect or shared contract requires it.
+This began as a source-level audit of `main`; the comparison below distinguishes that baseline from improvements currently prepared on `parity/audit-baseline`. It does not claim that features were exercised on physical devices. Builds and manual runtime checks are recorded separately. Android remains the reference implementation and was only changed for the verified community-write security defect.
 
 ## Android reference capabilities found in source
 
@@ -27,10 +27,10 @@ Relevant reference files include `MainActivity.kt`, `MainViewModel.kt`, `MusicRe
 | Account, profile, friends/chat, community | Present | Present | Present | Present |
 | Charts and search | Present | Present | Present | Present |
 | VM2 themes / player layouts | Present | Present | Present | Present |
-| Local device music library | Room + MediaStore | Folder scanner | Not found | Not found |
-| User playlists and ordered tracks | Room | Not found in controller/UI | Not found | Not found |
-| Favourites | Room | Not found in controller/UI | localStorage only | UserDefaults only |
-| Listening history / statistics | Room + play events | Not found in controller/UI | Not found | Not found |
+| Local device music library | Room + MediaStore | Folder scanner + local collection | Browser collection metadata; no file scanner | Local collection metadata; no file scanner |
+| User playlists and ordered tracks | Room | Local JSON collection | Browser localStorage collection | UserDefaults collection |
+| Favourites | Room | Local JSON collection | Browser localStorage snapshots + legacy ID migration | UserDefaults snapshots + legacy ID migration |
+| Listening history / statistics | Room + play events | Local JSON history | Browser localStorage history | UserDefaults history |
 | Full offline music/download management | Present | Partial (downloads + local files) | App-shell cache only | Not found |
 | Lyrics / translation | Lyrics client + player UI | Not found | Not found | Explicitly reports unavailable |
 | Equalizer | Present | Present | Not found | Explicitly reports unavailable |
@@ -45,9 +45,9 @@ Relevant reference files include `MainActivity.kt`, `MainViewModel.kt`, `MusicRe
 
 ### P0 — The platforms do not yet have functional parity
 
-1. **Desktop library is only a folder-scanned track list.** `AppController` keeps a list of `LocalTrack` and provides scan/play/download operations. There are no matching playlist, favourites or play-history state/repositories in the inspected controller and screens.
-2. **PWA is an online-first client, not an offline music library.** Its routes cover home, charts, search, community, friends/chat, themes, more and player. Favourites are stored in `localStorage`; the app has a service-worker shell cache and basic sleep timer, but no playlist/history/library implementation or downloaded-audio manager was found.
-3. **iOS is a reduced client.** It has charts, iTunes search, community, account/social, local favourites, queue controls, background playback and VM2 themes. It has no local library, playlists or listening-history data model in `AppStore`. The player dock currently displays unavailable placeholders for lyrics and equalizer, and delegates sleep timing to the system Clock app.
+1. **Desktop remains less capable than Android, but now has a local collection on this branch.** The branch adds device-local favourites, user playlists, ordered playlist tracks and play history alongside the folder-scanned library. It does not add cross-device sync or an Android-style filesystem/library provider.
+2. **PWA now has a device-local collection on this branch, but is still not an offline music library.** Favourites retain track metadata, playlists and listening history are stored in browser `localStorage`, and the Service Worker caches the app shell. The PWA still has no local audio-file scanner or downloaded-audio manager; its collection does not cache audio files. Existing legacy favourite IDs are migrated safely without discarding them.
+3. **iOS now has a device-local collection on this branch.** Favourites retain track snapshots, playlists and play history are stored in `UserDefaults`, and the collection is accessible from «Ещё». It still has no local audio-file scanner or downloaded-audio manager. The player dock continues to display unavailable placeholders for lyrics and equalizer and delegates sleep timing to the system Clock app.
 4. **Account state is not a cross-platform media library.** The current Supabase service layer covers profiles, friends, messages and community tracks. No library-sync tables or client sync engine were found in the current repository. Local favourites on iOS/PWA are not cloud-synced.
 
 ### P0 — Community track update authorization is too broad
@@ -71,10 +71,10 @@ The current Android client also PATCHes absolute `plays_count` / `likes_count` v
 ### P1 — Build and test coverage
 
 - The repository contains one desktop smoke-test entry point, but it expects local fixture files under `/tmp/vibemusic-music` and network/tool availability. The release workflow does not invoke it.
-- No Android unit/instrumentation test sources or iOS test target are present in the current tree. No PWA automated tests are present.
+- No Android unit/instrumentation test sources or iOS test target are present in the current tree. The branch adds PWA collection unit tests for migration, safe track snapshots, playlists and history; the Desktop smoke test remains a source-only persistence round-trip check and is not invoked by CI.
 - The workflows on `main` build/release packages and deploy Pages, but do not run a cross-platform gate for every pull request.
-- This audit branch also adds `.github/workflows/cross-platform-ci.yml`: Android debug build, Desktop Kotlin compilation, PWA JavaScript syntax checks and an iOS Simulator build. It has run on the pull request.
-- Latest observed run `50488114495` (head `b4ac6ab23d4869f668ab9d850af33ded6b8c7083`): PWA syntax, Desktop Kotlin compilation and iOS Simulator build passed; Android APK assembly was still in progress at the time of this report update.
+- This audit branch adds `.github/workflows/cross-platform-ci.yml`: Android debug build, Desktop Kotlin compilation, PWA JavaScript syntax + Node unit tests and an iOS Simulator build.
+- Latest fully completed run `50490552524` (head `4bcfb49afc77558a061d5ebc7f94eaa10d46e4e7`) passed all four platform jobs. On the newer iOS collection head `957650cf064c06f4214cb84ccf0461bdf6a37f77`, PWA, Desktop and iOS jobs have passed; Android APK assembly is still running.
 - The CI workflow is a build/syntax gate, not a behaviour suite. Green builds do not prove login, playback, local data, offline flows, RLS or cross-device sync work.
 
 ## Sync design constraints before implementation
@@ -97,16 +97,16 @@ The current Android client also PATCHes absolute `plays_count` / `likes_count` v
 
 1. Introduce parity acceptance criteria and reusable fixtures based on Android behaviour.
 2. Build the shared library data contract and migration plan; review it before touching user data.
-3. Add local playlists, favourites and history to Desktop, PWA and iOS, preserving offline behaviour.
-4. Add account-backed sync adapters platform by platform: Android adapter first as the reference, then Desktop, PWA and iOS.
+3. Local favourites, playlists and history are now present on the Desktop, PWA and iOS branches as device-local features; add runtime/device acceptance tests before calling them behaviourally verified.
+4. Define the shared library data contract, stable identity, conflict policy, tombstones and offline retry behaviour, then add account-backed sync adapters platform by platform. Do not silently upload local file paths or audio files.
 5. Bring missing playback features across clients in coherent slices: lyrics, equalizer, sleep timer, offline downloads, then device-specific tools where there is a supported equivalent.
-6. Add automated build and behaviour checks for all four targets. Mark hardware-dependent features separately when a real device is required.
+6. Expand automated behaviour checks for all four targets. Mark hardware-dependent features separately when a real device is required.
 
 ## Verification status
 
 - Source inspection: completed for the platform entry points, local data models, player services, main views/controllers, configuration and workflows listed above.
-- `.github/workflows/cross-platform-ci.yml`: latest observed results are PWA, Desktop and iOS successful; Android assembly was in progress.
-- Physical-device/runtime behaviour tests: not performed.
+- `.github/workflows/cross-platform-ci.yml`: run `50490552524` passed Android, Desktop, PWA (including Node collection tests) and iOS Simulator. On head `957650cf064c06f4214cb84ccf0461bdf6a37f77`, PWA, Desktop and iOS passed; Android was still running when this update was prepared.
+- Desktop, PWA and iOS local collections have compile/syntax/unit-test coverage as indicated above, but physical-device/browser runtime behaviour tests remain outstanding.
 - Security issue: the broad authenticated UPDATE policy on `main` is confirmed by source review; a restrictive migration is prepared on this branch but has not been applied or live-tested.
 - Supabase: an incremental migration is prepared at `supabase/migrations/20261219_community_track_write_security.sql`; it is not applied to the live project. `supabase_schema.sql` now includes the secure equivalent for fresh installations.
 - Application code: Android community play/like/moderation writes now call scoped RPCs; user-specific community likes are fetched through RLS. No Android UI, playback, library or player-reference behaviour was changed.
