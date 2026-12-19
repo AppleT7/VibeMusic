@@ -1,5 +1,6 @@
 package com.vibemusic.app.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Index
@@ -20,7 +21,9 @@ data class LibrarySyncStateEntity(
     @PrimaryKey
     val userId: String,
     val lastServerRevision: Long = 0L,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "0")
+    val initialSnapshotQueued: Boolean = false
 )
 
 @Entity(
@@ -93,6 +96,9 @@ interface LibrarySyncDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertStateIfAbsent(state: LibrarySyncStateEntity): Long
+
+    @Query("UPDATE library_sync_state SET initialSnapshotQueued = 1, updatedAt = :updatedAt WHERE userId = :userId AND initialSnapshotQueued = 0")
+    suspend fun markInitialSnapshotQueued(userId: String, updatedAt: Long): Int
 
     // Cursor updates are monotonic: a slower overlapping sync must never move it backwards.
     @Query("UPDATE library_sync_state SET lastServerRevision = :revision, updatedAt = :updatedAt WHERE userId = :userId AND lastServerRevision <= :revision")
