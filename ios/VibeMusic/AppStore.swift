@@ -150,6 +150,9 @@ final class AppStore: ObservableObject {
                     playlists: baselinePlaylists,
                     history: baselineHistory
                 )
+                guard api.session?.userId.lowercased() == userId.lowercased() else {
+                    throw vmError("Аккаунт изменился во время синхронизации. Облачные изменения не применены к текущей библиотеке.")
+                }
                 let concurrentChanges = collectionRevision != baselineRevision
                 if concurrentChanges {
                     let merged = mergeConcurrentCollectionChanges(
