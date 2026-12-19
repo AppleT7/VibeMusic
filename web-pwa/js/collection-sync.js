@@ -106,6 +106,40 @@
     function status(value) {
       try { onStatus(clone(value)); } catch (_) {}
     }
+    function sanitizeTrack(track) {
+      if (!track || typeof track !== 'object') return null;
+      return {
+        id: clean(track.id, 300),
+        provider: clean(track.provider, 32).toLowerCase(),
+        providerTrackId: clean(track.providerTrackId, 512),
+        title: clean(track.title, 300),
+        artist: clean(track.artist, 300),
+        album: clean(track.album, 300),
+        artworkUrl: safeArtwork(track.artworkUrl),
+        durationMs: Math.max(0, Math.min(86400000, Number(track.durationMs) || 0))
+      };
+    }
+    function sanitizeMutation(mutation) {
+      const result = { entityType: mutation.entityType, operation: mutation.operation };
+      if (mutation.track) result.track = sanitizeTrack(mutation.track);
+      if (mutation.playlist) result.playlist = {
+        id: clean(mutation.playlist.id, 64),
+        name: clean(mutation.playlist.name, 80)
+      };
+      if (mutation.previousName != null) result.previousName = clean(mutation.previousName, 80);
+      if (mutation.item) {
+        result.item = Object.assign(sanitizeTrack(mutation.item) || {}, {
+          syncId: clean(mutation.item.syncId, 64),
+          position: Math.max(0, Number(mutation.item.position) || 0)
+        });
+      }
+      if (mutation.event) result.event = {
+        eventId: clean(mutation.event.eventId, 64),
+        playedAt: Math.max(0, Number(mutation.event.playedAt) || 0)
+      };
+      return result;
+    }
+
     function enqueue(mutation) {
       let userId;
       try { userId = currentUser(); } catch (_) { return false; }
@@ -117,7 +151,7 @@
       }
       const entry = {
         operationId: makeUuid(), createdAt: Date.now(), attempts: 0,
-        mutation: clone(mutation)
+        mutation: sanitizeMutation(mutation)
       };
       state.queue.push(entry);
       const saved = persist(userId, state);
@@ -428,6 +462,7 @@
       if (!io.collection) throw new Error('Collection store is not attached');
       if (change.entity_type === 'favorite') {
         const cloudTrackId = payload.track_id;
+        if (!isUuid(cloudTrackId) || cloudTrackId !== change.entity_id) throw new Error('Cloud favourite ID mismatch');
         const track = getCloudTrack(userId, cloudTrackId);
         io.collection.applyRemoteFavorite(track, change.operation === 'upsert' && !payload.deleted_at);
         return;
@@ -442,6 +477,9 @@
         return;
       }
       if (change.entity_type === 'playlist_item') {
+        if (!isUuid(payload.id) || payload.id !== change.entity_id || !isUuid(payload.playlist_id)) {
+          throw new Error('Cloud playlist item ID mismatch');
+        }
         const track = getCloudTrack(userId, payload.track_id);
         track.syncId = payload.id;
         track.position = Number(payload.position) || 0;
@@ -450,6 +488,7 @@
         return;
       }
       if (change.entity_type === 'history_event') {
+        if (!isUuid(payload.id) || payload.id !== change.entity_id) throw new Error('Cloud history event ID mismatch');
         const track = getCloudTrack(userId, payload.track_id);
         const playedAt = Date.parse(payload.played_at);
         io.collection.applyRemoteHistory(Object.assign(track, {
