@@ -6,6 +6,7 @@ import sqlite3
 ROOT = Path(__file__).resolve().parents[1]
 DB = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/AppDatabase.kt").read_text(encoding="utf-8")
 ENTITIES = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/LibrarySyncEntities.kt").read_text(encoding="utf-8")
+SNAPSHOTS = (ROOT / "app/src/main/java/com/vibemusic/app/data/remote/LibrarySyncSnapshotFactory.kt").read_text(encoding="utf-8")
 
 checks = {
     "Room version 9": "version = 9" in DB,
@@ -24,6 +25,9 @@ checks = {
     "mapping DAO is user-scoped": "WHERE userId = :userId AND provider = :provider" in ENTITIES,
     "retry uses stable operation ID": "operationId" in ENTITIES,
     "entity source excludes token and media paths": all(x not in ENTITIES for x in ("accessToken", "refreshToken", "localPath", "filePath", "audioUrl")),
+    "sync snapshots exclude local paths and playable stream URLs": all(
+        x not in SNAPSHOTS for x in ("filePath", "localPath", "streamUrl", "audioUrl", "accessToken", "refreshToken")
+    ),
     "state entity exists": "data class LibrarySyncStateEntity" in ENTITIES,
     "mapping entity exists": "data class LibraryTrackMappingEntity" in ENTITIES,
     "outbox entity exists": "data class LibrarySyncOutboxEntity" in ENTITIES,
