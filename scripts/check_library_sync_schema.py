@@ -37,8 +37,72 @@ if len(body_parts) != 2:
 migration_body = body_parts[0].strip()
 schema_body = schema_block[len("begin;"):].rsplit("commit;", 1)[0].strip()
 
-if migration_body != schema_body:
-    raise SystemExit("Library-sync migration and fresh-install schema have drifted")
+# The bootstrap schema represents the final state after the foundation and
+# performance migrations. Reverse only the performance migration's narrowly
+# scoped edits to verify that its foundation portion still matches exactly.
+schema_foundation_body = schema_body
+schema_foundation_body = schema_foundation_body.replace(
+    "using ((select auth.uid()) = user_id)",
+    "using (auth.uid() = user_id)",
+)
+schema_foundation_body = schema_foundation_body.replace(
+    "with check ((select auth.uid()) = user_id)",
+    "with check (auth.uid() = user_id)",
+)
+schema_foundation_body = schema_foundation_body.replace(
+    "create index if not exists idx_user_library_history_user_track\\n"
+    "    on public.user_library_history (user_id, track_id);\\n",
+    "",
+)
+schema_foundation_body = schema_foundation_body.replace(
+    "create index if not exists idx_user_library_playlist_items_user_track\\n"
+    "    on public.user_library_playlist_items (user_id, track_id);\\n",
+    "",
+)
+if migration_body != schema_foundation_body:
+    raise SystemExit("Library-sync foundation migration and bootstrap schema have drifted")
+
+PERFORMANCE_MIGRATION = ROOT / "supabase/migrations/20261219_library_sync_policy_performance.sql"
+performance_migration = PERFORMANCE_MIGRATION.read_text(encoding="utf-8")
+performance_policies = re.findall(
+    r"create\\s+policy\\b.*?;",
+    performance_migration,
+    re.IGNORECASE | re.DOTALL,
+)
+schema_policies = re.findall(
+    r"create\\s+policy\\b.*?;",
+    schema_block,
+    re.IGNORECASE | re.DOTALL,
+)
+
+def normalize_sql(statement: str) -> str:
+    return re.sub(r"\\s+", " ", statement).strip().lower()
+
+if len(performance_policies) != 17 or [
+    normalize_sql(item) for item in performance_policies
+] != [normalize_sql(item) for item in schema_policies]:
+    raise SystemExit("Performance migration policies do not match all 17 bootstrap-schema policies")
+
+for policy in performance_policies:
+    without_scalar_uid = re.sub(
+        r"\\(\\s*select\\s+auth\\.uid\\(\\)\\s*\\)",
+        "",
+        policy,
+        flags=re.IGNORECASE,
+    )
+    if re.search(r"\\bauth\\.uid\\s*\\(", without_scalar_uid, re.IGNORECASE):
+        raise SystemExit("A library-sync RLS policy uses a non-optimized direct auth.uid() call")
+
+performance_indexes = re.findall(
+    r"create\\s+index\\s+if\\s+not\\s+exists\\s+idx_user_library_(?:history_user_track|playlist_items_user_track)\\b.*?;",
+    performance_migration,
+    re.IGNORECASE | re.DOTALL,
+)
+schema_normalized = normalize_sql(schema_block)
+if len(performance_indexes) != 2 or any(
+    normalize_sql(index) not in schema_normalized for index in performance_indexes
+):
+    raise SystemExit("Dependent-row indexes from the performance migration are missing from the bootstrap schema")
 
 for forbidden in ("local_path", "file_path", "content_uri", "stream_url", "audio_url", "service_role"):
     if forbidden in migration.lower():
