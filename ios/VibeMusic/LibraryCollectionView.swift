@@ -11,6 +11,35 @@ struct LibraryCollectionView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(store.isLoggedIn ? "Синхронизация вручную" : "Войдите для синхронизации")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(store.theme.textColor)
+                        if store.librarySyncPending > 0 {
+                            Text("В очереди: \(store.librarySyncPending)")
+                                .font(.system(size: 10))
+                                .foregroundColor(store.theme.mutedColor)
+                        }
+                    }
+                    Spacer()
+                    Button {
+                        store.syncLibrary()
+                    } label: {
+                        HStack(spacing: 6) {
+                            if store.librarySyncBusy {
+                                ProgressView().tint(store.theme.accentColor)
+                            } else {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                            }
+                            Text(store.librarySyncBusy ? "Синхронизация…" : "Синхронизировать")
+                        }
+                        .font(.system(size: 11, weight: .bold))
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(store.theme.accentColor)
+                    .disabled(store.librarySyncBusy)
+                }
                 Picker("Раздел", selection: $selectedTab) {
                     Text("Избранное").tag(0)
                     Text("Плейлисты").tag(1)
@@ -22,7 +51,7 @@ struct LibraryCollectionView: View {
                     else if selectedTab == 1 { playlistsContent }
                     else { historyContent }
                 }
-                Text("Коллекция хранится локально на этом iPhone/iPad и не синхронизируется с другими платформами. Для воспроизведения онлайн-треков может понадобиться интернет.")
+                Text("Локальная коллекция продолжает работать офлайн. Синхронизация вручную передаёт только треки с проверенным ID провайдера; аудиофайлы и временные ссылки не загружаются.")
                     .font(.system(size: 11)).foregroundColor(store.theme.mutedColor)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 2)
             }
