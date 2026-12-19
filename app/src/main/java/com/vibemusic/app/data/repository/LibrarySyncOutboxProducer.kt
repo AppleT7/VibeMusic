@@ -54,7 +54,8 @@ class LibrarySyncOutboxProducer(
                     payload = trackPayload(snapshot),
                     createdAt = now,
                     baseRevision = mapping?.serverRevision
-                )
+                ),
+                deduplicateExisting = deduplicateExisting
             )
         }
         enqueueOperation(
