@@ -187,6 +187,24 @@ final class LibrarySyncEngine {
         return loadState(userId).queue.count
     }
 
+    private func bootstrapOperationKey(_ mutation: VMCollectionSyncMutation) -> String? {
+        let entityId: String?
+        switch mutation.entityType {
+        case "favorite":
+            entityId = mutation.track?.identityKey
+        case "playlist":
+            entityId = mutation.playlistId?.lowercased()
+        case "playlist_item":
+            entityId = mutation.itemId?.lowercased()
+        case "history_event":
+            entityId = mutation.eventId?.lowercased()
+        default:
+            entityId = nil
+        }
+        guard let entityId, !entityId.isEmpty else { return nil }
+        return mutation.entityType + "|" + mutation.operation + "|" + entityId
+    }
+
     private func initialSnapshotMutations(
         favorites: [VMTrack], playlists: [VMPlaylist], history: [VMPlayHistoryEntry]
     ) -> [VMCollectionSyncMutation] {
@@ -239,9 +257,14 @@ final class LibrarySyncEngine {
         }
         var state = loadState(userId)
         if state.initialSnapshotQueued != true {
-            state.queue.append(contentsOf: initialSnapshotMutations(
+            var queuedKeys = Set(state.queue.compactMap(bootstrapOperationKey))
+            let snapshotMutations = initialSnapshotMutations(
                 favorites: favorites, playlists: playlists, history: history
-            ))
+            ).filter { mutation in
+                guard let key = bootstrapOperationKey(mutation) else { return false }
+                return queuedKeys.insert(key).inserted
+            }
+            state.queue.append(contentsOf: snapshotMutations)
             state.initialSnapshotQueued = true
             saveState(state)
         }
