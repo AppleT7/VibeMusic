@@ -154,6 +154,7 @@ function fixture(initial = null) {
     collection, sync, mock, syncData,
     setUser: value => { userId = value; },
     setCollectionSaveFailure: value => { failCollectionSave = value; },
+    getPersistedCollection: () => collectionData.value ? clone(collectionData.value) : null,
     currentUser: () => userId
   };
 }
@@ -302,7 +303,7 @@ test('remote inbox entry remains pending when collection persistence fails', asy
   const stateAfterFailure = f.syncData.get(USER_A);
   assert.equal(stateAfterFailure.inbox.length, 1);
   assert.equal(Number(stateAfterFailure.inbox[0].server_revision), 2);
-  assert.equal(f.collection.getFavorites().length, 0);
+  assert.equal(f.getPersistedCollection(), null);
 
   f.setCollectionSaveFailure(false);
   const retry = await f.sync.syncOnce();
