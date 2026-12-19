@@ -102,7 +102,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         },
         onTrackSessionFinished = { track, listenedMs, completed ->
-            viewModelScope.launch { repository.recordListenSession(track, listenedMs, completed) }
+            viewModelScope.launch {
+                val event = repository.recordListenSession(track, listenedMs, completed)
+                if (event != null) socialRepository.enqueuePlayHistorySync(event, track)
+            }
         },
         onNeedFallbackTrack = { current, forward -> handleNeedFallbackTrack(current, forward) }
     )
@@ -473,7 +476,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         TrackMetadataCleaner.artistsMatch(t.artist, track.artist))
             }
             if (existing != null) {
-                repository.toggleFavorite(existing)
+                val isFavorite = repository.toggleFavorite(existing)
+                socialRepository.enqueueFavoriteSync(existing.copy(isFavorite = isFavorite), isFavorite)
                 return@launch
             }
 
@@ -505,6 +509,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }.onSuccess { saved ->
                     _downloadProgress.value = _downloadProgress.value - remoteItem.videoId
                     repository.setFavorite(saved.id, true)
+                    socialRepository.enqueueFavoriteSync(saved.copy(isFavorite = true), true)
                     _messages.tryEmit("В «Любимых» и скачано: ${saved.title}")
                 }.onFailure {
                     _downloadProgress.value = _downloadProgress.value - remoteItem.videoId
@@ -518,7 +523,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun markAllAsFavorites() {
         viewModelScope.launch {
+            val toFavorite = allTracks.value.filterNot { it.isFavorite }
             repository.markAllAsFavorites()
+            toFavorite.forEach { socialRepository.enqueueFavoriteSync(it.copy(isFavorite = true), true) }
             _messages.tryEmit("Все треки добавлены в «Любимые»")
         }
     }
@@ -991,7 +998,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun createPlaylist(name: String, description: String = "") {
         if (name.isBlank()) return
         viewModelScope.launch {
-            repository.createPlaylist(name, description)
+            val playlistId = repository.createPlaylist(name, description)
+            socialRepository.enqueuePlaylistById(playlistId)
             _messages.tryEmit("Плейлист «${name.trim()}» создан")
         }
     }
@@ -1000,11 +1008,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (newName.isBlank()) return
         viewModelScope.launch {
             repository.renamePlaylist(playlist, newName)
+            socialRepository.enqueuePlaylistSync(playlist.copy(name = newName.trim()))
         }
     }
 
     fun deletePlaylist(playlist: PlaylistEntity) {
         viewModelScope.launch {
+            socialRepository.enqueuePlaylistDeletion(playlist)
             repository.deletePlaylist(playlist)
             _messages.tryEmit("Плейлист «${playlist.name}» удалён")
         }
@@ -1013,12 +1023,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun addTrackToPlaylist(playlistId: Long, track: TrackEntity) {
         viewModelScope.launch {
             repository.addTrackToPlaylist(playlistId, track.id)
+            socialRepository.enqueuePlaylistItemAdded(playlistId, track.id)
             _messages.tryEmit("Добавлено в плейлист")
         }
     }
 
     fun removeTrackFromPlaylist(playlistId: Long, trackId: Long) {
         viewModelScope.launch {
+            socialRepository.enqueuePlaylistItemRemoved(playlistId, trackId)
             repository.removeTrackFromPlaylist(playlistId, trackId)
         }
     }
@@ -1495,7 +1507,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val map = allTracks.value.associateBy { it.id }
             ids.forEach { id ->
-                map[id]?.let { if (!it.isFavorite) repository.setFavorite(it.id, true) }
+                map[id]?.let {
+                    if (!it.isFavorite) {
+                        repository.setFavorite(it.id, true)
+                        socialRepository.enqueueFavoriteSync(it.copy(isFavorite = true), true)
+                    }
+                }
             }
             _messages.tryEmit("Добавлено в любимые: ${ids.size}")
         }
@@ -1503,7 +1520,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun batchAddToPlaylist(playlistId: Long, ids: Set<Long>) {
         viewModelScope.launch {
-            ids.forEach { id -> repository.addTrackToPlaylist(playlistId, id) }
+            ids.forEach { id ->
+                repository.addTrackToPlaylist(playlistId, id)
+                socialRepository.enqueuePlaylistItemAdded(playlistId, id)
+            }
             _messages.tryEmit("Добавлено в плейлист: ${ids.size}")
         }
     }

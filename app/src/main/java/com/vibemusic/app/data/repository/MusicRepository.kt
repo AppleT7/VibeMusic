@@ -829,23 +829,23 @@ class MusicRepository(context: Context) {
         playlistDao.removeTrackFromPlaylist(playlistId, trackId)
     }
 
-    suspend fun recordListenSession(track: TrackEntity, listenedMs: Long, completed: Boolean) {
-        if (listenedMs < 10_000L && !completed) return
-        statsDao.insertEvent(
-            PlayEventEntity(
-                trackId = track.id,
-                title = track.title,
-                artist = track.artist,
-                listenedMs = listenedMs,
-                completed = completed
-            )
+    suspend fun recordListenSession(track: TrackEntity, listenedMs: Long, completed: Boolean): PlayEventEntity? {
+        if (listenedMs < 10_000L && !completed) return null
+        val event = PlayEventEntity(
+            trackId = track.id,
+            title = track.title,
+            artist = track.artist,
+            listenedMs = listenedMs,
+            completed = completed
         )
+        statsDao.insertEvent(event)
         if (track.id > 0L) {
             trackDao.addListenTime(track.id, listenedMs)
             if (!completed && track.durationMs > 25_000L && listenedMs < (track.durationMs * 0.30f)) {
                 trackDao.incrementSkipCount(track.id)
             }
         }
+        return event
     }
 
     suspend fun updateWaveform(trackId: Long, waveformJson: String) {
