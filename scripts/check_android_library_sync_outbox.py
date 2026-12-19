@@ -14,6 +14,9 @@ checks = {
     "sync-state table created": "CREATE TABLE IF NOT EXISTS library_sync_state" in DB,
     "provider mapping table created": "CREATE TABLE IF NOT EXISTS library_track_mappings" in DB,
     "outbox table created": "CREATE TABLE IF NOT EXISTS library_sync_outbox" in DB,
+    "mapping unique index created": "index_library_track_mappings_userId_localTrackId" in DB,
+    "outbox pending index created": "index_library_sync_outbox_userId_status_createdAt" in DB,
+    "outbox entity index created": "index_library_sync_outbox_userId_entityType" in DB,
     "cursor DAO is user-scoped": "WHERE userId = :userId" in ENTITIES,
     "pending outbox DAO is user-scoped": "WHERE userId = :userId AND status = 'pending'" in ENTITIES,
     "mapping DAO is user-scoped": "WHERE userId = :userId AND provider = :provider" in ENTITIES,
@@ -96,6 +99,14 @@ assert db.execute(
     "SELECT cloudTrackId FROM library_track_mappings WHERE userId = ? AND provider = ? AND providerTrackId = ?",
     ("user-b", "itunes", "123"),
 ).fetchone() == ("cloud-b",)
+try:
+    db.execute(
+        "INSERT INTO library_track_mappings VALUES(?,?,?,?,?,?,?)",
+        ("user-a", "youtube", "video-id", "cloud-x", 7, 12, 120),
+    )
+    raise AssertionError("A local track can map to only one provider identity per account")
+except sqlite3.IntegrityError:
+    pass
 try:
     db.execute(
         "INSERT INTO library_sync_outbox VALUES(?,?,?,?,?,?,?,?,?,?,?)",

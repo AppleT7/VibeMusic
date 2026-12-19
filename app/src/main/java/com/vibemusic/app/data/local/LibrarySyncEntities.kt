@@ -69,7 +69,7 @@ interface LibrarySyncDao {
     suspend fun upsertState(state: LibrarySyncStateEntity)
 
     @Query("UPDATE library_sync_state SET lastServerRevision = :revision, updatedAt = :updatedAt WHERE userId = :userId")
-    suspend fun advanceCursor(userId: String, revision: Long, updatedAt: Long = System.currentTimeMillis()): Int
+    suspend fun advanceCursor(userId: String, revision: Long, updatedAt: Long): Int
 
     @Query("SELECT * FROM library_track_mappings WHERE userId = :userId AND provider = :provider AND providerTrackId = :providerTrackId")
     suspend fun getMapping(userId: String, provider: String, providerTrackId: String): LibraryTrackMappingEntity?
@@ -87,13 +87,13 @@ interface LibrarySyncDao {
     suspend fun enqueue(operation: LibrarySyncOutboxEntity): Long
 
     @Query("SELECT * FROM library_sync_outbox WHERE userId = :userId AND status = 'pending' ORDER BY createdAt ASC, operationId ASC LIMIT :limit")
-    suspend fun getPending(userId: String, limit: Int = 100): List<LibrarySyncOutboxEntity>
+    suspend fun getPending(userId: String, limit: Int): List<LibrarySyncOutboxEntity>
 
     @Query("SELECT COUNT(*) FROM library_sync_outbox WHERE userId = :userId AND status = 'pending'")
     fun observePendingCount(userId: String): Flow<Int>
 
     @Query("UPDATE library_sync_outbox SET attemptCount = attemptCount + 1, lastError = :error, status = :status WHERE userId = :userId AND operationId = :operationId")
-    suspend fun recordAttempt(userId: String, operationId: String, error: String?, status: String = "pending"): Int
+    suspend fun recordAttempt(userId: String, operationId: String, error: String?, status: String): Int
 
     @Query("DELETE FROM library_sync_outbox WHERE userId = :userId AND operationId = :operationId")
     suspend fun acknowledge(userId: String, operationId: String): Int
