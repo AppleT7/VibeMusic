@@ -6,8 +6,6 @@ import com.vibemusic.app.data.local.AppDatabase
 import com.vibemusic.app.data.local.ChatMessageEntity
 import com.vibemusic.app.data.local.CommunityTrackEntity
 import com.vibemusic.app.data.local.FriendEntity
-import com.vibemusic.app.data.local.PlayEventEntity
-import com.vibemusic.app.data.local.PlaylistEntity
 import com.vibemusic.app.data.local.TrackEntity
 import com.vibemusic.app.data.prefs.SocialAccountState
 import com.vibemusic.app.data.prefs.SocialPreferences
@@ -29,17 +27,9 @@ class SocialRepository(private val appContext: Context) {
     private val db = AppDatabase.getInstance(appContext)
     private val socialDao = db.socialDao()
     private val communityDao = db.communityTrackDao()
-    private val trackDao = db.trackDao()
-    private val playlistDao = db.playlistDao()
     private val prefs = SocialPreferences(appContext)
     private val cloud = SupabaseSocialClient()
     private val librarySyncClient = SupabaseLibrarySyncClient()
-    private val libraryOutbox = LibrarySyncOutboxProducer(db) {
-        val account = prefs.state.value
-        account.userId.takeIf {
-            account.isCloudAccount && account.isCloudConfigured && it.isNotBlank()
-        }
-    }
     private val verificationGuard = ArtistVerificationGuard()
 
     val accountState: StateFlow<SocialAccountState> = prefs.state
@@ -55,49 +45,6 @@ class SocialRepository(private val appContext: Context) {
         socialDao.observeMessagesForPeer(peerId)
 
     fun exportProfileCode(): String = prefs.exportProfileCode()
-
-    // Capture local music-library edits under the currently authenticated user.
-    // These functions only write to Room; no server sync is enabled by this producer.
-    suspend fun enqueueFavoriteSync(track: TrackEntity, isFavorite: Boolean) {
-        libraryOutbox.favorite(track, isFavorite)
-    }
-
-    suspend fun enqueuePlaylistById(playlistId: Long) {
-        playlistDao.getPlaylistById(playlistId)?.let { libraryOutbox.playlist(it) }
-    }
-
-    suspend fun enqueuePlaylistSync(playlist: PlaylistEntity, previousName: String? = null) {
-        libraryOutbox.playlist(playlist, previousName = previousName)
-    }
-
-    suspend fun enqueuePlaylistDeletion(playlist: PlaylistEntity) {
-        val references = playlistDao.getCrossRefsForPlaylist(playlist.id)
-        references.forEach { reference ->
-            val track = trackDao.getById(reference.trackId) ?: return@forEach
-            libraryOutbox.playlistItem(playlist, reference, track, deleted = true)
-        }
-        libraryOutbox.playlist(playlist, deleted = true)
-    }
-
-    suspend fun enqueuePlaylistItemAdded(playlistId: Long, trackId: Long) {
-        enqueuePlaylistItemChange(playlistId, trackId, deleted = false)
-    }
-
-    suspend fun enqueuePlaylistItemRemoved(playlistId: Long, trackId: Long) {
-        // Call before deleting the local cross-reference so its stable UUID survives in the tombstone.
-        enqueuePlaylistItemChange(playlistId, trackId, deleted = true)
-    }
-
-    private suspend fun enqueuePlaylistItemChange(playlistId: Long, trackId: Long, deleted: Boolean) {
-        val playlist = playlistDao.getPlaylistById(playlistId) ?: return
-        val reference = playlistDao.getCrossRef(playlistId, trackId) ?: return
-        val track = trackDao.getById(trackId) ?: return
-        libraryOutbox.playlistItem(playlist, reference, track, deleted)
-    }
-
-    suspend fun enqueuePlayHistorySync(event: PlayEventEntity, track: TrackEntity) {
-        libraryOutbox.history(event, track)
-    }
 
     /**
      * Flushes pending Android collection mutations to the prepared Supabase schema.

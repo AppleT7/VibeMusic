@@ -81,8 +81,13 @@ import kotlinx.coroutines.launch
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository = MusicRepository(application)
     private val socialRepository = SocialRepository(application)
+    private val repository = MusicRepository(application) {
+        val account = socialRepository.accountState.value
+        account.userId.takeIf {
+            account.isCloudAccount && account.isCloudConfigured && it.isNotBlank()
+        }
+    }
     private val prefs = AppPreferences(application)
 
     val playerController = PlayerController(
@@ -102,10 +107,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         },
         onTrackSessionFinished = { track, listenedMs, completed ->
-            viewModelScope.launch {
-                val event = repository.recordListenSession(track, listenedMs, completed)
-                if (event != null) socialRepository.enqueuePlayHistorySync(event, track)
-            }
+            viewModelScope.launch { repository.recordListenSession(track, listenedMs, completed) }
         },
         onNeedFallbackTrack = { current, forward -> handleNeedFallbackTrack(current, forward) }
     )
@@ -476,8 +478,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         TrackMetadataCleaner.artistsMatch(t.artist, track.artist))
             }
             if (existing != null) {
-                val isFavorite = repository.toggleFavorite(existing)
-                socialRepository.enqueueFavoriteSync(existing.copy(isFavorite = isFavorite), isFavorite)
+                repository.toggleFavorite(existing)
                 return@launch
             }
 
@@ -509,7 +510,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }.onSuccess { saved ->
                     _downloadProgress.value = _downloadProgress.value - remoteItem.videoId
                     repository.setFavorite(saved.id, true)
-                    socialRepository.enqueueFavoriteSync(saved.copy(isFavorite = true), true)
                     _messages.tryEmit("В «Любимых» и скачано: ${saved.title}")
                 }.onFailure {
                     _downloadProgress.value = _downloadProgress.value - remoteItem.videoId
@@ -523,9 +523,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun markAllAsFavorites() {
         viewModelScope.launch {
-            val toFavorite = allTracks.value.filterNot { it.isFavorite }
             repository.markAllAsFavorites()
-            toFavorite.forEach { socialRepository.enqueueFavoriteSync(it.copy(isFavorite = true), true) }
             _messages.tryEmit("Все треки добавлены в «Любимые»")
         }
     }
@@ -557,7 +555,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         .onSuccess { saved ->
                             if (track.isFavorite) {
                                 repository.setFavorite(saved.id, true)
-                                socialRepository.enqueueFavoriteSync(saved.copy(isFavorite = true), true)
                             }
                             count++
                         }
@@ -999,8 +996,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun createPlaylist(name: String, description: String = "") {
         if (name.isBlank()) return
         viewModelScope.launch {
-            val playlistId = repository.createPlaylist(name, description)
-            socialRepository.enqueuePlaylistById(playlistId)
+            repository.createPlaylist(name, description)
             _messages.tryEmit("Плейлист «${name.trim()}» создан")
         }
     }
@@ -1009,16 +1005,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (newName.isBlank()) return
         viewModelScope.launch {
             repository.renamePlaylist(playlist, newName)
-            socialRepository.enqueuePlaylistSync(
-                playlist.copy(name = newName.trim()),
-                previousName = playlist.name
-            )
         }
     }
 
     fun deletePlaylist(playlist: PlaylistEntity) {
         viewModelScope.launch {
-            socialRepository.enqueuePlaylistDeletion(playlist)
             repository.deletePlaylist(playlist)
             _messages.tryEmit("Плейлист «${playlist.name}» удалён")
         }
@@ -1027,14 +1018,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun addTrackToPlaylist(playlistId: Long, track: TrackEntity) {
         viewModelScope.launch {
             repository.addTrackToPlaylist(playlistId, track.id)
-            socialRepository.enqueuePlaylistItemAdded(playlistId, track.id)
             _messages.tryEmit("Добавлено в плейлист")
         }
     }
 
     fun removeTrackFromPlaylist(playlistId: Long, trackId: Long) {
         viewModelScope.launch {
-            socialRepository.enqueuePlaylistItemRemoved(playlistId, trackId)
             repository.removeTrackFromPlaylist(playlistId, trackId)
         }
     }
@@ -1514,7 +1503,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 map[id]?.let {
                     if (!it.isFavorite) {
                         repository.setFavorite(it.id, true)
-                        socialRepository.enqueueFavoriteSync(it.copy(isFavorite = true), true)
                     }
                 }
             }
@@ -1526,7 +1514,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             ids.forEach { id ->
                 repository.addTrackToPlaylist(playlistId, id)
-                socialRepository.enqueuePlaylistItemAdded(playlistId, id)
             }
             _messages.tryEmit("Добавлено в плейлист: ${ids.size}")
         }
@@ -1768,16 +1755,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val format = prefs.state.value.audioFormat
             _importStatus.value = "Анализ ссылки / списка..."
-            repository.importPlaylist(
-                input = input,
-                audioFormat = format,
-                toFavorites = toFavorites,
-                onFavoriteImported = { socialRepository.enqueueFavoriteSync(it, true) },
-                onPlaylistCreated = { socialRepository.enqueuePlaylistSync(it) },
-                onPlaylistItemImported = { playlistId, track ->
-                    socialRepository.enqueuePlaylistItemAdded(playlistId, track.id)
-                }
-            ) { done, total, current ->
+            repository.importPlaylist(input, format, toFavorites) { done, total, current ->
                 _importStatus.value = "Импорт $done/$total: $current"
             }.onSuccess { (name, count, truncated) ->
                 _importStatus.value = null
