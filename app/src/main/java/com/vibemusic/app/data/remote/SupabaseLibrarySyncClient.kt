@@ -13,6 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -97,6 +98,9 @@ class SupabaseLibrarySyncClient {
             "track" -> {
                 check(operation.operation == "upsert") { "Track tombstones are not supported by sync v1" }
                 val provider = requiredText(payload, "provider")
+                require(provider in setOf("itunes", "apple_music", "youtube_music", "youtube", "community")) {
+                    "Unsupported provider identity"
+                }
                 val providerTrackId = requiredText(payload, "provider_track_id")
                 val row = ensureTrack(base, anonKey, token, userId, provider, providerTrackId, payload)
                 saveMapping(dao, userId, provider, providerTrackId, row)
@@ -380,9 +384,12 @@ class SupabaseLibrarySyncClient {
         val playedAt = requiredText(payload, "played_at")
         val listenedMs = payload.optLong("listened_ms", 0L).coerceIn(0L, 86_400_000L)
         val completed = payload.optBoolean("completed", false)
+        fun epochMillis(value: String): Long =
+            OffsetDateTime.parse(value).toInstant().toEpochMilli()
+        val expectedPlayedAt = epochMillis(playedAt)
         fun same(row: JSONObject): Boolean =
             row.optString("track_id") == trackId &&
-                row.optString("played_at") == playedAt &&
+                runCatching { epochMillis(row.optString("played_at")) }.getOrNull() == expectedPlayedAt &&
                 row.optLong("listened_ms") == listenedMs &&
                 row.optBoolean("completed") == completed
 
