@@ -1,6 +1,14 @@
 name: Library sync · staging RLS and change feed
 
 on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/library-sync-staging.yml"
+      - "scripts/test_library_sync_staging.py"
+      - "supabase/migrations/**"
+      - "supabase_schema.sql"
   workflow_dispatch:
     inputs:
       target:
@@ -20,7 +28,11 @@ concurrency:
 jobs:
   two-account-staging-smoke-test:
     name: Two-account staging RLS and sync smoke test
-    if: inputs.target == 'staging'
+    if: >-
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.user.login == 'AppleT7' &&
+       github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' && inputs.target == 'staging')
     runs-on: ubuntu-latest
     environment: staging
     timeout-minutes: 10
