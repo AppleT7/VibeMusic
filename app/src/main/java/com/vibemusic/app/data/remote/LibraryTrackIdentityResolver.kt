@@ -18,6 +18,7 @@ data class LibraryTrackIdentity(
 object LibraryTrackIdentityResolver {
     private val numericId = Regex("^[1-9][0-9]*$")
     private val youtubeVideoId = Regex("^[A-Za-z0-9_-]{11}$")
+    private val appleMusicCatalogId = Regex("^[A-Za-z0-9._-]{1,512}$")
 
     fun fromDownloadedTrack(track: TrackEntity): LibraryTrackIdentity? {
         if (track.source != TrackSource.DOWNLOADED && track.source != TrackSource.SYNCED) return null
@@ -39,6 +40,7 @@ object LibraryTrackIdentityResolver {
                     LibraryTrackIdentity("itunes", numeric)
                 } else null
             }
+            "apple_music" -> if (appleMusicCatalogId.matches(id)) LibraryTrackIdentity("apple_music", id) else null
             "youtube_music" -> if (youtubeVideoId.matches(id)) LibraryTrackIdentity("youtube_music", id) else null
             "youtube" -> if (youtubeVideoId.matches(id)) LibraryTrackIdentity("youtube", id) else null
             "community" -> fromCommunityTrackId(id)
