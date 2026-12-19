@@ -84,7 +84,7 @@ For a new device, start from revision 0 and replay the per-user change feed. The
 
 ### Android
 - Keep the Room auto-increment TrackEntity.id, PlaylistEntity.id and cross-reference keys unchanged.
-- Add separate stable sync identifiers in a new explicit Room migration (next DB version); do not rewrite current primary keys.
+- Add separate stable UUIDs for playlists, playlist items and play events in Room migration 6→7; keep the auto-increment primary keys and foreign-key relations unchanged. The branch now includes this additive migration. A cloud-track mapping and an account-scoped outbox are still pending.
 - Normalize a downloaded remoteId only when its source is known: itunes_ + numeric ID → iTunes; YouTube Music video ID → youtube_music.
 - Local MediaStore uri/filePath-only tracks remain local and are never uploaded.
 - Add a dedicated migration test. Review the current fallbackToDestructiveMigration() before releasing any schema change; a missing migration must not wipe a user's library.

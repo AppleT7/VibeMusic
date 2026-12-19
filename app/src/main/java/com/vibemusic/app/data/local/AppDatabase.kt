@@ -2,6 +2,7 @@ package com.vibemusic.app.data.local
 
 import android.content.Context
 import androidx.room.Database
+import java.util.UUID
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
@@ -29,7 +30,7 @@ class Converters {
         FriendEntity::class,
         ChatMessageEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -153,6 +154,58 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+
+        /**
+         * Adds stable sync identifiers while preserving all existing local primary keys,
+         * playlist membership keys and foreign-key relationships.
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE playlists ADD COLUMN syncId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE playlist_tracks ADD COLUMN syncId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE play_events ADD COLUMN syncId TEXT NOT NULL DEFAULT ''")
+
+                db.query("SELECT id FROM playlists").use { cursor ->
+                    val idColumn = cursor.getColumnIndexOrThrow("id")
+                    while (cursor.moveToNext()) {
+                        db.execSQL(
+                            "UPDATE playlists SET syncId = ? WHERE id = ?",
+                            arrayOf(UUID.randomUUID().toString(), cursor.getLong(idColumn))
+                        )
+                    }
+                }
+
+                db.query("SELECT playlistId, trackId FROM playlist_tracks").use { cursor ->
+                    val playlistColumn = cursor.getColumnIndexOrThrow("playlistId")
+                    val trackColumn = cursor.getColumnIndexOrThrow("trackId")
+                    while (cursor.moveToNext()) {
+                        db.execSQL(
+                            "UPDATE playlist_tracks SET syncId = ? WHERE playlistId = ? AND trackId = ?",
+                            arrayOf(
+                                UUID.randomUUID().toString(),
+                                cursor.getLong(playlistColumn),
+                                cursor.getLong(trackColumn)
+                            )
+                        )
+                    }
+                }
+
+                db.query("SELECT id FROM play_events").use { cursor ->
+                    val idColumn = cursor.getColumnIndexOrThrow("id")
+                    while (cursor.moveToNext()) {
+                        db.execSQL(
+                            "UPDATE play_events SET syncId = ? WHERE id = ?",
+                            arrayOf(UUID.randomUUID().toString(), cursor.getLong(idColumn))
+                        )
+                    }
+                }
+
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_playlists_syncId ON playlists(syncId)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_playlist_tracks_syncId ON playlist_tracks(syncId)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_play_events_syncId ON play_events(syncId)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -160,7 +213,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "vibemusic.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { INSTANCE = it }

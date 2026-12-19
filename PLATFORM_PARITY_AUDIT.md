@@ -119,3 +119,12 @@ The current Android client also PATCHes absolute `plays_count` / `likes_count` v
 - Added supabase/migrations/20261219_library_sync_foundation.sql and the matching fresh-install definitions in supabase_schema.sql. New tables are user-scoped and RLS-protected. The migration is additive and does not touch existing local libraries. A CI consistency guard checks the fresh-install block matches the migration and rejects local-path/audio-URL fields in the sync migration.
 - This is schema preparation only. No platform client currently reads/writes these tables, no migration has been applied to live Supabase, and staging RLS/concurrency tests are still required.
 - Current IDs are demonstrably not interchangeable: Android Room row IDs are local integers and Android online results carry provider IDs separately; Desktop local IDs hash absolute file paths; PWA/iOS use UI-prefixed IDs such as itunes:, chart:, chart-am:, community: and chat:. Only verified stable provider IDs are eligible for sync.
+
+
+## Android Room identity migration foundation (branch only)
+
+- Room database version is advanced from 6 to 7 with an explicit `MIGRATION_6_7`.
+- Adds separate UUIDs for playlists, playlist membership rows and play-history events. Existing numeric primary keys and foreign-key relationships remain unchanged.
+- The migration backfills all existing rows and creates unique indexes. New rows receive UUIDs from entity defaults.
+- This prepares stable idempotency keys for a future Android sync adapter. It does not upload data or enable sync.
+- A CI source guard checks Room version, migration registration, UUID backfill and preservation of old primary-key definitions. The migration still needs a device/emulator test against a copy of a real version-6 database before release.

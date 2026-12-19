@@ -1,5 +1,6 @@
 package com.vibemusic.app.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Entity
@@ -8,8 +9,12 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
+import java.util.UUID
 
-@Entity(tableName = "play_events")
+@Entity(
+    tableName = "play_events",
+    indices = [androidx.room.Index(value = ["syncId"], unique = true)]
+)
 data class PlayEventEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
@@ -18,7 +23,9 @@ data class PlayEventEntity(
     val artist: String,
     val startedAt: Long = System.currentTimeMillis(),
     val listenedMs: Long = 0L,
-    val completed: Boolean = false
+    val completed: Boolean = false,
+    @ColumnInfo(defaultValue = "''")
+    val syncId: String = UUID.randomUUID().toString()
 )
 
 @Entity(tableName = "saved_queues")
