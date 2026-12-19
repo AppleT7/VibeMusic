@@ -324,11 +324,21 @@ class SupabaseLibrarySyncClient {
             if (response.code in 200..299) return
             if (response.code == 409) {
                 val raced = getOne(base, anonKey, token, "user_library_playlists", query) ?: throw failure(response)
-                check(raced.optString("name") == name) { "Playlist name conflict; remote version was preserved" }
-                if (!raced.isNull("deleted_at")) {
-                    patch(base, anonKey, token, "user_library_playlists",
-                        "user_id=eq.${enc(userId)}&id=eq.${enc(playlistId)}",
-                        JSONObject().put("deleted_at", JSONObject.NULL))
+                check(raced.isNull("deleted_at")) { "Playlist was deleted remotely; stale upload was blocked" }
+                val racedName = raced.optString("name")
+                if (racedName != name) {
+                    check(previousName != null && racedName == previousName) {
+                        "Playlist name conflict; remote version was preserved"
+                    }
+                    patch(
+                        base, anonKey, token, "user_library_playlists",
+                        "user_id=eq.${enc(userId)}&id=eq.${enc(playlistId)}&name=eq.${enc(previousName)}",
+                        JSONObject().put("name", name)
+                    )
+                    val after = getOne(base, anonKey, token, "user_library_playlists", query)
+                    check(after?.optString("name") == name) {
+                        "Playlist was renamed on another device; remote version was preserved"
+                    }
                 }
                 return
             }
@@ -343,6 +353,7 @@ class SupabaseLibrarySyncClient {
             }
             return
         }
+        check(existing.isNull("deleted_at")) { "Playlist was deleted remotely; stale upload was blocked" }
         val remoteName = existing.optString("name")
         if (remoteName != name) {
             check(previousName != null && remoteName == previousName) {
@@ -359,11 +370,6 @@ class SupabaseLibrarySyncClient {
             check(after?.optString("name") == name) {
                 "Playlist was renamed on another device; remote version was preserved"
             }
-        }
-        if (!existing.isNull("deleted_at")) {
-            patch(base, anonKey, token, "user_library_playlists",
-                "user_id=eq.${enc(userId)}&id=eq.${enc(playlistId)}",
-                JSONObject().put("deleted_at", JSONObject.NULL))
         }
     }
 
@@ -383,6 +389,7 @@ class SupabaseLibrarySyncClient {
             if (response.code in 200..299) return
             if (response.code == 409) {
                 val raced = getOne(base, anonKey, token, "user_library_playlist_items", query) ?: throw failure(response)
+                check(raced.isNull("deleted_at")) { "Playlist item was deleted remotely; stale upload was blocked" }
                 check(raced.optString("playlist_id") == playlistId && raced.optString("track_id") == trackId) {
                     "Playlist item ID collision; remote row was preserved"
                 }
@@ -403,13 +410,9 @@ class SupabaseLibrarySyncClient {
             }
             return
         }
+        check(existing.isNull("deleted_at")) { "Playlist item was deleted remotely; stale upload was blocked" }
         check(trackId != null) { "A provider-resolved track is required for playlist items" }
         check(existing.optLong("position") == position) { "Playlist order conflict; remote order was preserved" }
-        if (!existing.isNull("deleted_at")) {
-            patch(base, anonKey, token, "user_library_playlist_items",
-                "user_id=eq.${enc(userId)}&id=eq.${enc(itemId)}",
-                JSONObject().put("deleted_at", JSONObject.NULL))
-        }
     }
 
     private fun syncHistory(
