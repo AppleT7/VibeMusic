@@ -111,6 +111,42 @@ class SupabaseRest:
         except urllib.error.URLError as error:
             raise RuntimeError("Could not reach the staging Supabase REST endpoint") from error
 
+    def sign_in_password(self, email: str, password: str) -> tuple[str, str]:
+        url = self.base_url + "/auth/v1/token?grant_type=password"
+        payload = json.dumps(
+            {"email": email, "password": password},
+            separators=(",", ":"),
+        ).encode("utf-8")
+        request = urllib.request.Request(
+            url,
+            data=payload,
+            headers={
+                "apikey": self.anon_key,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=25) as response:
+                data = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            raw = error.read(2048).decode("utf-8", errors="replace")
+            try:
+                message = str(json.loads(raw).get("msg") or json.loads(raw).get("message") or "sign-in rejected")
+            except Exception:
+                message = "sign-in rejected"
+            raise RuntimeError(f"Staging test-account sign-in failed (HTTP {error.code}): {message}") from None
+        except (urllib.error.URLError, json.JSONDecodeError) as error:
+            raise RuntimeError("Could not authenticate a staging test account") from error
+
+        token = str(data.get("access_token") or "")
+        user = data.get("user") or {}
+        user_id = canonical_uuid(str(user.get("id") or ""), "Signed-in staging user ID")
+        if not token:
+            raise RuntimeError("Supabase Auth did not return an access token for a staging test account")
+        return token, user_id
+
 
 def rows(value: Any) -> list[dict[str, Any]]:
     if value is None:
@@ -134,11 +170,22 @@ def check(condition: bool, message: str) -> None:
 
 def main() -> int:
     base_url = required_env("SUPABASE_STAGING_URL")
+    expected_project_ref = required_env("SUPABASE_STAGING_PROJECT_REF")
+    actual_host = urllib.parse.urlparse(base_url).hostname
+    check(
+        actual_host == f"{expected_project_ref}.supabase.co",
+        "Refusing to run: SUPABASE_STAGING_URL does not match the explicitly configured staging project",
+    )
     anon_key = required_env("SUPABASE_STAGING_ANON_KEY")
-    token_a = required_env("SUPABASE_STAGING_USER_A_ACCESS_TOKEN")
-    token_b = required_env("SUPABASE_STAGING_USER_B_ACCESS_TOKEN")
-    user_a = canonical_uuid(required_env("SUPABASE_STAGING_USER_A_ID"), "User A ID")
-    user_b = canonical_uuid(required_env("SUPABASE_STAGING_USER_B_ID"), "User B ID")
+    api = SupabaseRest(base_url, anon_key)
+    token_a, user_a = api.sign_in_password(
+        required_env("SUPABASE_STAGING_USER_A_EMAIL"),
+        required_env("SUPABASE_STAGING_USER_A_PASSWORD"),
+    )
+    token_b, user_b = api.sign_in_password(
+        required_env("SUPABASE_STAGING_USER_B_EMAIL"),
+        required_env("SUPABASE_STAGING_USER_B_PASSWORD"),
+    )
 
     check(user_a != user_b, "The two staging accounts must be different users")
     claims_a = token_claims(token_a)
@@ -152,7 +199,6 @@ def main() -> int:
     check(canonical_uuid(str(claims_b.get("sub", "")), "User B JWT sub") == user_b,
           "User B access token does not match User B ID")
 
-    api = SupabaseRest(base_url, anon_key)
     cleanup_rows: list[tuple[str, str, str, str]] = []
 
     def remember_for_cleanup(token: str, table: str, key_column: str, row_id: str) -> None:

@@ -1,6 +1,6 @@
 -- Device-independent VibeMusic library sync foundation.
 -- Additive only: does not read, move or delete any existing device-local library data.
--- Apply after 20261219_community_track_write_security.sql.
+-- Apply after 20261219200300_community_track_write_security.sql.
 
 begin;
 
