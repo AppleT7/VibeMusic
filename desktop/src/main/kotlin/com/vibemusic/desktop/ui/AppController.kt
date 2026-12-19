@@ -339,10 +339,7 @@ class AppController {
                     accessToken = refreshed.accessToken,
                     initial = baseline,
                     persist = { saved ->
-                        check(session?.userId == refreshed.userId) {
-                    "Account changed while syncing. Cloud changes were not applied to the active local library."
-                }
-                val latest = libraryStore.load()
+                        val latest = libraryStore.load()
                         val savedState = saved.syncStates[refreshed.userId]
                         if (savedState != null) {
                             val latestState = latest.syncStates[refreshed.userId]
@@ -359,6 +356,9 @@ class AppController {
                         }
                     }
                 )
+                check(session?.userId == refreshed.userId) {
+                    "Account changed while syncing. Cloud changes were not applied to the active local library."
+                }
                 val latest = libraryStore.load()
                 val merged = DesktopLibrarySyncMerge.merge(baseline, latest, result.data)
                     .copy(syncStates = latest.syncStates)
