@@ -58,7 +58,7 @@ The `guard_community_track_update` trigger preserves a limited set of protected 
 
 The current Android client also PATCHes absolute `plays_count` / `likes_count` values directly from `SupabaseSocialClient.updateCloudCommunityStats`. Those writes are non-atomic and can overwrite newer counts during concurrent activity. The same broad UPDATE policy currently permits them, but the access model should not depend on allowing arbitrary users to edit arbitrary track rows.
 
-**Branch remediation prepared:** the migration now restricts row UPDATE to the track owner or moderators/admins, grants clients UPDATE only on ordinary content columns, moves play increments and per-user likes into scoped RPCs, and moves moderation into a role-checked RPC. The Android client was updated to use those RPCs and load the signed-in user's like state. The same secure policy/RPC definitions were added to the fresh-install `supabase_schema.sql`. The migration has not been applied to the live Supabase project, and the RLS scenarios still need two-account integration tests before this is safe to release. Legacy aggregate like counts are retained; historical per-user likes cannot be reconstructed from the old aggregate counter.
+**Branch remediation prepared:** the migration now restricts row UPDATE to the track owner or moderators/admins, grants clients UPDATE only on ordinary content columns, restricts INSERT to track-content columns, and adds a before-insert trigger that sets uploader metadata and resets public counters. Play increments, per-user likes and moderation now use narrowly scoped RPCs. The Android client was updated to use those RPCs and load the signed-in user's like state. The same secure policy/RPC definitions are included in the fresh-install `supabase_schema.sql`. The migration has not been applied to the live Supabase project, and the RLS scenarios still need two-account integration tests before this is safe to release. Legacy aggregate like counts are retained; historical per-user likes cannot be reconstructed from the old aggregate counter.
 
 ### P1 — Persistence and data safety
 
@@ -73,8 +73,9 @@ The current Android client also PATCHes absolute `plays_count` / `likes_count` v
 - The repository contains one desktop smoke-test entry point, but it expects local fixture files under `/tmp/vibemusic-music` and network/tool availability. The release workflow does not invoke it.
 - No Android unit/instrumentation test sources or iOS test target are present in the current tree. No PWA automated tests are present.
 - The workflows on `main` build/release packages and deploy Pages, but do not run a cross-platform gate for every pull request.
-- This audit branch also adds `.github/workflows/cross-platform-ci.yml`: Android debug build, Desktop Kotlin compilation, PWA JavaScript syntax checks and an iOS Simulator build. GitHub does not run a new pull-request workflow until its definition is present on the base/default branch, so this workflow is prepared but has no execution result yet.
-- The first CI version is a build/syntax gate, not a behaviour suite. A green build still does not prove login, playback, local data, offline flows or cross-device sync work.
+- This audit branch also adds `.github/workflows/cross-platform-ci.yml`: Android debug build, Desktop Kotlin compilation, PWA JavaScript syntax checks and an iOS Simulator build. It has run on the pull request.
+- Latest observed run `50488114495` (head `b4ac6ab23d4869f668ab9d850af33ded6b8c7083`): PWA syntax, Desktop Kotlin compilation and iOS Simulator build passed; Android APK assembly was still in progress at the time of this report update.
+- The CI workflow is a build/syntax gate, not a behaviour suite. Green builds do not prove login, playback, local data, offline flows, RLS or cross-device sync work.
 
 ## Sync design constraints before implementation
 
@@ -104,9 +105,9 @@ The current Android client also PATCHes absolute `plays_count` / `likes_count` v
 ## Verification status
 
 - Source inspection: completed for the platform entry points, local data models, player services, main views/controllers, configuration and workflows listed above.
-- Prepared `.github/workflows/cross-platform-ci.yml` for future PR/push checks; not yet executed.
-- Runtime/device tests: not yet performed.
-- Security issue: the broad authenticated UPDATE policy on community tracks is confirmed by source review; remediation and live RLS testing remain outstanding.
+- `.github/workflows/cross-platform-ci.yml`: latest observed results are PWA, Desktop and iOS successful; Android assembly was in progress.
+- Physical-device/runtime behaviour tests: not performed.
+- Security issue: the broad authenticated UPDATE policy on `main` is confirmed by source review; a restrictive migration is prepared on this branch but has not been applied or live-tested.
 - Supabase: an incremental migration is prepared at `supabase/migrations/20261219_community_track_write_security.sql`; it is not applied to the live project. `supabase_schema.sql` now includes the secure equivalent for fresh installations.
 - Application code: Android community play/like/moderation writes now call scoped RPCs; user-specific community likes are fetched through RLS. No Android UI, playback, library or player-reference behaviour was changed.
-- Build/runtime tests: not yet executed. The audit branch could not be cloned in this environment, and GitHub will not run the new PR workflow until its definition is on the default branch. The migration requires live RLS testing with two accounts.
+- Build verification: latest observed CI has passed the PWA syntax, Desktop compile and iOS Simulator jobs; Android assembly was still running. No SQL migration execution, live RLS/two-account tests, physical-device tests or end-to-end library sync tests have been performed. The Android/Desktop code and database migration still require separate runtime verification.
