@@ -520,6 +520,7 @@ class SocialRepository(private val appContext: Context) {
                         existing.copy(
                             playsCount = maxOf(existing.playsCount, remote.playsCount),
                             likesCount = remote.likesCount,
+                            isLikedByMe = if (acc.isCloudAccount) remote.isLikedByMe else existing.isLikedByMe,
                             moderationStatus = remote.moderationStatus,
                             isArtistVerified = remote.isArtistVerified,
                             uploaderPublicId = remote.uploaderPublicId.ifBlank { existing.uploaderPublicId },
