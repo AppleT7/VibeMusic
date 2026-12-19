@@ -109,6 +109,7 @@ struct VMCollectionSyncState: Codable {
     var tracks: [String: VMSyncTrackSnapshot] = [:]
     var lastSyncAt: Date? = nil
     var skippedLocalOnly: Int = 0
+    var initialSnapshotQueued: Bool? = nil
 }
 
 struct VMCollectionSyncOutcome {
@@ -186,6 +187,44 @@ final class LibrarySyncEngine {
         return loadState(userId).queue.count
     }
 
+    private func initialSnapshotMutations(
+        favorites: [VMTrack], playlists: [VMPlaylist], history: [VMPlayHistoryEntry]
+    ) -> [VMCollectionSyncMutation] {
+        var mutations: [VMCollectionSyncMutation] = []
+        favorites.forEach { track in
+            guard let snapshot = VMSyncTrackSnapshot.from(track) else { return }
+            mutations.append(VMCollectionSyncMutation(
+                entityType: "favorite", operation: "upsert", track: snapshot
+            ))
+        }
+        playlists.forEach { playlist in
+            guard UUID(uuidString: playlist.id) != nil else { return }
+            mutations.append(VMCollectionSyncMutation(
+                entityType: "playlist", operation: "upsert",
+                playlistId: playlist.id.lowercased(), playlistName: playlist.name
+            ))
+            playlist.tracks.forEach { track in
+                guard let snapshot = VMSyncTrackSnapshot.from(track),
+                      let membershipId = track.membershipId,
+                      UUID(uuidString: membershipId) != nil else { return }
+                mutations.append(VMCollectionSyncMutation(
+                    entityType: "playlist_item", operation: "upsert", track: snapshot,
+                    playlistId: playlist.id.lowercased(), playlistName: playlist.name,
+                    itemId: membershipId.lowercased(), position: track.position ?? 0
+                ))
+            }
+        }
+        history.forEach { entry in
+            guard let snapshot = VMSyncTrackSnapshot.from(entry.track),
+                  UUID(uuidString: entry.id) != nil else { return }
+            mutations.append(VMCollectionSyncMutation(
+                entityType: "history_event", operation: "upsert", track: snapshot,
+                eventId: entry.id.lowercased(), playedAt: entry.playedAt
+            ))
+        }
+        return mutations
+    }
+
     func syncOnce(
         userId: String,
         favorites: [VMTrack],
@@ -199,6 +238,13 @@ final class LibrarySyncEngine {
             throw vmError("Аккаунт изменился. Войдите снова и повторите синхронизацию.")
         }
         var state = loadState(userId)
+        if state.initialSnapshotQueued != true {
+            state.queue.append(contentsOf: initialSnapshotMutations(
+                favorites: favorites, playlists: playlists, history: history
+            ))
+            state.initialSnapshotQueued = true
+            saveState(state)
+        }
         activeQueueBaselines[userId] = Set(state.queue.map { $0.id })
         defer { activeQueueBaselines.removeValue(forKey: userId) }
         var nextFavorites = favorites
