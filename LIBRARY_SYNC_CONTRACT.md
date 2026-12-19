@@ -1,6 +1,6 @@
 # VibeMusic cross-platform library sync contract
 
-Status: foundation and Android push-only uploader prepared on parity/audit-baseline; NOT deployed to the live Supabase project and NOT enabled in the app.  
+Status: Supabase foundation plus Android push/pull/stage/apply path prepared on parity/audit-baseline; NOT deployed to staging or production. Android sync APIs remain manual and are not enabled automatically.  
 Version: 1  
 Date: 2026-12-19
 
@@ -30,14 +30,14 @@ The current clients do not use one shared identifier:
 
 Implementation rules:
 
-1. Use (provider, provider_track_id) as the provider identity. The pair is case-sensitive after trimming; provider-specific normalization occurs before persistence. Android has a pure resolver for known downloaded iTunes/YouTube IDs and community UUIDs, with JVM tests, and a guarded push-only Supabase uploader for its Room outbox. The uploader is not scheduled or called by the app yet.
+1. Use (provider, provider_track_id) as the provider identity. The pair is case-sensitive after trimming; provider-specific normalization occurs before persistence. Android has a pure resolver for iTunes, Apple Music catalogue IDs, YouTube/YouTube Music IDs and community UUIDs, with JVM tests, plus a guarded Supabase push and pull/apply path. The path is not scheduled or called automatically by the app.
 2. Normalize only IDs backed by an explicit provider result. Android itunes_123, PWA itunes:123 and iOS itunes:123 become the same pair when the suffix is the actual numeric iTunes track ID.
 3. An iTunes RSS chart: ID is eligible only when it is a verified stable Apple track ID (for example the RSS im:id), not when the app fell back to the row index.
 4. An Apple Music catalogue ID is namespaced as apple_music; do not assume it is interchangeable with an iTunes numeric track ID.
 5. YouTube Music video IDs are namespaced as youtube_music; ordinary YouTube/yt-dlp video IDs use youtube. Do not merge a YouTube video, a YouTube Music result and an iTunes entry just because title/artist/duration appear similar.
 6. Community IDs use the UUID from community_tracks, without the display prefix community:.
 7. Never use title/artist fuzzy matching as an identity key. Remixes, edits, live versions and duplicate releases are distinct tracks.
-8. Unknown, positional, chat-message and local-file IDs are not promoted to provider IDs. A client may keep them locally until it can resolve a real provider identity. Provider metadata is preserved in Desktop JSON records, PWA browser snapshots and iOS VMTrack snapshots; only Android currently has an implemented (but disabled) server push adapter.
+8. Unknown, positional, chat-message and local-file IDs are not promoted to provider IDs. A client may keep them locally until it can resolve a real provider identity. Provider metadata is preserved in Desktop JSON records, PWA browser snapshots and iOS VMTrack snapshots; Android alone currently has a manually callable server push/pull/apply implementation.
 
 ## Server data model
 
@@ -59,11 +59,11 @@ The sync change feed has one cursor per account, not one cursor per table. This 
 
 - Do not use device wall-clock updatedAt as last-write-wins. Device clocks can be skewed or changed.
 - Every server row update receives a new monotonic server_revision.
-- Playlist metadata edits require optimistic concurrency. The target Android push-only adapter currently uses compare-and-swap on the previous playlist name because it does not yet have a pulled playlist-revision baseline. If the remote name no longer matches that baseline, the operation is blocked; it never blindly overwrites. Full `server_revision`-conditional edits are required once pull/apply and per-entity revision tracking are connected.
+- Playlist metadata edits require optimistic concurrency. The Android push adapter currently uses compare-and-swap on the previous playlist name because the client does not yet retain a full per-entity server-revision baseline. If the remote name no longer matches that baseline, the operation is blocked; it never blindly overwrites. Full `server_revision`-conditional edits remain a rollout requirement.
 - Favourites are idempotent by (user_id, track_id); adding the same favourite from two devices must not create duplicates.
 - Playlist identity is UUID, never the playlist name. Two playlists may share a name.
 - Playlist membership has its own UUID. Active duplicate membership of the same track within one playlist is rejected by a unique index.
-- Playlist order uses a 64-bit position. New end-appends use max(position) + 1024; reads sort by position, id, so simultaneous inserts at the same position have a deterministic tie-break. The Android push-only adapter currently blocks a position mismatch rather than overwriting it. Full reorder support requires optimistic revision checks; if positions collide, re-space the list.
+- Playlist order uses a 64-bit position. New end-appends use max(position) + 1024; reads sort by position, id, so simultaneous inserts at the same position have a deterministic tie-break. The Android push adapter currently blocks a position mismatch rather than overwriting it. Full reorder support requires optimistic revision checks; if positions collide, re-space the list.
 - History is append-only. Every play gets a client-generated event UUID; retrying the same event reuses that UUID. played_at is display data, not a conflict-resolution clock.
 - Delete and clear operations create tombstones. Do not physically remove a row while an offline device may still hold an older copy.
 
@@ -74,8 +74,8 @@ Each platform keeps an account-scoped outbox and a persisted last_server_revisio
 1. Resolve the current account and load only that account's local sync metadata. Never carry a previous user's cursor/outbox into a different account.
 2. Resolve a provider identity by GET on (provider, provider_track_id). If it does not exist, INSERT a track snapshot; if a concurrent device wins the unique-key race, fetch the existing row and use its UUID. Do not fuzzy-match.
 3. Push queued changes using stable client-generated UUIDs for playlists, playlist items and history events. Retries reuse the same IDs; a duplicate primary/unique key is treated as an already-submitted operation only after fetching and verifying the existing row.
-4. Pull `user_library_changes` where `server_revision > last_server_revision`, ordered ascending and paged. Android now validates and stages each full page in `library_sync_inbox` and advances the account cursor in the same Room transaction. The inbox is durable local storage; the separate domain applier must consume it idempotently before changes become visible in collections. Room cursor writes are monotonic, so a slower overlapping worker cannot move a newer cursor backwards.
-5. Apply tombstones exactly like other changes. A deleted playlist/track/favourite/history item must not reappear from a stale offline copy.
+4. Pull `user_library_changes` where `server_revision > last_server_revision`, ordered ascending and paged. Android validates each page and stages it in `library_sync_inbox` while advancing the account cursor in the same Room transaction. Room cursor writes are monotonic, so a slower overlapping worker cannot move a newer cursor backwards.
+5. Android applies each staged page and its applied markers in a separate Room transaction. A failure rolls back the whole page and leaves it retryable. Playlist, membership, favourite and history tombstones are reflected in Room; track tombstones do not physically delete local audio. Incoming metadata with no downloaded match is stored as a `TrackSource.SYNCED` row with no local path or playback URL; it is non-playable until the exact provider identity matches a downloaded local copy.
 6. If a conditional playlist update loses a revision race, refetch and reconcile. Never silently replace a newer server row.
 7. Run sync after login, app launch when online, reconnect and explicit refresh. It must not block local playback or collection editing.
 
@@ -85,10 +85,10 @@ For a new device, start from revision 0 and replay the per-user change feed. The
 
 ### Android
 - Keep the Room auto-increment TrackEntity.id, PlaylistEntity.id and cross-reference keys unchanged.
-- Add separate stable UUIDs for playlists, playlist items and play events in Room migration 6→7; keep the auto-increment primary keys and foreign-key relations unchanged. Room migration 7→8 adds account-scoped sync cursors, provider-to-cloud mappings and a durable outbox. Room migration 8→9 adds an explicit `remoteProvider` field to downloaded tracks; legacy values stay blank rather than being guessed. Room migration 9→10 adds an account/revision-keyed durable inbox for pulled server change pages. A guarded push adapter now resolves server track UUIDs, uploads tracks/favourites/playlists/items/history, retries idempotently and writes tombstones. It preserves conflicting remote playlist names/order instead of blindly overwriting them. It is not auto-run and does not implement pull/apply.
+- Add separate stable UUIDs for playlists, playlist items and play events in Room migration 6→7; keep the auto-increment primary keys and foreign-key relations unchanged. Room migration 7→8 adds account-scoped sync cursors, provider-to-cloud mappings and a durable outbox. Room migration 8→9 adds an explicit `remoteProvider` field to downloaded tracks; legacy values stay blank rather than being guessed. Room migration 9→10 adds an account/revision-keyed durable inbox. The Android push adapter resolves server track UUIDs, uploads tracks/favourites/playlists/items/history, retries idempotently and writes tombstones. The pull path validates and stages ordered change pages; the applier reflects those changes into Room transactionally. Incoming tracks without downloaded audio use non-playable `TrackSource.SYNCED` metadata rows, never fake playback URLs.
 - Normalize a downloaded remote ID only when its original search provider is known: iTunes `itunes_` + numeric ID → `itunes`; YouTube Music video IDs → `youtube_music`; ordinary YouTube video IDs → `youtube`. An unqualified legacy 11-character ID is not a sync identity. The search result model carries provider metadata into the download record.
 - Local MediaStore uri/filePath-only tracks remain local and are never uploaded.
-- A dedicated SQLite migration fixture is run in CI. Room no longer uses fallbackToDestructiveMigration(): an unsupported database version must fail visibly rather than silently erase a user's library. Add an explicit migration for every future version.
+- A dedicated SQLite migration fixture is run in CI, including Room 9→10 inbox table creation. Room no longer uses `fallbackToDestructiveMigration()`: an unsupported database version must fail visibly rather than silently erase a user's library. Add an explicit migration for every future version.
 
 ### Desktop
 - Keep the scanned file path and current local:<md5(path)> ID local-only. That MD5 is not a cross-device identity and must not be sent.
@@ -118,9 +118,9 @@ For a new device, start from revision 0 and replay the per-user change feed. The
 Implementation boundary as of this revision:
 
 - Supabase SQL foundation, RLS, server revisions, tombstones and the ordered change feed are prepared but have not been applied to staging or production.
-- Android records eligible local mutations in its account-scoped Room outbox and contains a push-only REST adapter. The adapter is exposed through `SocialRepository.flushLibraryOutbox()` but is deliberately not called by login, app launch, connectivity callbacks or the UI.
+- Android records eligible local mutations in its account-scoped Room outbox in the same Room transaction as favourite, playlist, membership and qualified history changes. The push adapter is exposed through `SocialRepository.flushLibraryOutbox()` and is deliberately not called automatically.
 - Android push handles track snapshots, favourites, new/deleted playlists, playlist membership and history events. Stable track/provider IDs and UUIDs are used for retries. Playlist renames use the last observed name as a compare-and-swap baseline; unresolved rename/order conflicts are blocked. Stale playlist and membership uploads do not revive remote tombstones.
-- Android pull now validates ordered `user_library_changes` pages and stages them in the account-scoped `library_sync_inbox`. The staged page and its monotonic cursor are committed together. `SocialRepository.stageLibraryChangePage()` exposes the transport but is not called automatically.
-- The pull transport and durable inbox are implemented, but the inbox-to-domain applier is NOT implemented: favourite flags, playlist rows/items and history are not yet updated in the visible Room library. The cursor now means the page is safely staged, not that it is visible. The push adapter itself never advances the cursor.
+- Android pull validates ordered `user_library_changes` pages and stages them in the account-scoped `library_sync_inbox`; the page and its monotonic cursor are committed together. `SocialRepository.stageLibraryChangePage()` exposes the manual transport.
+- `LibrarySyncInboxApplier` applies staged tracks, favourites, playlists, membership and history in one Room transaction with their applied markers. The cursor represents a durably staged page; the separate applier makes the page visible. A cloud-only metadata row is tagged `SYNCED` and cannot be played. Playback resolves it only to a downloaded track with the exact same provider identity.
 - Desktop, PWA and iOS collections remain local-only; their cloud adapters are not implemented.
-- Do not enable the Android push method until the library migration is applied and verified in a staging Supabase project. Do not describe the product as cross-device synced until pull/apply and two-account tests pass.
+- Do not enable the Android sync methods automatically until the library migration is applied and verified in a staging Supabase project. Do not describe the product as cross-device synced until two-account RLS tests and cross-device end-to-end tests pass.
