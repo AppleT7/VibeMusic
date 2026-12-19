@@ -133,6 +133,7 @@ function fixture(initial = null) {
   const collectionData = { value: initial ? clone(initial) : null };
   const syncData = new Map();
   let failCollectionSave = false;
+  let failSyncSaveForAppliedRevision = null;
   const collection = createCollectionStore({
     load: () => collectionData.value,
     save: value => {
@@ -147,13 +148,19 @@ function fixture(initial = null) {
     getUserId: () => userId,
     collection,
     load: uid => syncData.get(uid) || null,
-    save: (uid, value) => { syncData.set(uid, clone(value)); return true; }
+    save: (uid, value) => {
+      if (failSyncSaveForAppliedRevision !== null &&
+          (value.appliedRevisions || []).includes(failSyncSaveForAppliedRevision)) return false;
+      syncData.set(uid, clone(value));
+      return true;
+    }
   });
   collection.subscribeMutations(sync.enqueue);
   return {
     collection, sync, mock, syncData,
     setUser: value => { userId = value; },
     setCollectionSaveFailure: value => { failCollectionSave = value; },
+    setSyncSaveFailureForAppliedRevision: value => { failSyncSaveForAppliedRevision = value; },
     getPersistedCollection: () => collectionData.value ? clone(collectionData.value) : null,
     currentUser: () => userId
   };
@@ -314,6 +321,43 @@ test('remote inbox entry remains pending when collection persistence fails', asy
   assert.equal(f.sync.getSummary().inbox, 0);
   assert.equal(f.collection.getFavorites().length, 1);
   assert.equal(f.collection.getFavorites()[0].id, 'itunes:778899');
+});
+
+
+test('PWA keeps a failed sync-state acknowledgement in memory for same-session retry', async () => {
+  const f = fixture();
+  const trackId = uuid();
+  const cloudTrack = {
+    id: trackId, user_id: USER_A, provider: 'itunes', provider_track_id: '778800',
+    title: 'Retryable track', artist: 'Remote artist', album: 'Album',
+    artwork_url: '', duration_ms: 190000, created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(), deleted_at: null
+  };
+  const favorite = {
+    user_id: USER_A, track_id: trackId, created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(), deleted_at: null
+  };
+  f.mock.tables.user_library_changes.push(
+    { user_id: USER_A, server_revision: 1, entity_type: 'track', entity_id: trackId,
+      operation: 'upsert', payload: cloudTrack, created_at: cloudTrack.updated_at },
+    { user_id: USER_A, server_revision: 2, entity_type: 'favorite', entity_id: trackId,
+      operation: 'upsert', payload: favorite, created_at: favorite.updated_at }
+  );
+
+  assert.equal(await f.sync.pullPage(20), 2);
+  f.setSyncSaveFailureForAppliedRevision(2);
+  await assert.rejects(f.sync.applyInbox(20), /Could not persist the applied cloud change/);
+
+  // The track snapshot was acknowledged first; the favourite's collection write succeeded,
+  // but its inbox acknowledgement failed and must remain retryable without a page reload.
+  assert.equal(f.sync.getSummary().inbox, 1);
+  assert.equal(f.collection.getFavorites().length, 1);
+  assert.equal(f.syncData.get(USER_A).inbox.length, 1);
+
+  f.setSyncSaveFailureForAppliedRevision(null);
+  assert.equal(await f.sync.applyInbox(20), 1);
+  assert.equal(f.sync.getSummary().inbox, 0);
+  assert.equal(f.collection.getFavorites().length, 1);
 });
 
 test('first account sync bootstraps the existing offline library exactly once', async () => {
