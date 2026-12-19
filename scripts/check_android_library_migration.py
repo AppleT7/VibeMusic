@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static and SQLite-fixture checks for Android Room migrations 6 -> 7 -> 8 -> 9."""
+"""Static and SQLite-fixture checks for Android Room migrations 6 -> 7 -> 8 -> 9 -> 10."""
 from pathlib import Path
 import re
 import sqlite3
@@ -10,11 +10,17 @@ DB = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/AppDatabase.kt").re
 PLAYLIST = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/PlaylistEntity.kt").read_text(encoding="utf-8")
 STATS = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/StatsAndQueueEntities.kt").read_text(encoding="utf-8")
 TRACK = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/TrackEntity.kt").read_text(encoding="utf-8")
+SYNC = (ROOT / "app/src/main/java/com/vibemusic/app/data/local/LibrarySyncEntities.kt").read_text(encoding="utf-8")
 
 checks = {
-    "Room version advanced to 9": bool(re.search(r"version\s*=\s*9\s*,", DB)),
+    "Room version advanced to 10": bool(re.search(r"version\\s*=\\s*10\\s*,", DB)),
     "8->9 migration declared": "Migration(8, 9)" in DB,
-    "8->9 migration registered": "MIGRATION_8_9)" in DB,
+    "8->9 migration registered": "MIGRATION_8_9, MIGRATION_9_10" in DB,
+    "9->10 migration declared": "Migration(9, 10)" in DB,
+    "9->10 migration registered": "MIGRATION_9_10)" in DB,
+    "sync inbox table created": "CREATE TABLE IF NOT EXISTS library_sync_inbox" in DB,
+    "sync inbox index created": "index_library_sync_inbox_userId_appliedAt_serverRevision" in DB,
+    "sync inbox entity uses account and revision key": 'primaryKeys = ["userId", "serverRevision"]' in SYNC,
     "remote provider column added": "ALTER TABLE tracks ADD COLUMN remoteProvider TEXT NOT NULL DEFAULT ''" in DB,
     "TrackEntity persists an explicit provider": 'val remoteProvider: String = ""' in TRACK and "@ColumnInfo(defaultValue = \"''\")" in TRACK,
     "destructive fallback is disabled": "fallbackToDestructiveMigration()" not in DB,
@@ -141,3 +147,48 @@ assert provider_db.execute(
     (2, "itunes_321", ""),
 ]
 print("Android Room 8->9 explicit-provider migration fixture checks passed.")
+
+
+# 9->10 durable change inbox fixture: revisions are isolated by account and pages
+# can be staged before a cursor is committed, with an applied marker for the next phase.
+inbox_db = sqlite3.connect(":memory:")
+inbox_db.executescript("""
+CREATE TABLE library_sync_inbox (
+    userId TEXT NOT NULL,
+    serverRevision INTEGER NOT NULL,
+    entityType TEXT NOT NULL,
+    entityId TEXT NOT NULL,
+    operation TEXT NOT NULL,
+    payloadJson TEXT NOT NULL,
+    receivedAt INTEGER NOT NULL,
+    appliedAt INTEGER,
+    PRIMARY KEY (userId, serverRevision)
+);
+CREATE INDEX index_library_sync_inbox_userId_appliedAt_serverRevision
+    ON library_sync_inbox(userId, appliedAt, serverRevision);
+INSERT INTO library_sync_inbox VALUES
+    ('user-a', 1, 'favorite', 'track-a', 'upsert', '{}', 100, NULL),
+    ('user-a', 2, 'playlist', 'playlist-a', 'upsert', '{}', 101, NULL),
+    ('user-b', 1, 'favorite', 'track-b', 'upsert', '{}', 102, NULL);
+""")
+# A retry of the same page cannot duplicate a revision for one account.
+inbox_db.execute("INSERT OR IGNORE INTO library_sync_inbox VALUES(?,?,?,?,?,?,?,?)",
+    ("user-a", 1, "favorite", "track-a", "upsert", "{}", 200, None))
+assert inbox_db.execute("SELECT COUNT(*) FROM library_sync_inbox WHERE userId='user-a'").fetchone() == (2,)
+assert inbox_db.execute(
+    "SELECT serverRevision FROM library_sync_inbox WHERE userId=? AND appliedAt IS NULL ORDER BY serverRevision",
+    ("user-a",),
+).fetchall() == [(1,), (2,)]
+inbox_db.execute(
+    "UPDATE library_sync_inbox SET appliedAt=? WHERE userId=? AND serverRevision=? AND appliedAt IS NULL",
+    (300, "user-a", 1),
+)
+assert inbox_db.execute(
+    "SELECT serverRevision FROM library_sync_inbox WHERE userId=? AND appliedAt IS NULL ORDER BY serverRevision",
+    ("user-a",),
+).fetchall() == [(2,)]
+assert inbox_db.execute(
+    "SELECT appliedAt FROM library_sync_inbox WHERE userId=? AND serverRevision=1",
+    ("user-b",),
+).fetchone() == (None,)
+print("Android Room 9->10 durable inbox fixture checks passed.")
