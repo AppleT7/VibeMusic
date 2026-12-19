@@ -43,7 +43,7 @@ struct VMSyncTrackSnapshot: Codable, Equatable {
             title: String(track.title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300)),
             artist: String(track.artist.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300)),
             album: String(track.album.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300)),
-            artworkUrl: safeArtwork(track.artworkUrl),
+            artworkUrl: Self.safeArtwork(track.artworkUrl),
             durationMs: min(max(track.durationMs, 0), 86_400_000)
         )
     }
@@ -304,9 +304,10 @@ final class LibrarySyncEngine {
     private func getOne(
         _ table: String, select: String, filters: [String: String], userId: String
     ) async throws -> [String: Any]? {
-        try await getRows(
+        let result = try await getRows(
             table, select: select, filters: filters, extra: ["limit": "1"], userId: userId
-        ).first
+        )
+        return result.first
     }
 
     private func post(_ table: String, body: [String: Any], userId: String) async throws -> [String: Any]? {
