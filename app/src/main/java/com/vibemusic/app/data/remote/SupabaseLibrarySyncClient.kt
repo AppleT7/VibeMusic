@@ -176,7 +176,7 @@ class SupabaseLibrarySyncClient {
         }
     }
 
-    private fun pushOne(
+    private suspend fun pushOne(
         base: String,
         anonKey: String,
         token: String,
@@ -246,7 +246,7 @@ class SupabaseLibrarySyncClient {
         }
     }
 
-    private fun ensureTrack(
+    private suspend fun ensureTrack(
         base: String,
         anonKey: String,
         token: String,
@@ -322,7 +322,7 @@ class SupabaseLibrarySyncClient {
         return row
     }
 
-    private fun resolveTrack(
+    private suspend fun resolveTrack(
         base: String,
         anonKey: String,
         token: String,
@@ -334,7 +334,7 @@ class SupabaseLibrarySyncClient {
         findTrack(base, anonKey, token, userId, dao, provider, providerTrackId)
             ?: error("Track must be uploaded before its collection relation")
 
-    private fun saveMapping(
+    private suspend fun saveMapping(
         dao: LibrarySyncDao,
         userId: String,
         provider: String,
