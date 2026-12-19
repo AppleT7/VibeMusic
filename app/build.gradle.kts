@@ -58,7 +58,7 @@ android {
 
     buildTypes {
         // Separate install identity prevents a staging APK from replacing the production app.
-        staging {
+        create("staging") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".staging"
             versionNameSuffix = "-staging"
