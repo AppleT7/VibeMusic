@@ -66,6 +66,23 @@ for token in required:
     if token not in migration:
         raise SystemExit(f"Required library-sync object missing: {token}")
 
+# Both trigger functions write to server-owned tables. Keep SECURITY DEFINER
+# explicit and pin search_path so authenticated callers can trigger the writes
+# without receiving direct table privileges or exposing object-name resolution.
+for sql_name, sql_text in (("migration", migration), ("fresh-install schema", schema)):
+    for function_name in ("stamp_user_library_revision", "append_user_library_change"):
+        pattern = (
+            rf"create\\s+or\\s+replace\\s+function\\s+public\\.{function_name}\\s*\\(\\s*\\)"
+            rf"\\s*returns\\s+trigger\\s+language\\s+plpgsql"
+            rf"\\s+security\\s+definer\\s+set\\s+search_path\\s*=\\s*public\\s*,\\s*pg_temp"
+            rf"\\s+as\\s+\\$\\$"
+        )
+        if not re.search(pattern, sql_text, re.IGNORECASE | re.DOTALL):
+            raise SystemExit(
+                f"{sql_name} trigger function {function_name} must be SECURITY DEFINER "
+                "with search_path pinned to public, pg_temp"
+            )
+
 if "enable row level security" not in migration.lower():
     raise SystemExit("RLS enablement not found")
 if re.search(r"grant\s+delete", migration, re.IGNORECASE):
