@@ -319,6 +319,8 @@ test('first account sync bootstraps the existing offline library exactly once', 
     assert.equal(serializedPosts.includes(secret), false);
     assert.equal(serializedSyncState.includes(secret), false);
   }
-  assert.equal(serializedSyncState.includes(membershipId), true);
-  assert.equal(serializedSyncState.includes(historyId), true);
+  assert.equal(f.mock.tables.user_library_playlist_items[0].id, membershipId);
+  assert.equal(f.mock.tables.user_library_history[0].id, historyId);
+  assert.equal(f.collection.getPlaylists()[0].tracks[0].syncId, membershipId);
+  assert.equal(f.collection.getHistory()[0].eventId, historyId);
 });
