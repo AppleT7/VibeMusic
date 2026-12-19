@@ -7,6 +7,10 @@ import com.vibemusic.desktop.core.ShellPreset
 import com.vibemusic.desktop.core.Vm2ThemeCodec
 import com.vibemusic.desktop.core.paletteFor
 import com.vibemusic.desktop.core.AppBuildInfo
+import com.vibemusic.desktop.core.DesktopLibraryData
+import com.vibemusic.desktop.core.DesktopLibraryStore
+import com.vibemusic.desktop.core.DesktopPlaylist
+import com.vibemusic.desktop.core.DesktopTrackRecord
 import com.vibemusic.desktop.net.ArtistVerificationGuard
 import com.vibemusic.desktop.net.ChartsClient
 import com.vibemusic.desktop.net.EmailDomainValidator
@@ -25,6 +29,39 @@ fun main() = runBlocking {
     val musicDir = File("/tmp/vibemusic-music")
     val tracks = LibraryScanner.scan(listOf(musicDir.absolutePath))
     check("library-scanner", tracks.size >= 2, "tracks=${tracks.size} titles=${tracks.map { it.title }} durations=${tracks.map { it.durationMs }}")
+
+    // Personal collection persistence (favorites, playlists, history) with a temp file.
+    val collectionDir = File(System.getProperty("java.io.tmpdir"), "vibemusic-collection-smoke-${System.nanoTime()}")
+    val collectionFile = File(collectionDir, "library.json")
+    val collectionStore = DesktopLibraryStore(collectionFile)
+    val sampleTrack = DesktopTrackRecord(
+        id = "local:smoke",
+        title = "Smoke Track",
+        artist = "VibeMusic QA",
+        durationMs = 123000L,
+        localPath = File(collectionDir, "sample.mp3").absolutePath,
+        source = "Локальная библиотека"
+    )
+    val samplePlaylist = DesktopPlaylist(
+        id = "playlist:smoke",
+        name = "Smoke Playlist",
+        tracks = listOf(sampleTrack)
+    )
+    val savedCollection = DesktopLibraryData(
+        favorites = listOf(sampleTrack),
+        playlists = listOf(samplePlaylist),
+        history = listOf(sampleTrack)
+    )
+    val collectionRoundTrip = runCatching {
+        collectionStore.save(savedCollection)
+        DesktopLibraryStore(collectionFile).load()
+    }.getOrNull()
+    check(
+        "desktop-library-persistence",
+        collectionRoundTrip == savedCollection && collectionFile.isFile && collectionFile.length() > 0,
+        "favorites=${collectionRoundTrip?.favorites?.size} playlists=${collectionRoundTrip?.playlists?.size} history=${collectionRoundTrip?.history?.size}"
+    )
+    collectionDir.deleteRecursively()
 
     // VM2 round-trip including HUD layouts
     val pal = paletteFor(ShellPreset.SPOTIFY).copy(
