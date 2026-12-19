@@ -25,6 +25,10 @@ sync_once = section(ENGINE, "    func syncOnce(", "    private func assertAccoun
 assert "inboxThroughRevision: state.inbox.map { $0.serverRevision }.max()" in sync_once
 assert "applied += count" in sync_once
 
+pull_page = section(ENGINE, "    private func pullPage(", "    private func applyInbox(")
+assert "guard state.inbox.isEmpty else { return 0 }" not in pull_page
+assert "maxInbox" in pull_page
+
 apply_inbox = section(ENGINE, "    private func applyInbox(", "    private func snapshotFromPayload(")
 assert "nextState.inbox.removeAll()" not in apply_inbox
 assert "Keep the durable inbox until AppStore confirms collection persistence." in apply_inbox
