@@ -107,6 +107,19 @@ staging_required = (
 for token in staging_required:
     if token not in staging_test:
         raise SystemExit(f"Two-account staging smoke test is missing: {token}")
+
+# Favourite resurrection is valid only while its referenced track is still active.
+tombstones_start = staging_test.find("    tombstones = (")
+favorite_restore_at = staging_test.find('        if table == "user_library_favorites":', tombstones_start)
+favorite_redelete_at = staging_test.find("            favorite_redeleted = rows(", favorite_restore_at)
+track_tombstone_at = staging_test.find(
+    '        ("user_library_tracks", {"id": "eq." + track_id',
+    tombstones_start,
+)
+if min(tombstones_start, favorite_restore_at, favorite_redelete_at, track_tombstone_at) < 0:
+    raise SystemExit("Staging favourite restoration ordering checks are missing")
+if not (tombstones_start < favorite_restore_at < favorite_redelete_at < track_tombstone_at):
+    raise SystemExit("Favourite restoration must complete before its parent track is tombstoned")
 if re.search(r'api\.request\(\s*(?:token_a|token_b)\s*,\s*"DELETE"', staging_test):
     raise SystemExit("The staging smoke test must use tombstones, never physical DELETE")
 if "service_role" in staging_test.lower() and "service-role tokens are forbidden" not in staging_test:
