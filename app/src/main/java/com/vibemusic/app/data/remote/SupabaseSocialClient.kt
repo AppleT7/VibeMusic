@@ -1057,15 +1057,17 @@ class SupabaseSocialClient {
         reason: String = ""
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            require(accessToken.isNotBlank()) { "Требуется активная сессия модератора" }
             val base = baseUrl(url)
-            val patch = JSONObject().apply {
-                put("moderation_status", if (approve) "approved" else "rejected")
-                put("moderation_reason", reason)
+            val payload = JSONObject().apply {
+                put("p_track_id", trackRemoteId)
+                put("p_approve", approve)
+                put("p_reason", reason)
             }
             val req = Request.Builder()
-                .url("$base/rest/v1/community_tracks?id=eq.${enc(trackRemoteId)}")
+                .url("$base/rest/v1/rpc/moderate_community_track")
                 .apply(authHeaders(anonKey, accessToken))
-                .patch(patch.toString().toRequestBody(jsonMediaType))
+                .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
             client.newCall(req).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
@@ -1074,27 +1076,52 @@ class SupabaseSocialClient {
         }
     }
 
-    suspend fun updateCloudCommunityStats(
+    suspend fun incrementCloudCommunityPlay(
         url: String,
         anonKey: String,
         accessToken: String?,
-        remoteId: String,
-        playsCount: Int? = null,
-        likesCount: Int? = null
-    ) = withContext(Dispatchers.IO) {
-        if (remoteId.isBlank()) return@withContext
+        remoteId: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            require(remoteId.isNotBlank()) { "Не указан трек" }
             val base = baseUrl(url)
-            val patch = JSONObject().apply {
-                if (playsCount != null) put("plays_count", playsCount)
-                if (likesCount != null) put("likes_count", likesCount)
+            val payload = JSONObject().put("p_track_id", remoteId)
+            val req = Request.Builder()
+                .url("$base/rest/v1/rpc/increment_community_track_play")
+                .apply(authHeaders(anonKey, accessToken))
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error(extractError(body, resp.code))
+            }
+        }
+    }
+
+    suspend fun setCloudCommunityLike(
+        url: String,
+        anonKey: String,
+        accessToken: String,
+        remoteId: String,
+        isLiked: Boolean
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(accessToken.isNotBlank()) { "Войдите в аккаунт, чтобы поставить отметку «Нравится»" }
+            require(remoteId.isNotBlank()) { "Не указан трек" }
+            val base = baseUrl(url)
+            val payload = JSONObject().apply {
+                put("p_track_id", remoteId)
+                put("p_is_liked", isLiked)
             }
             val req = Request.Builder()
-                .url("$base/rest/v1/community_tracks?id=eq.${enc(remoteId)}")
+                .url("$base/rest/v1/rpc/set_community_track_like")
                 .apply(authHeaders(anonKey, accessToken))
-                .patch(patch.toString().toRequestBody(jsonMediaType))
+                .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
-            client.newCall(req).execute().close()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error(extractError(body, resp.code))
+            }
         }
     }
 }
