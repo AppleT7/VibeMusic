@@ -50,6 +50,16 @@ Relevant reference files include `MainActivity.kt`, `MainViewModel.kt`, `MusicRe
 3. **iOS is a reduced client.** It has charts, iTunes search, community, account/social, local favourites, queue controls, background playback and VM2 themes. It has no local library, playlists or listening-history data model in `AppStore`. The player dock currently displays unavailable placeholders for lyrics and equalizer, and delegates sleep timing to the system Clock app.
 4. **Account state is not a cross-platform media library.** The current Supabase service layer covers profiles, friends, messages and community tracks. No library-sync tables or client sync engine were found in the current repository. Local favourites on iOS/PWA are not cloud-synced.
 
+### P0 — Community track update authorization is too broad
+
+The current schema grants `UPDATE` on `public.community_tracks` to the `authenticated` role and defines an UPDATE RLS policy with `USING (true)`. The separate grant at the end of the schema gives `anon` only SELECT, so the confirmed issue is for **any signed-in user**, not anonymous visitors.
+
+The `guard_community_track_update` trigger preserves a limited set of protected fields for non-moderators (moderation status/reason, artist verification, uploader identity and artist-name fields). It does not preserve ordinary content fields such as `title`, `genre`, `description`, `social_link`, `duration_ms`, `audio_url` or `cover_url`. As a result, a signed-in user can potentially update another user's community track through PostgREST.
+
+The current Android client also PATCHes absolute `plays_count` / `likes_count` values directly from `SupabaseSocialClient.updateCloudCommunityStats`. Those writes are non-atomic and can overwrite newer counts during concurrent activity. The same broad UPDATE policy currently permits them, but the access model should not depend on allowing arbitrary users to edit arbitrary track rows.
+
+**Required remediation before public rollout:** restrict row UPDATE to the track owner and authorized moderators/admins; move play-count increments and per-user likes to narrowly scoped server-side RPCs (or equivalent controlled operations); represent likes per user rather than trusting a client-supplied aggregate; and add SQL integration tests proving that a second account cannot alter another user's track content or moderation fields. Preserve intended moderation functionality. No production SQL has been changed by this audit.
+
 ### P1 — Persistence and data safety
 
 - Android's Room schema has stable local columns such as `uri` and `remoteId`, while its primary track key is an auto-increment integer. Desktop uses file paths; iOS/PWA use service-specific track IDs. A cloud key cannot safely be derived from Android Room IDs or assumed identical across platforms.
@@ -80,7 +90,7 @@ Relevant reference files include `MainActivity.kt`, `MainViewModel.kt`, `MusicRe
 
 - The Telegram contact `@VAYRO012` is an intentional support contact confirmed by the owner; keep it.
 - Build-time Supabase values are supplied through GitHub Actions variables/secrets. The committed `web-pwa/config.js` in the current tree contains placeholders, not a live project URL/key.
-- The audit did not identify a reason to add the owner's personal identity to user-facing screens. Before release, run a separate repository-wide scan for personal emails, phone numbers, machine paths, test credentials, private URLs and accidental AI/tool references. Do not mistake ordinary profile fields or the intentional support contact for leaked personal data.
+- A targeted scan of key UI/configuration files did not find an obvious personal email, phone number, home-directory path, test credential or AI/tool attribution. This was a targeted sample, not a fully exhaustive scan of all 185 repository files. Before release, complete a repository-wide scan for personal data and accidental AI/tool references. Do not mistake ordinary profile fields or the intentional support contact for leaked personal data.
 
 ## Recommended implementation order
 
@@ -96,5 +106,6 @@ Relevant reference files include `MainActivity.kt`, `MainViewModel.kt`, `MusicRe
 - Source inspection: completed for the platform entry points, local data models, player services, main views/controllers, configuration and workflows listed above.
 - Prepared `.github/workflows/cross-platform-ci.yml` for future PR/push checks; not yet executed.
 - Runtime/device tests: not yet performed.
+- Security issue: the broad authenticated UPDATE policy on community tracks is confirmed by source review; remediation and live RLS testing remain outstanding.
 - Supabase schema changes: none applied.
 - Application feature code changes: none; this branch contains audit documentation and CI infrastructure only.
