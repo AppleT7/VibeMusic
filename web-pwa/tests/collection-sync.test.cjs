@@ -199,12 +199,15 @@ test('sync pushes a favourite, pulls its change feed and updates the local colle
   assert.equal(result.pending, 0);
   assert.equal(f.collection.getFavorites().length, 1);
   assert.equal(f.collection.getFavorites()[0].id, 'itunes:12345');
-  assert.equal(f.collection.getFavorites()[0].streamUrl, '');
+  assert.equal(f.collection.getFavorites()[0].streamUrl, privateStream);
   assert.equal(f.mock.posts.length, 2);
   const serializedPosts = JSON.stringify(f.mock.posts);
+  const serializedOutbox = JSON.stringify(f.syncData.get(USER_A));
   assert.equal(serializedPosts.includes(privateStream), false);
   assert.equal(serializedPosts.includes('do-not-upload'), false);
   assert.equal(serializedPosts.includes('webpageUrl'), false);
+  assert.equal(serializedOutbox.includes(privateStream), false);
+  assert.equal(serializedOutbox.includes('do-not-upload'), false);
 });
 
 test('local tracks without a stable provider ID stay device-local and do not block the outbox', async () => {
