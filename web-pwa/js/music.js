@@ -50,9 +50,9 @@
           if ((String(at.type || '').startsWith('audio/') || /\.(m4a|mp3|aac)(\?|$)/i.test(href)) && !preview) preview = href;
           if (!page && /music\.apple\.com/i.test(href)) page = href;
         }
-        const rssId = String((e.id && e.id.attributes && e.id.attributes['im:id']) || (e.id && e.id.label) || '').trim();
+        const rssId = String((e.id && e.id.attributes && e.id.attributes['im:id']) || '').trim();
         const stableItunesId = /^[1-9][0-9]*$/.test(rssId) ? rssId : '';
-        const rawId = rssId || String(i);
+        const rawId = rssId || (e.id && e.id.label) || String(i);
         if (title && artist) {
           items.push({
             id: 'chart:' + rawId, rank: items.length + 1, title, artist,

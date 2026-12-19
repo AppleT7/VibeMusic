@@ -128,3 +128,12 @@ The current Android client also PATCHes absolute `plays_count` / `likes_count` v
 - The migration backfills all existing rows and creates unique indexes. New rows receive UUIDs from entity defaults.
 - This prepares stable idempotency keys for a future Android sync adapter. It does not upload data or enable sync.
 - A CI source guard checks Room version, migration registration, UUID backfill and preservation of old primary-key definitions. The migration still needs a device/emulator test against a copy of a real version-6 database before release.
+
+
+## Explicit provider metadata preparation (branch only)
+
+- Android has a tested resolver for downloaded iTunes IDs, YouTube Music video IDs and community UUIDs.
+- Desktop online records now preserve explicit provider/providerTrackId fields for iTunes search, Apple Music RSS, YouTube yt-dlp results and community tracks; local file records leave them empty.
+- PWA snapshots now preserve validated provider IDs from iTunes RSS/search, Apple Music RSS and UUID-backed community records. RSS row-index fallbacks are not promoted to provider IDs.
+- iOS VMTrack snapshots now preserve explicit iTunes, Apple Music and community identities. Its iTunes RSS provider ID uses only the official im:id attribute.
+- The SQL provider allowlist distinguishes ordinary YouTube results (`youtube`) from YouTube Music (`youtube_music`). No platform is yet sending these identities to Supabase.

@@ -36,7 +36,7 @@ Implementation rules:
 5. YouTube Music video IDs are namespaced as youtube_music. Do not merge a YouTube video and an iTunes entry just because title/artist/duration appear similar.
 6. Community IDs use the UUID from community_tracks, without the display prefix community:.
 7. Never use title/artist fuzzy matching as an identity key. Remixes, edits, live versions and duplicate releases are distinct tracks.
-8. Unknown, positional, chat-message and local-file IDs are not promoted to provider IDs. A client may keep them locally until it can resolve a real provider identity.
+8. Unknown, positional, chat-message and local-file IDs are not promoted to provider IDs. A client may keep them locally until it can resolve a real provider identity. Provider metadata is now preserved in Desktop JSON records, PWA browser snapshots and iOS VMTrack snapshots, but the cloud adapter is still not connected.
 
 ## Server data model
 

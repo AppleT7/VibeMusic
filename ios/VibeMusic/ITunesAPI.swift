@@ -71,7 +71,8 @@ enum ITunesAPI {
                 let rawId = ((idObj["attributes"] as? [String: Any])?.str("im:id")).flatMap { $0.isEmpty ? nil : $0 }
                     ?? (idObj["label"] as? String).flatMap { $0.isEmpty ? nil : $0 }
                     ?? String(i)
-                let stableItunesId = rawId.range(of: "^[1-9][0-9]*$", options: .regularExpression) == nil ? nil : rawId
+                let rawImId = (idObj["attributes"] as? [String: Any])?.str("im:id") ?? ""
+                let stableItunesId = rawImId.range(of: "^[1-9][0-9]*$", options: .regularExpression) == nil ? nil : rawImId
                 items.append(VMTrack(
                     id: "chart:" + rawId,
                     title: name,
