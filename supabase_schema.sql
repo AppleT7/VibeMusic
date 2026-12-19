@@ -1037,6 +1037,11 @@ begin
         end if;
         new.user_id := old.user_id;
         new.created_at := old.created_at;
+        if old.deleted_at is not null
+           and new.deleted_at is null
+           and tg_table_name <> 'user_library_favorites' then
+            raise exception 'Deleted library entities cannot be restored';
+        end if;
         if new.deleted_at is distinct from old.deleted_at and new.deleted_at is not null then
             new.deleted_at := v_now;
         end if;
