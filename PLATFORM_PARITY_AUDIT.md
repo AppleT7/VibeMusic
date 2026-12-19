@@ -111,3 +111,11 @@ The current Android client also PATCHes absolute `plays_count` / `likes_count` v
 - Supabase: an incremental migration is prepared at `supabase/migrations/20261219_community_track_write_security.sql`; it is not applied to the live project. `supabase_schema.sql` now includes the secure equivalent for fresh installations.
 - Application code: Android community play/like/moderation writes now call scoped RPCs; user-specific community likes are fetched through RLS. No Android UI, playback, library or player-reference behaviour was changed.
 - Build verification: latest observed CI has passed the PWA syntax, Desktop compile and iOS Simulator jobs; Android assembly was still running. No SQL migration execution, live RLS/two-account tests, physical-device tests or end-to-end library sync tests have been performed. The Android/Desktop code and database migration still require separate runtime verification.
+
+
+## Cross-platform library sync foundation (branch only)
+
+- Added LIBRARY_SYNC_CONTRACT.md defining canonical provider identities, local-only exclusions, server revisions, optimistic playlist updates, idempotent event IDs, tombstones and a single per-user change feed.
+- Added supabase/migrations/20261219_library_sync_foundation.sql and the matching fresh-install definitions in supabase_schema.sql. New tables are user-scoped and RLS-protected. The migration is additive and does not touch existing local libraries.
+- This is schema preparation only. No platform client currently reads/writes these tables, no migration has been applied to live Supabase, and staging RLS/concurrency tests are still required.
+- Current IDs are demonstrably not interchangeable: Android Room row IDs are local integers and Android online results carry provider IDs separately; Desktop local IDs hash absolute file paths; PWA/iOS use UI-prefixed IDs such as itunes:, chart:, chart-am:, community: and chat:. Only verified stable provider IDs are eligible for sync.
