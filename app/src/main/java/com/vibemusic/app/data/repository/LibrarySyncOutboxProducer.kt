@@ -62,12 +62,19 @@ class LibrarySyncOutboxProducer(
         db.withTransaction { rows.forEach { dao.enqueue(it) } }
     }
 
-    suspend fun playlist(playlist: PlaylistEntity, deleted: Boolean = false) {
+    suspend fun playlist(
+        playlist: PlaylistEntity,
+        deleted: Boolean = false,
+        previousName: String? = null
+    ) {
         val userId = activeUserId() ?: return
         val snapshot = LibrarySyncSnapshotFactory.playlist(playlist) ?: return
         val payload = JSONObject()
             .put("id", snapshot.id)
             .put("name", snapshot.name)
+        previousName?.trim()?.takeIf { it.isNotBlank() }?.let {
+            payload.put("previous_name", it.take(80))
+        }
         db.withTransaction {
             dao.enqueue(
                 outbox(
