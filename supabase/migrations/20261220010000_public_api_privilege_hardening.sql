@@ -5,8 +5,21 @@ begin;
 
 -- Browser/mobile roles do not need DDL-related table privileges. In particular,
 -- TRUNCATE bypasses row-level security and must never be granted to API roles.
-revoke truncate, references, trigger
-    on all tables in schema public
+revoke truncate, references, trigger on table
+    public.community_track_likes,
+    public.community_tracks,
+    public.friendships,
+    public.messages,
+    public.profiles,
+    public.reserved_artists,
+    public.track_reports,
+    public.user_library_changes,
+    public.user_library_favorites,
+    public.user_library_history,
+    public.user_library_playlist_items,
+    public.user_library_playlists,
+    public.user_library_sync_state,
+    public.user_library_tracks
     from public, anon, authenticated;
 
 -- These functions are internal trigger callbacks, not public RPC endpoints.
