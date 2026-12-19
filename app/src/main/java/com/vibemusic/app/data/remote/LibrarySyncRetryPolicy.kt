@@ -15,7 +15,7 @@ internal fun librarySyncFailureStatus(
     if (failure is IOException) return "pending"
 
     return when {
-        httpStatusCode in setOf(401, 404, 408, 425, 429) -> "pending"
+        httpStatusCode != null && httpStatusCode in setOf(401, 404, 408, 425, 429) -> "pending"
         httpStatusCode != null && httpStatusCode >= 500 -> "pending"
         else -> "blocked"
     }
