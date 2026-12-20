@@ -82,6 +82,9 @@ require("request 61" in TEST_SQL or "1..60" in TEST_SQL,
 require("1..120" in TEST_SQL and "CF-Connecting-IP" in TEST_SQL
         and "X-Forwarded-For" in TEST_SQL,
         "SQL integration test must cover authenticated limits and spoofed forwarded IP")
+require("1..300" in TEST_SQL and "1..600" in TEST_SQL
+        and "v_count_1h <> 300" in TEST_SQL and "v_count_1h <> 600" in TEST_SQL,
+        "SQL integration test must cover the guest and authenticated hourly limits")
 require("rollback;" in TEST_SQL,
         "SQL integration test must roll back all fixture counters")
 
