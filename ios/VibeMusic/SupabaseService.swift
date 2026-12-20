@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 func vmError(_ message: String, code: Int = 1) -> NSError {
     NSError(domain: "VibeMusic", code: code, userInfo: [NSLocalizedDescriptionKey: message])
@@ -374,37 +375,76 @@ final class SupabaseService {
 
     func googleOAuthURL() throws -> URL {
         let base = try baseURL()
-        let redirect = enc(AppConfig.authCallback)
-        guard let url = URL(string: "\(base)/auth/v1/authorize?provider=google&redirect_to=\(redirect)&prompt=select_account") else {
+        let verifierBytes = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
+        let verifier = verifierBytes.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        let digest = Data(SHA256.hash(data: Data(verifier.utf8)))
+        let challenge = digest.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        UserDefaults.standard.set(verifier, forKey: "vm.google.oauth.pkce.verifier")
+
+        var components = URLComponents(string: base + "/auth/v1/authorize")
+        components?.queryItems = [
+            URLQueryItem(name: "provider", value: "google"),
+            URLQueryItem(name: "redirect_to", value: AppConfig.authCallback),
+            URLQueryItem(name: "code_challenge", value: challenge),
+            URLQueryItem(name: "code_challenge_method", value: "s256"),
+            URLQueryItem(name: "prompt", value: "select_account"),
+        ]
+        guard let url = components?.url else {
+            UserDefaults.standard.removeObject(forKey: "vm.google.oauth.pkce.verifier")
             throw vmError("Не удалось подготовить вход через Google")
         }
         return url
     }
 
-    func completeGoogleOAuth(accessToken: String, refreshToken: String, expiresIn: Int = 3600) async throws -> VMProfile {
-        guard !accessToken.isEmpty, !refreshToken.isEmpty else {
-            throw vmError("Google вернул неполную сессию. Попробуйте войти ещё раз.")
+    func completeGoogleOAuth(code: String) async throws -> VMProfile {
+        let verifier = UserDefaults.standard.string(forKey: "vm.google.oauth.pkce.verifier") ?? ""
+        UserDefaults.standard.removeObject(forKey: "vm.google.oauth.pkce.verifier")
+        guard !code.isEmpty, !verifier.isEmpty else {
+            throw vmError("Не найден код проверки OAuth. Запустите вход через Google ещё раз.")
         }
-        let user = try await request(
-            "/auth/v1/user",
-            bearer: accessToken,
+        let tokens = try await request(
+            "/auth/v1/token?grant_type=pkce",
+            method: "POST",
+            body: ["auth_code": code, "code_verifier": verifier],
             useSession: false
         ) as? [String: Any] ?? [:]
+        let accessToken = tokens.str("access_token")
+        let refreshToken = tokens.str("refresh_token")
+        guard !accessToken.isEmpty, !refreshToken.isEmpty else {
+            throw vmError("Supabase не вернул сессию Google")
+        }
+
+        var user = tokens["user"] as? [String: Any] ?? [:]
+        if user.str("id").isEmpty {
+            user = try await request(
+                "/auth/v1/user",
+                bearer: accessToken,
+                useSession: false
+            ) as? [String: Any] ?? [:]
+        }
         guard !user.str("id").isEmpty else {
             throw vmError("Не удалось подтвердить Google-аккаунт")
         }
         let email = user.str("email")
-        let payload: [String: Any] = [
-            "access_token": accessToken,
-            "refresh_token": refreshToken,
-            "expires_in": max(60, expiresIn),
-            "user": user,
-        ]
-        try applyAuthPayload(payload, email: email)
+        var authPayload = tokens
+        authPayload["user"] = user
+        try applyAuthPayload(authPayload, email: email)
+
         let metadata = user["user_metadata"] as? [String: Any] ?? [:]
         let username = metadata.str("username", email.split(separator: "@").first.map(String.init) ?? "user")
         let displayName = metadata.str("display_name", metadata.str("full_name", metadata.str("name", username)))
-        return try await ensureProfile(username: username, displayName: displayName)
+        do {
+            return try await ensureProfile(username: username, displayName: displayName)
+        } catch {
+            clearSession()
+            throw error
+        }
     }
 
     func refreshSession() async -> Bool {
