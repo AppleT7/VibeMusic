@@ -47,3 +47,11 @@ test('PWA shell cache changes when discovery client code changes', () => {
   assert.ok(match);
   assert.equal(match[1], 'vibemusic-pwa-v1.3.14');
 });
+
+test('PWA resolves SoundCloud tracks on demand and never substitutes unrelated iTunes previews', () => {
+  assert.match(music, /action: 'resolve', provider: 'soundcloud'/);
+  assert.doesNotMatch(music, /searchItunes\\(track\\.title/);
+  assert.doesNotMatch(app, /Мульти-поиск временно недоступен; показан резервный каталог iTunes/);
+  assert.match(edge, /resolveSoundCloudTrack/);
+  assert.match(edge, /displayTitle/);
+});
