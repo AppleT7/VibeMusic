@@ -289,8 +289,9 @@
       await a.play();
     } catch (e) {
       if (player.playAttempt !== playAttempt) return;
+      // Keep activeTrackId so a user-initiated retry after an autoplay-policy
+      // rejection can still be counted when the browser later emits "playing".
       player.playing = false;
-      player.activeTrackId = null;
       updateMediaSession();
       VM.toast('Не удалось воспроизвести: ' + (e && e.message ? e.message : 'ошибка аудио'), true);
       emit();
