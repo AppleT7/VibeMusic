@@ -44,6 +44,10 @@ checks = {
     "Public Android release packages only the production release/debug variant": "gradle assembleRelease" in RELEASE_WORKFLOW and "gradle assembleDebug" in RELEASE_WORKFLOW and "gradle assembleStaging" not in RELEASE_WORKFLOW,
     "Public Desktop release does not enable the staging identity": "gradle -PvibemusicStaging=true" not in RELEASE_WORKFLOW,
     "Public iOS release keeps the production display name": 'VM_APP_DISPLAY_NAME: "VibeMusic"' in IOS_PROJECT and "VM_APP_DISPLAY_NAME=" not in RELEASE_WORKFLOW,
+    "All four release targets reject missing Supabase URL/key secrets": (
+        RELEASE_WORKFLOW.count("name: Validate required Supabase config") == 4
+        and RELEASE_WORKFLOW.count('if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then') == 4
+    ),
     "Desktop workflow explicitly enables staging identity": "gradle -PvibemusicStaging=true" in WORKFLOW,
     "iOS workflow uses a separate staging bundle ID": "PRODUCT_BUNDLE_IDENTIFIER=com.vibemusic.ios.staging" in WORKFLOW,
     "PWA workflow pins the staging Supabase project": "aoajubarqgzoyfnaavhf.supabase.co" in WORKFLOW and "Refusing to build PWA for a non-staging Supabase project" in WORKFLOW,
