@@ -45,7 +45,10 @@ object SharedEqPresets {
             if (frequencyHz <= rightHz) {
                 val t = (targetLog - ln(leftHz)) / (ln(rightHz) - ln(leftHz))
                 val db = preset.gainsDb[index] + (preset.gainsDb[index + 1] - preset.gainsDb[index]) * t.toFloat()
-                return (db * 100f).roundToInt().toShort()
+                // Keep the same 0.1 dB interpolation precision used by the
+                // Desktop/VLC profiles, then convert dB to millibels.
+                val roundedDb = (db * 10f).roundToInt() / 10f
+                return (roundedDb * 100f).roundToInt().toShort()
             }
         }
         return (preset.gainsDb.last() * 100f).roundToInt().toShort()
