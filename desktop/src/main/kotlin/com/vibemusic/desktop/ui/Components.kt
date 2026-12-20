@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,6 +48,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -556,6 +559,13 @@ fun NowPlayingBar(controller: AppController, pal: VibePalette) {
                     )
                 }
                 ActionButton(
+                    text = "Текст",
+                    pal = pal,
+                    modifier = Modifier.padding(start = 6.dp),
+                    enabled = hasTrack,
+                    onClick = { controller.loadLyrics() }
+                )
+                ActionButton(
                     text = "EQ",
                     pal = pal,
                     modifier = Modifier.padding(start = 6.dp),
@@ -590,6 +600,53 @@ fun NowPlayingBar(controller: AppController, pal: VibePalette) {
                 Text(formatMs(duration), color = pal.textColor.copy(alpha = 0.6f), fontSize = 10.sp, modifier = Modifier.width(42.dp))
             }
         }
+    }
+
+    if (controller.showLyrics) {
+        AlertDialog(
+            onDismissRequest = { controller.showLyrics = false },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Текст песни")
+                    Text(
+                        controller.lyricsTrackTitle,
+                        color = pal.textColor.copy(alpha = 0.6f),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (controller.lyricsLoading) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Text("Загружаем текст…")
+                        }
+                    } else if (controller.lyricsError.isNotBlank()) {
+                        Text(controller.lyricsError, color = MaterialTheme.colorScheme.error)
+                    } else {
+                        Text(
+                            controller.lyricsText,
+                            color = pal.textColor,
+                            lineHeight = 22.sp
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { controller.showLyrics = false }) {
+                    Text("Закрыть")
+                }
+            },
+            containerColor = pal.cardColor,
+            titleContentColor = pal.textColor,
+            textContentColor = pal.textColor
+        )
     }
 }
 
