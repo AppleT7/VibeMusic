@@ -272,5 +272,41 @@ fun main() {
     } finally {
         directory.toFile().deleteRecursively()
     }
+    // Playback queue policy: manual navigation, shuffle, repeat-one and repeat-all.
+    check(DesktopPlaybackQueuePolicy.nextIndex(
+        queueSize = 0, currentIndex = -1, shuffle = false,
+        repeatMode = DesktopRepeatMode.ALL, manual = true
+    ) == null) { "An empty queue must not produce a next index" }
+    check(DesktopPlaybackQueuePolicy.nextIndex(
+        queueSize = 3, currentIndex = 1, shuffle = false,
+        repeatMode = DesktopRepeatMode.ONE, manual = false
+    ) == 1) { "Repeat-one must replay the current track on natural completion" }
+    check(DesktopPlaybackQueuePolicy.nextIndex(
+        queueSize = 3, currentIndex = 1, shuffle = false,
+        repeatMode = DesktopRepeatMode.ONE, manual = true
+    ) == 2) { "Manual Next must advance even when repeat-one is enabled" }
+    check(DesktopPlaybackQueuePolicy.nextIndex(
+        queueSize = 3, currentIndex = 2, shuffle = false,
+        repeatMode = DesktopRepeatMode.ALL, manual = true
+    ) == 0) { "Repeat-all must wrap from the last track to the first" }
+    check(DesktopPlaybackQueuePolicy.nextIndex(
+        queueSize = 3, currentIndex = 2, shuffle = false,
+        repeatMode = DesktopRepeatMode.OFF, manual = true
+    ) == null) { "Repeat-off must stop at the end of the queue" }
+    check(DesktopPlaybackQueuePolicy.nextIndex(
+        queueSize = 3, currentIndex = 1, shuffle = true,
+        repeatMode = DesktopRepeatMode.OFF, manual = true, randomIndex = 1
+    ) == 2) { "Shuffle must avoid selecting the current track when alternatives exist" }
+    check(DesktopPlaybackQueuePolicy.nextIndex(
+        queueSize = 1, currentIndex = 0, shuffle = true,
+        repeatMode = DesktopRepeatMode.OFF, manual = false, randomIndex = 0
+    ) == 0) { "A one-item shuffled queue should retain the sole item" }
+    check(DesktopPlaybackQueuePolicy.previousIndex(
+        queueSize = 3, currentIndex = 0, shuffle = false
+    ) == 2) { "Previous should wrap to the last item" }
+    check(DesktopPlaybackQueuePolicy.previousIndex(
+        queueSize = 3, currentIndex = 1, shuffle = true, randomIndex = 1
+    ) == 0) { "Shuffle previous should avoid selecting the current track" }
+
     println("DesktopLibraryStore and sync metadata checks passed.")
 }
