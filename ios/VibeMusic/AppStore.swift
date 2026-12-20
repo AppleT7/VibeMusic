@@ -384,21 +384,18 @@ final class AppStore: ObservableObject {
         if authStep == nil { authStep = .login }
     }
 
-    func completeGoogleOAuth(accessToken: String, refreshToken: String, expiresIn: Int) async {
+    func completeGoogleOAuth(code: String) async {
         authBusy = true
         authError = ""
         defer { authBusy = false }
         do {
-            profile = try await api.completeGoogleOAuth(
-                accessToken: accessToken,
-                refreshToken: refreshToken,
-                expiresIn: expiresIn
-            )
+            profile = try await api.completeGoogleOAuth(code: code)
             completeLogin()
         } catch {
             failGoogleOAuth(error.localizedDescription)
         }
     }
+
 
     func restoreAuth() async {
         guard api.isLoggedIn else {
