@@ -9,6 +9,9 @@ ROOT = Path(__file__).resolve().parents[1]
 desktop = (ROOT / "desktop/src/main/kotlin/com/vibemusic/desktop/ui/ScreensAccountSettings.kt").read_text(encoding="utf-8")
 ios = (ROOT / "ios/VibeMusic/VMAudioEqualizer.swift").read_text(encoding="utf-8")
 pwa = (ROOT / "web-pwa/js/music.js").read_text(encoding="utf-8")
+android = (ROOT / "app/src/main/java/com/vibemusic/app/player/SharedEqPresets.kt").read_text(encoding="utf-8")
+android_ui = (ROOT / "app/src/main/java/com/vibemusic/app/ui/components/EqualizerSheet.kt").read_text(encoding="utf-8")
+android_manager = (ROOT / "app/src/main/java/com/vibemusic/app/player/EqualizerManager.kt").read_text(encoding="utf-8")
 
 source_freqs = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
 profiles = {
@@ -96,6 +99,8 @@ for label, profile in profiles.items():
     require(profile["pwa"] in pwa, f"PWA preset '{label}' is missing or changed")
     require(profile["swift"] in ios, f"iOS preset '{label}' is missing or changed")
 
+    android_values = "gainsDb = listOf(" + ", ".join(f"{value:.1f}f" if value % 1 else f"{value:.0f}f" for value in profile["values"]) + ")"
+    require(android_values in android, f"Android target curve '{label}' is missing or changed")
     match = re.search(
         rf'"{re.escape(label)}" to listOf\(([^)]*)\)',
         desktop,
@@ -109,4 +114,8 @@ for label, profile in profiles.items():
     print(f"PASS: {label} target curve is mapped to Desktop/VLC band centres")
 
 
+require("SharedEqPresets.all.forEach" in android_ui and "EqualizerManager.applySharedEqPreset(preset)" in android_ui,
+        "Android UI must expose the shared profiles without removing its device-specific rows")
+require("SharedEqPresets.mapToFrequencies(preset, frequenciesHz)" in android_manager,
+        "Android must map common profiles to the active hardware band centres")
 print("Cross-platform EQ preset mapping checks passed.")
