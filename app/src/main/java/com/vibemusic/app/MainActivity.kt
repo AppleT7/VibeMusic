@@ -1,6 +1,9 @@
 package com.vibemusic.app
 
 import android.Manifest
+import android.app.DownloadManager
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -144,6 +147,8 @@ import com.vibemusic.app.ui.theme.SpotifySurface
 import com.vibemusic.app.ui.theme.SpotifyTextPrimary
 import com.vibemusic.app.ui.theme.SpotifyTextSecondary
 import com.vibemusic.app.ui.theme.VibeMusicTheme
+import com.vibemusic.app.update.AppUpdateInfo
+import com.vibemusic.app.update.AppUpdateManager
 
 enum class BottomTab(val label: String) {
     HOME("Главная"),
@@ -157,8 +162,74 @@ class MainActivity : ComponentActivity() {
         ViewModelProvider(this)[MainViewModel::class.java]
     }
 
+    private var pendingUpdateDownloadId: Long = -1L
+    private var pendingUpdateInfo: AppUpdateInfo? = null
+    private var updateReceiverRegistered = false
+
+    private val updateDownloadReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != DownloadManager.ACTION_DOWNLOAD_COMPLETE) return
+            val completedId = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
+            if (completedId <= 0L || completedId != pendingUpdateDownloadId) return
+
+            val update = pendingUpdateInfo ?: return
+            val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val downloaded = runCatching {
+                manager.query(DownloadManager.Query().setFilterById(completedId)).use { cursor ->
+                    cursor.moveToFirst() &&
+                        cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) ==
+                        DownloadManager.STATUS_SUCCESSFUL
+                }
+            }.getOrDefault(false)
+
+            if (!downloaded) {
+                activityVm.showMessage("Не удалось загрузить обновление VibeMusic. Попробуйте ещё раз.")
+                pendingUpdateDownloadId = -1L
+                pendingUpdateInfo = null
+                return
+            }
+
+            val apkUri = manager.getUriForDownloadedFile(completedId)
+            if (apkUri == null || !AppUpdateManager.verifyDownloadedFile(this@MainActivity, apkUri, update.sha256)) {
+                activityVm.showMessage("Проверка обновления не пройдена. Установка отменена.")
+                pendingUpdateDownloadId = -1L
+                pendingUpdateInfo = null
+                return
+            }
+
+            pendingUpdateDownloadId = -1L
+            pendingUpdateInfo = null
+            val installIntent = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(apkUri, AppUpdateManager.APK_MIME_TYPE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { startActivity(installIntent) }
+                .onFailure { activityVm.showMessage("Android не смог открыть установщик обновления.") }
+        }
+    }
+
+    fun downloadAndInstallUpdate(update: AppUpdateInfo) {
+        runCatching {
+            pendingUpdateInfo = update
+            pendingUpdateDownloadId = AppUpdateManager.enqueueDownload(this, update)
+            activityVm.showMessage("Загружаем VibeMusic ${update.version}…")
+        }.onFailure {
+            pendingUpdateInfo = null
+            pendingUpdateDownloadId = -1L
+            activityVm.showMessage("Не удалось начать загрузку обновления: ${it.message ?: "ошибка"}")
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val updateFilter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(updateDownloadReceiver, updateFilter, Context.RECEIVER_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(updateDownloadReceiver, updateFilter)
+        }
+        updateReceiverRegistered = true
         enableEdgeToEdge()
         handleWidgetOrTileIntent(intent)
         setContent {
@@ -167,6 +238,14 @@ class MainActivity : ComponentActivity() {
                 VibeMusicRoot(activityVm)
             }
         }
+    }
+
+    override fun onDestroy() {
+        if (updateReceiverRegistered) {
+            runCatching { unregisterReceiver(updateDownloadReceiver) }
+            updateReceiverRegistered = false
+        }
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -236,6 +315,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
     val context = LocalContext.current
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    LaunchedEffect(Unit) {
+        availableUpdate = AppUpdateManager.checkForUpdate(BuildConfig.VERSION_NAME)
+    }
     val uiScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -1665,5 +1748,49 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                 }
             }
         }
+        availableUpdate?.let { update ->
+            AlertDialog(
+                onDismissRequest = { availableUpdate = null },
+                containerColor = Color(0xFF282828),
+                title = { Text("Вышло обновление VibeMusic", color = Color.White) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Доступна версия ${update.version}. Обновление будет загружено прямо в приложении.",
+                            color = Color.White
+                        )
+                        Text(
+                            "После загрузки Android откроет системное подтверждение установки. Ваш аккаунт и локальная медиатека сохранятся.",
+                            color = SpotifyTextSecondary,
+                            fontSize = 12.sp
+                        )
+                        if (update.releaseNotes.isNotBlank()) {
+                            Text(
+                                update.releaseNotes.take(480),
+                                color = SpotifyTextSecondary,
+                                fontSize = 12.sp,
+                                maxLines = 7,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        (context as? MainActivity)?.downloadAndInstallUpdate(update)
+                            ?: vm.showMessage("Не удалось запустить установщик обновления.")
+                        availableUpdate = null
+                    }) {
+                        Text("Обновить", color = SpotifyGreen)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { availableUpdate = null }) {
+                        Text("Позже", color = SpotifyTextSecondary)
+                    }
+                }
+            )
+        }
+
     }
 }
