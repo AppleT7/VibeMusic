@@ -579,3 +579,11 @@ input[type="color"] { width: 42px; height: 34px; padding: 0; border: 1px solid v
   overflow-wrap: anywhere;
 }
 .error-text { color: var(--danger, #f87171); }
+
+.lyrics-hud {
+  position: relative;
+  z-index: 5;
+  max-height: 34vh;
+  overflow: auto;
+  margin: 0 auto 10px;
+}
