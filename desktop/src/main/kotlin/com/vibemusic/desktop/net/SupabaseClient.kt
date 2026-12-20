@@ -641,6 +641,27 @@ class SupabaseClient {
             }
         }
 
+    suspend fun incrementCommunityTrackPlay(
+        url: String,
+        key: String,
+        trackId: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanId = trackId.trim().lowercase()
+            require(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$").matches(cleanId)) {
+                "Некорректный ID community-трека"
+            }
+            val payload = buildJsonObject { put("p_track_id", cleanId) }.toString()
+            val req = Request.Builder()
+                .url("${base(url)}/rest/v1/rpc/increment_community_track_play")
+                .auth(key)
+                .post(payload.toRequestBody(jsonMedia))
+                .build()
+            execute(req)
+            Unit
+        }
+    }
+
     suspend fun publishCommunityTrack(
         url: String, key: String, token: String,
         title: String, artist: String, genre: String, description: String,
