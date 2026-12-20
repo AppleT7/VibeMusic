@@ -34,6 +34,7 @@ import com.vibemusic.desktop.net.DesktopLibrarySyncClient
 import com.vibemusic.desktop.net.EmailDomainValidator
 import com.vibemusic.desktop.net.SupabaseClient
 import com.vibemusic.desktop.net.YtDlpService
+import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -48,7 +49,16 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.decodeFromString
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.awt.Desktop
 import java.io.File
+import java.net.InetSocketAddress
+import java.net.URI
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -68,6 +78,8 @@ data class PlayItem(
 )
 
 class AppController {
+    private val googleOAuthRedirectUri = "http://127.0.0.1:43821/auth/callback"
+    @Volatile private var googleOAuthServer: HttpServer? = null
     private val communityUuidRegex = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
     val prefs = DesktopPrefs()
@@ -979,6 +991,114 @@ class AppController {
                 }
             }.onFailure { onResult(it.message ?: "Ошибка регистрации") }
         }
+    }
+
+    fun startGoogleOAuth() {
+        val cfg = prefs.supabaseConfig()
+        if (!cfg.isConfigured) {
+            notify("Вход через Google временно недоступен. Проверьте подключение Supabase.", true)
+            return
+        }
+
+        googleOAuthServer?.stop(0)
+        googleOAuthServer = null
+        val server = runCatching {
+            HttpServer.create(InetSocketAddress("127.0.0.1", 43821), 0)
+        }.getOrElse {
+            notify("Не удалось открыть локальный адрес авторизации (порт 43821 занят).", true)
+            return
+        }
+
+        val random = SecureRandom()
+        val verifierBytes = ByteArray(32).also { random.nextBytes(it) }
+        val verifier = Base64.getUrlEncoder().withoutPadding().encodeToString(verifierBytes)
+        val challengeBytes = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(StandardCharsets.US_ASCII))
+        val challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(challengeBytes)
+        val stateBytes = ByteArray(24).also { random.nextBytes(it) }
+        val expectedState = Base64.getUrlEncoder().withoutPadding().encodeToString(stateBytes)
+
+        server.createContext("/auth/callback") { exchange ->
+            if (!exchange.remoteAddress.address.isLoopbackAddress) {
+                val forbidden = "Only local callbacks are accepted.".toByteArray(StandardCharsets.UTF_8)
+                exchange.sendResponseHeaders(403, forbidden.size.toLong())
+                exchange.responseBody.use { it.write(forbidden) }
+                return@createContext
+            }
+
+            val params = exchange.requestURI.rawQuery.orEmpty()
+                .split('&')
+                .mapNotNull { part ->
+                    val separator = part.indexOf('=')
+                    if (separator <= 0) null
+                    else URLDecoder.decode(part.substring(0, separator), "UTF-8") to
+                        URLDecoder.decode(part.substring(separator + 1), "UTF-8")
+                }.toMap()
+            val authCode = params["code"].orEmpty()
+            val callbackError = params["error_description"] ?: params["error"]
+            val stateMatches = params["state"] == expectedState
+            val html = if (authCode.isNotBlank() && stateMatches && callbackError.isNullOrBlank()) {
+                "<!doctype html><meta charset=\"utf-8\"><title>VibeMusic</title><h2>Вход выполнен</h2><p>Вернитесь в приложение VibeMusic. Эту вкладку можно закрыть.</p>"
+            } else {
+                "<!doctype html><meta charset=\"utf-8\"><title>VibeMusic</title><h2>Не удалось завершить вход</h2><p>Вернитесь в VibeMusic и повторите попытку.</p>"
+            }
+            val bytes = html.toByteArray(StandardCharsets.UTF_8)
+            exchange.responseHeaders.set("Content-Type", "text/html; charset=utf-8")
+            exchange.responseHeaders.set("Cache-Control", "no-store")
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+
+            if (googleOAuthServer === server) googleOAuthServer = null
+            server.stop(0)
+
+            scope.launch {
+                if (authCode.isBlank() || !stateMatches || !callbackError.isNullOrBlank()) {
+                    busy = false
+                    busyLabel = ""
+                    notify(callbackError ?: "Проверка OAuth state не прошла. Запустите вход ещё раз.", true)
+                    return@launch
+                }
+                busy = true
+                busyLabel = "Завершаем вход через Google…"
+                supabase.exchangeGoogleOAuthCode(cfg.url, cfg.anonKey, authCode, verifier)
+                    .onSuccess { applySession(it) }
+                    .onFailure { notify(it.message ?: "Не удалось выполнить вход через Google", true) }
+                busy = false
+                busyLabel = ""
+            }
+        }
+
+        server.start()
+        googleOAuthServer = server
+        val redirect = URLEncoder.encode(googleOAuthRedirectUri, "UTF-8")
+        val oauthUrl = "${cfg.url.trimEnd('/')}/auth/v1/authorize" +
+            "?provider=google&redirect_to=$redirect" +
+            "&code_challenge=$challenge&code_challenge_method=s256" +
+            "&state=$expectedState&prompt=select_account"
+        try {
+            Desktop.getDesktop().browse(URI(oauthUrl))
+            notify("Завершите вход через Google в браузере…")
+        } catch (error: Exception) {
+            server.stop(0)
+            googleOAuthServer = null
+            notify("Не удалось открыть браузер: ${error.message ?: "ошибка запуска"}", true)
+            return
+        }
+
+        scope.launch {
+            delay(5 * 60 * 1000L)
+            if (googleOAuthServer === server) {
+                server.stop(0)
+                googleOAuthServer = null
+                busy = false
+                busyLabel = ""
+                notify("Время ожидания входа через Google истекло. Попробуйте ещё раз.", true)
+            }
+        }
+    }
+
+    fun stopGoogleOAuthServer() {
+        googleOAuthServer?.stop(0)
+        googleOAuthServer = null
     }
 
     fun loginStart(email: String, password: String, onResult: (String?) -> Unit) {
