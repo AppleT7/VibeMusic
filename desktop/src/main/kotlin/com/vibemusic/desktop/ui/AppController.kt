@@ -128,6 +128,8 @@ class AppController {
     var queue by mutableStateOf<List<PlayItem>>(emptyList())
     var queueIndex by mutableStateOf(-1)
     var resolvingId by mutableStateOf<String?>(null)
+    var sleepTimerMinutes by mutableStateOf(0)
+    private var sleepTimerJob: Job? = null
 
     var showLyrics by mutableStateOf(false)
     var lyricsLoading by mutableStateOf(false)
@@ -981,6 +983,37 @@ class AppController {
     }
 
     fun togglePlay() = audio.togglePlayPause()
+
+    fun cycleSleepTimer() {
+        val presets = listOf(0, 15, 30, 60)
+        val currentIndex = presets.indexOf(sleepTimerMinutes).coerceAtLeast(0)
+        val next = presets[(currentIndex + 1) % presets.size]
+
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        sleepTimerMinutes = next
+        if (next == 0) {
+            notify("Таймер сна выключен")
+            return
+        }
+
+        notify("Таймер сна: $next мин")
+        sleepTimerJob = scope.launch {
+            delay(next * 60_000L)
+            if (sleepTimerMinutes == next) {
+                audio.pause()
+                sleepTimerMinutes = 0
+                sleepTimerJob = null
+                notify("Таймер сна: воспроизведение остановлено")
+            }
+        }
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        sleepTimerMinutes = 0
+    }
 
     fun next() {
         if (queue.isEmpty()) return
