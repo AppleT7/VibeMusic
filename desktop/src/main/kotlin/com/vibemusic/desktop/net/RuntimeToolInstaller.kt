@@ -125,7 +125,7 @@ object RuntimeToolInstaller {
         ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
-                val normalized = entry.name.replace('\\\', '/')
+                val normalized = entry.name.replace(92.toChar(), '/')
                 val segments = normalized.split('/').filter { it.isNotBlank() && it != "." }
                 val binIndex = segments.indexOf("bin")
                 val filename = segments.lastOrNull().orEmpty()
@@ -162,7 +162,7 @@ object RuntimeToolInstaller {
         TarArchiveInputStream(XZCompressorInputStream(BufferedInputStream(FileInputStream(archive)))).use { tar ->
             while (true) {
                 val entry = tar.nextTarEntry ?: break
-                val normalized = entry.name.replace('\\\', '/')
+                val normalized = entry.name.replace(92.toChar(), '/')
                 if (!entry.isDirectory && normalized.endsWith("/bin/ffmpeg")) {
                     FileOutputStream(destination).use { output -> tar.copyTo(output) }
                     found = true
@@ -177,10 +177,10 @@ object RuntimeToolInstaller {
 
     private fun checksumFor(manifest: String, asset: String): String {
         val line = manifest.lineSequence().firstOrNull { row ->
-            val parts = row.trim().split(Regex("\\\\s+"), limit = 2)
+            val parts = row.trim().split(Regex("""\s+"""), limit = 2)
             parts.size == 2 && parts[1].trimStart('*').substringAfterLast('/') == asset
         } ?: error("В официальном манифесте не найдена контрольная сумма $asset")
-        return line.trim().split(Regex("\\\\s+"), limit = 2).first()
+        return line.trim().split(Regex("""\s+"""), limit = 2).first()
     }
 
     private fun downloadText(url: String, maxBytes: Int): String {
