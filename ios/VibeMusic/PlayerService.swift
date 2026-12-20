@@ -148,6 +148,9 @@ final class PlayerService: NSObject, ObservableObject {
 
     func playIndex(_ target: Int, autoplay: Bool = true) async {
         guard target >= 0, target < queue.count else { return }
+        playbackAttempt += 1
+        let thisAttempt = playbackAttempt
+        countedPlaybackAttempt = -1
         index = target
         let track = queue[target]
         current = track
@@ -157,7 +160,7 @@ final class PlayerService: NSObject, ObservableObject {
         do {
             let urlString = try await ITunesAPI.resolveStream(for: track)
             // Ignore resolution if user already selected another track.
-            guard let cur = current, cur.id == track.id else { return }
+            guard let cur = current, cur.id == track.id, playbackAttempt == thisAttempt else { return }
             guard let url = URL(string: urlString) else { throw vmError("Некорректная ссылка на аудио") }
             if target < queue.count && queue[target].id == track.id && queue[target].streamUrl.isEmpty {
                 queue[target].streamUrl = urlString
@@ -165,8 +168,6 @@ final class PlayerService: NSObject, ObservableObject {
             current?.streamUrl = urlString
             let item = AVPlayerItem(url: url)
             player.replaceCurrentItem(with: item)
-            playbackAttempt += 1
-            countedPlaybackAttempt = -1
             player.defaultRate = Float(speed)
             isLoading = false
             if autoplay {
@@ -178,8 +179,11 @@ final class PlayerService: NSObject, ObservableObject {
             updateNowPlayingInfo(forceArtwork: true)
             onTrackChanged?(current)
         } catch {
+            guard playbackAttempt == thisAttempt, current?.id == track.id else { return }
             isLoading = false
             isPlaying = false
+            // Do not leave the previous queue item playing under the newly selected title.
+            player.pause()
             updateNowPlayingInfo()
         }
     }
@@ -317,7 +321,7 @@ final class PlayerService: NSObject, ObservableObject {
         let actuallyPlaying = player.timeControlStatus == .playing
         if actuallyPlaying {
             isPlaying = true
-            if countedPlaybackAttempt != playbackAttempt, let current {
+            if !isLoading, countedPlaybackAttempt != playbackAttempt, let current {
                 // Count only after AVPlayer reports .playing. A pause/resume or repeat-one
                 // remains in the same attempt and cannot increment the community counter again.
                 countedPlaybackAttempt = playbackAttempt
