@@ -38,9 +38,9 @@ require("item.audioMix = equalizer.mix" in service,
 require("VMAudioEqualizer.makeAudioMix" in service,
         "the native player must create the EQ audio mix")
 require("activeEqualizerStates.forEach { $0.update(gains:" in service,
- require(service.count("playbackAttempt == thisAttempt") >= 4,
-        "every async stream/EQ preparation boundary must reject stale playback attempts, including reselecting the same track")
         "live UI changes must reach every audio-track processing state")
+require(service.count("playbackAttempt == thisAttempt") >= 4,
+        "every async stream/EQ preparation boundary must reject stale playback attempts, including reselecting the same track")
 require("equalizer.states.forEach {" in service and "$0.update(gains: equalizerBands, enabled: equalizerEnabled)" in service,
         "EQ changes made during async audio-mix setup must be applied before attaching the new item")
 require("states: [VMAudioEQTapState]" in eq and "let state = VMAudioEQTapState(gains: gains, enabled: enabled)" in eq,
