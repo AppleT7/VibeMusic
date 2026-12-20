@@ -274,7 +274,6 @@ fun ChartsScreen(c: AppController, pal: VibePalette) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        Spacer(Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
