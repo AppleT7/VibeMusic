@@ -142,6 +142,10 @@
     }
 
     function enqueue(mutation) {
+      // Device-local audio references must never enter the account sync outbox.
+      if ((mutation && mutation.track && mutation.track.localFileId) ||
+          (mutation && mutation.item && mutation.item.localFileId) ||
+          (mutation && mutation.event && mutation.event.localFileId)) return false;
       let userId;
       try { userId = currentUser(); } catch (_) { return false; }
       if (!mutation || !ENTITY_TYPES.has(mutation.entityType)) return false;
