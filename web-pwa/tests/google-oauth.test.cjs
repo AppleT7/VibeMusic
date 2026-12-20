@@ -14,16 +14,20 @@ test('PWA exposes Google OAuth in the account form and routes the click', () => 
   assert.match(app, /VM\.startGoogleOAuth\(\)/);
 });
 
-test('PWA Google OAuth uses Supabase Auth and a same-origin callback', () => {
+test('PWA Google OAuth uses PKCE and a same-origin callback', () => {
   assert.match(supa, /searchParams\.set\('provider', 'google'\)/);
+  assert.match(supa, /searchParams\.set\('code_challenge', challenge\)/);
+  assert.match(supa, /searchParams\.set\('code_challenge_method', 's256'\)/);
   assert.match(supa, /window\.location\.origin \+ window\.location\.pathname/);
   assert.match(supa, /\/auth\/v1\/authorize/);
 });
 
-test('PWA consumes and removes OAuth tokens before completing login', () => {
+test('PWA exchanges the one-time authorization code and removes it from browser history', () => {
   assert.match(supa, /VM\.consumeGoogleOAuthCallback = async/);
-  assert.match(supa, /api\('\/auth\/v1\/user', \{ auth: false, token: accessToken \}\)/);
+  assert.match(supa, /\/auth\/v1\/token\?grant_type=pkce/);
+  assert.match(supa, /auth_code: code, code_verifier: verifier/);
   assert.match(supa, /window\.history\.replaceState/);
   assert.match(app, /VM\.consumeGoogleOAuthCallback\(\)/);
   assert.match(app, /VM\.app\.afterLogin\(\)/);
+  assert.doesNotMatch(supa, /window\.location\.hash.*access_token/);
 });
