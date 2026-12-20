@@ -17,6 +17,20 @@ ANON_KEY = os.environ.get("SUPABASE_STAGING_ANON_KEY", "").strip()
 NONEXISTENT_TRACK_ID = "00000000-0000-0000-0000-000000000000"
 
 
+def is_rate_limit_response(error: urllib.error.HTTPError) -> bool:
+    """Distinguish a real threshold rejection from fail-closed missing-IP 429."""
+    try:
+        payload = json.loads(error.read().decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    return (
+        error.code == 429
+        and isinstance(payload, dict)
+        and payload.get("code") == "PGRST"
+        and str(payload.get("message", "")).startswith("Too many community play-count requests")
+    )
+
+
 def main() -> int:
     if not ANON_KEY:
         raise SystemExit("SUPABASE_STAGING_ANON_KEY is required for the protected staging HTTP smoke test")
@@ -32,9 +46,8 @@ def main() -> int:
     if not ANON_KEY.startswith("sb_publishable_"):
         headers["Authorization"] = f"Bearer {ANON_KEY}"
 
-    # A missing CF-Connecting-IP also fails closed with 429. Require the
-    # first request to succeed so that such a configuration error cannot be
-    # mistaken for a working rate limit. Then request 61 must be rejected.
+    # A previous run may already have exhausted this runner's fixed IP bucket.
+    # Accept only the explicit rate-limit message, never the missing-IP 429.
     first_request = urllib.request.Request(url, data=payload, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(first_request, timeout=20) as response:
@@ -44,9 +57,12 @@ def main() -> int:
             if body and json.loads(body) is not None:
                 raise RuntimeError("nonexistent track unexpectedly returned a counter value")
     except urllib.error.HTTPError as error:
+        if is_rate_limit_response(error):
+            print("Staging PostgREST HTTP smoke test passed (trusted IP was already at the guest threshold)")
+            return 0
         raise SystemExit(
             "Staging smoke test could not pass its first guest request "
-            f"(HTTP {error.code}); check CF-Connecting-IP and retry after the next five-minute bucket"
+            f"(HTTP {error.code}); verify CF-Connecting-IP and the response format"
         ) from None
     except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as error:
         raise SystemExit(
@@ -63,14 +79,15 @@ def main() -> int:
                 if body and json.loads(body) is not None:
                     raise RuntimeError("nonexistent track unexpectedly returned a counter value")
         except urllib.error.HTTPError as error:
-            # Do not print request headers, response bodies, or credentials.
-            if error.code == 429:
-                print("Staging PostgREST rate-limit smoke test passed (first request allowed, request "
-                      f"{attempt} rejected with HTTP 429; no track rows changed)")
+            if is_rate_limit_response(error):
+                print(
+                    "Staging PostgREST HTTP smoke test passed "
+                    f"(first request allowed; request {attempt} returned the expected HTTP 429)"
+                )
                 return 0
             raise SystemExit(
                 f"Staging community play-count smoke test failed on request {attempt}: "
-                f"HTTP {error.code}"
+                f"HTTP {error.code} or unexpected error payload"
             ) from None
         except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as error:
             raise SystemExit(
@@ -79,9 +96,6 @@ def main() -> int:
             ) from None
 
     raise SystemExit("Staging rate limiter did not return HTTP 429 by guest request 61")
-
-    print(f"Staging PostgREST rate-limit smoke test passed (HTTP 429 on guest request {blocked_at}; no track rows changed)")
-    return 0
 
 
 if __name__ == "__main__":
