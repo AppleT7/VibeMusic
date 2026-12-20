@@ -1322,7 +1322,9 @@ class AppController {
         googleOAuthServer = server
         busy = true
         busyLabel = "Ожидаем подтверждение Google в браузере…"
-        val redirect = URLEncoder.encode(callbackRoute.redirectUri, "UTF-8")
+        val brandedReturn = "https://applet7.github.io/VibeMusic/?vm_desktop_callback=" +
+            URLEncoder.encode(callbackRoute.redirectUri, "UTF-8")
+        val redirect = URLEncoder.encode(brandedReturn, "UTF-8")
         val oauthUrl = "${cfg.url.trimEnd('/')}/auth/v1/authorize" +
             "?provider=google&redirect_to=$redirect" +
             "&code_challenge=$challenge&code_challenge_method=s256" +
