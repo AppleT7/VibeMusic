@@ -53,6 +53,7 @@ final class AppStore: ObservableObject {
 
     // Cross-platform lyrics viewer backed by LRCLIB.
     @Published var showLyrics: Bool = false
+    @Published var showEqualizer: Bool = false
     @Published var lyricsLoading: Bool = false
     @Published var lyricsText: String = ""
     @Published var lyricsError: String? = nil
@@ -1156,7 +1157,11 @@ final class AppStore: ObservableObject {
             player.cycleSpeed()
             showToast("Скорость: \(vmSpeedText(player.speed))")
         case "EQUALIZER":
-            showToast("Эквалайзер доступен в Android и desktop версии")
+            guard player.current != nil else {
+                showToast("Сначала запустите трек")
+                return
+            }
+            showEqualizer = true
         case "OUTPUT":
             showToast("Вывод звука: наушники / AirPlay через Пункт управления")
         case "SLEEP":
