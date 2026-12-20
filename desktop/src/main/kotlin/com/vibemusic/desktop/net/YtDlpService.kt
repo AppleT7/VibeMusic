@@ -137,16 +137,16 @@ class YtDlpService {
     suspend fun downloadAudio(
         webpageUrl: String,
         outputDir: File,
-        format: String = "mp3",
+        format: String = "best",
         titleHint: String = ""
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val tool = findYtDlp() ?: error("yt-dlp не найден")
+            val tool = findYtDlp() ?: RuntimeToolInstaller.ensureYtDlp()
             outputDir.mkdirs()
-            val ffmpeg = findFfmpeg()
-            if (format == "mp3" && ffmpeg == null) {
-                error("Для конвертации в MP3 нужен ffmpeg. Установите ffmpeg или выберите формат m4a")
-            }
+            val requestedFormat = format.trim().lowercase()
+            val convertFormat = requestedFormat in setOf("mp3", "m4a", "aac", "wav", "flac", "opus")
+            // Original source audio does not require FFmpeg; install it only for conversion.
+            val ffmpeg = if (convertFormat) findFfmpeg() ?: RuntimeToolInstaller.ensureFfmpeg() else null
             val safeHint = titleHint.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(60).ifBlank { "track" }
             val template = File(outputDir, "$safeHint [%(id)s].%(ext)s").absolutePath
             val args = buildList {
@@ -157,9 +157,13 @@ class YtDlpService {
                 add("--retries"); add("2")
                 add("--fragment-retries"); add("2")
                 add("--extractor-retries"); add("1")
-                add("-x")
-                add("--audio-format"); add(format)
-                add("--audio-quality"); add("0")
+                if (convertFormat) {
+                    add("-x")
+                    add("--audio-format"); add(requestedFormat)
+                    add("--audio-quality"); add("0")
+                } else {
+                    add("-f"); add("bestaudio[ext=m4a]/bestaudio/best")
+                }
                 add("-o"); add(template)
                 add("--print"); add("after_move:filepath")
                 if (ffmpeg != null) {
