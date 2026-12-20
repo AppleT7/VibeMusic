@@ -275,6 +275,56 @@ class AppController {
         scanLibrary()
     }
 
+    fun importAudioFiles(files: List<File>) {
+        val supported = setOf("mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "wma", "aiff", "aif")
+        val selected = files.filter { it.isFile && it.extension.lowercase() in supported }
+        if (selected.isEmpty()) {
+            notify("Выберите аудиофайлы: MP3, WAV, FLAC, M4A, AAC, OGG или OPUS.", true)
+            return
+        }
+        scope.launch {
+            busy = true
+            busyLabel = "Импортируем аудио…"
+            val imported = withContext(Dispatchers.IO) {
+                val dir = DesktopAppPaths.importDir
+                selected.mapNotNull { source ->
+                    runCatching {
+                        val canonicalSource = source.canonicalFile
+                        if (!canonicalSource.exists() || !canonicalSource.canRead()) {
+                            error("Файл недоступен: ${source.name}")
+                        }
+                        val directTarget = File(dir, canonicalSource.name)
+                        if (canonicalSource == directTarget.canonicalFile) {
+                            directTarget
+                        } else {
+                            var target = directTarget
+                            var suffix = 2
+                            while (target.exists()) {
+                                val stem = canonicalSource.nameWithoutExtension
+                                val ext = canonicalSource.extension
+                                target = File(dir, "$stem ($suffix)" + if (ext.isBlank()) "" else ".$ext")
+                                suffix++
+                            }
+                            canonicalSource.copyTo(target, overwrite = false)
+                            target
+                        }
+                    }.getOrNull()
+                }
+            }
+            if (imported.isNotEmpty()) {
+                updateSettings { current ->
+                    current.copy(musicFolders = (current.musicFolders + DesktopAppPaths.importDir.absolutePath).distinct())
+                }
+                library = withContext(Dispatchers.IO) { LibraryScanner.scan(settings.musicFolders) }
+                notify("Импортировано аудиофайлов: ${imported.size}")
+            } else {
+                notify("Не удалось импортировать выбранные файлы", true)
+            }
+            busy = false
+            busyLabel = ""
+        }
+    }
+
     fun scanLibrary(silent: Boolean = false) {
         val folders = settings.musicFolders
         if (folders.isEmpty()) {
