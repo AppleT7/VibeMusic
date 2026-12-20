@@ -289,7 +289,7 @@
       const data = await discoveryRequest({
         action: 'resolve', provider: 'soundcloud', trackId: String(track.providerTrackId),
       });
-      if (!data || !/^https?:\\/\\//i.test(String(data.streamUrl || ''))) {
+      if (!data || !String(data.streamUrl || '').startsWith('https://')) {
         throw new Error('SoundCloud не предоставил поток для этого трека');
       }
       track.streamUrl = data.streamUrl;
