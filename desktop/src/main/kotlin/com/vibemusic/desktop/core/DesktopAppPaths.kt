@@ -24,4 +24,11 @@ object DesktopAppPaths {
 
     val defaultDownloadDir: File
         get() = File(homeDir, if (staging) "VibeMusic-Staging" else "VibeMusic")
+
+    /** Visible user library location; never hidden under .vibemusic so scanner can index it. */
+    val importDir: File
+        get() = File(defaultDownloadDir, "Imported").apply { mkdirs() }
+
+    val toolsDir: File
+        get() = File(appDataDir, "tools").apply { mkdirs() }
 }
