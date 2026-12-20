@@ -85,7 +85,7 @@ def main() -> int:
         except urllib.error.HTTPError as error:
             if is_rate_limit_response(error):
                 print(
-                    "{TARGET_NAME} PostgREST HTTP smoke test passed "
+                    f"{TARGET_NAME} PostgREST HTTP smoke test passed "
                     f"(first request allowed; request {attempt} returned the expected HTTP 429)"
                 )
                 return 0
