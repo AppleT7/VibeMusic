@@ -12,7 +12,7 @@ test('PWA lyrics are loaded from LRCLIB for the selected track', () => {
   assert.match(music, /VM\.toggleLyrics = async/);
   assert.match(music, /https:\/\/lrclib\.net\/api\/search\?q=/);
   assert.match(music, /track\.artist.*track\.title/);
-  assert.match(music, /syncedLyrics \|\| row\.plainLyrics/);
+  assert.match(music, /result\.syncedLyrics \|\| result\.plainLyrics/);
 });
 
 test('PWA lyrics loading is tied to the selected track and reports missing/error states', () => {
