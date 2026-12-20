@@ -43,7 +43,10 @@ test('service worker cache version changes when its shell is updated', () => {
 });
 test('Supabase deployment config is network-first with cached offline fallback', () => {
   assert.ok(serviceWorker.includes("if (sameOrigin && url.pathname.endsWith('/config.js'))"));
-  assert.match(serviceWorker, /fetch\(req, \{ cache: 'no-store' \}\)[\s\S]*?\.catch\(\(\) => caches\.match\(req\)\)/);
+  assert.match(
+    serviceWorker,
+    /fetch\(req, \{ cache: 'no-store' \}\)[\s\S]*?\.catch\(async \(\) => \{[\s\S]*?activeCache\.match\(req\)/
+  );
 });
 
 test('failed shell pre-cache rejects installation instead of activating a partial worker', () => {
