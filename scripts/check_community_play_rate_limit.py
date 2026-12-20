@@ -7,6 +7,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SQL = (ROOT / "supabase/migrations/20261220135131_community_play_rate_limit.sql").read_text(
     encoding="utf-8"
 )
+RLS_SQL = (ROOT / "supabase/migrations/20261220135422_community_play_rate_limit_rls.sql").read_text(
+    encoding="utf-8"
+)
 
 
 def require(condition: bool, message: str) -> None:
@@ -48,5 +51,9 @@ require("alter role authenticator" in SQL
 require("delete from private.community_play_rate_limits" in SQL
         and "updated_at < v_now - interval '24 hours'" in SQL,
         "expired pseudonymous rate-limit keys must be pruned")
+
+require("alter table private.community_play_rate_limit_secret enable row level security" in RLS_SQL
+        and "alter table private.community_play_rate_limits enable row level security" in RLS_SQL,
+        "both private rate-limit tables must have RLS enabled")
 
 print("Community play-rate-limit static checks passed")
