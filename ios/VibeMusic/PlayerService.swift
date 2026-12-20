@@ -181,7 +181,9 @@ final class PlayerService: NSObject, ObservableObject {
                 activeEqualizerState = equalizer.mix == nil ? nil : eqState
                 equalizerMessage = equalizer.message
             } catch {
-                // EQ failure must never prevent ordinary playback.
+                // EQ failure must never prevent ordinary playback. Ignore a
+                // failure that belongs to a track the user has already replaced.
+                guard let selected = current, selected.id == track.id else { return }
                 activeEqualizerState = nil
                 equalizerMessage = "Эквалайзер недоступен для этого аудио."
             }
