@@ -16,7 +16,7 @@ HOOK_SQL = (ROOT / "supabase/migrations/20261220135554_community_play_rate_limit
 TRUSTED_IP_SQL = (ROOT / "supabase/migrations/20261220140213_community_play_rate_limit_trusted_ip_header.sql").read_text(
     encoding="utf-8"
 )
-ERROR_FIELDS_SQL = (ROOT / "supabase/migrations/20261220223628_community_play_rate_limit_pgrst_error_fields.sql").read_text(
+PT429_SQL = (ROOT / "supabase/migrations/20261220223947_community_play_rate_limit_pt429_status.sql").read_text(
     encoding="utf-8"
 )
 # Ignore explanatory SQL comments when checking which request headers executable code reads.
@@ -63,11 +63,9 @@ require("v_headers ->> 'cf-connecting-ip'" in TRUSTED_IP_EXECUTABLE
         and "x-forwarded-for" not in TRUSTED_IP_EXECUTABLE,
         "guest limits must use Cloudflare connection IP and never trust client-supplied X-Forwarded-For")
 
-require(ERROR_FIELDS_SQL.count("'code', 'PGRST'") == 2
-        and ERROR_FIELDS_SQL.count("'details',") == 2
-        and ERROR_FIELDS_SQL.count("'hint',") == 2
-        and ERROR_FIELDS_SQL.count("'status', 429") == 2,
-        "both pre-request rejection paths must return complete PostgREST JSON with HTTP 429")
+require(PT429_SQL.count("raise sqlstate 'PT429'") == 2
+        and "raise sqlstate 'PGRST'" not in PT429_SQL,
+        "both rate-limit rejection paths must use PostgREST's direct HTTP 429 SQLSTATE")
 require("if v_count_5m > v_limit_5m or v_count_1h > v_limit_1h then" in HOOK_SQL
         and "status', 429" in HOOK_SQL,
         "excess requests must be rejected with HTTP 429")
