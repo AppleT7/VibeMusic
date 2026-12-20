@@ -94,6 +94,12 @@ def sync_versions(root: Path) -> tuple[str, int]:
         "iOS build number",
     )
     replace_once(
+        root / "ios/VibeMusic/AppConfig.swift",
+        r'^( *static let appVersion *= *)"[^"]+" *$',
+        rf'\g<1>"{version}"',
+        "iOS runtime app version",
+    )
+    replace_once(
         root / "web-pwa/js/util.js",
         r"^(\s*VM\.APP_VERSION\s*=\s*)'[^']+';\s*$",
         rf"\g<1>'{version}';",

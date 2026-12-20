@@ -3,7 +3,7 @@ import Foundation
 /// Build/runtime configuration. Values come from Info.plist (injected at build time
 /// from repository secrets) or from UserDefaults overrides set in-app.
 enum AppConfig {
-    static let appVersion = "1.2.2"
+    static let appVersion = "1.2.3"
     static let supportTelegramURL = URL(string: "https://t.me/VAYRO012")!
     static let donateURL = URL(string: "https://boosty.to/vibemusic")!
     static let authCallback = "vibemusic://auth/callback"
