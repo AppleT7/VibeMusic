@@ -66,6 +66,33 @@
          <div class="track-list">${history.map((track, i) => trackRowLocal(track, 'history', i, '')).join('')}</div>`
       : `<div class="empty"><div class="big">◷</div><div>История появится после начала воспроизведения.</div></div>`;
 
+    const localFiles = Array.isArray(VM.state.localAudioFiles) ? VM.state.localAudioFiles : [];
+    const localFilesContent = `<div class="stack">
+        <div class="row wrap between">
+          <div class="grow">
+            <h3>Файлы на устройстве</h3>
+            <p class="note">${localFiles.length} аудиофайлов сохранено офлайн в этом браузере</p>
+          </div>
+          <button class="btn primary small" type="button" data-action="local-audio-import">${icon('plus')} Добавить файлы</button>
+        </div>
+        <input id="local-audio-picker" type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.aif,.aiff,.webm" multiple hidden>
+        ${VM.state.localAudioLoading ? '<div class="spinner"></div>' : ''}
+        ${VM.state.localAudioError ? `<div class="alert error">${esc(VM.state.localAudioError)}</div>` : ''}
+        ${localFiles.length ? `<div class="track-list">${localFiles.map((track, index) => `<div class="track-row">
+          <div class="artwork">${icon('music')}</div>
+          <div class="track-meta">
+            <div class="track-title">${esc(track.title || 'Без названия')}</div>
+            <div class="track-artist">${esc(track.artist || 'Локальный файл')}</div>
+            <div class="track-sub">${track.durationMs ? VM.fmtDuration(track.durationMs) : 'Файл хранится на этом устройстве'}</div>
+          </div>
+          <div class="track-actions">
+            <button class="icon-btn" type="button" data-action="local-audio-remove" data-local-file-id="${esc(track.localFileId || '')}" aria-label="Удалить файл">${icon('trash')}</button>
+            <button class="play-mini" type="button" data-action="local-audio-play" data-index="${index}" aria-label="Слушать">${icon('play')}</button>
+          </div>
+        </div>`).join('')}</div>` : `<div class="empty"><div class="big">♫</div><div>Выберите аудиофайлы с устройства. Они сохранятся здесь и будут доступны без интернета.</div></div>`}
+        <p class="note">Аудиофайлы остаются в IndexedDB этого браузера и не отправляются в аккаунт или облачную синхронизацию. Очистка данных сайта удалит эту локальную медиатеку.</p>
+      </div>`;
+
     return `<div class="stack">
       <div class="section-head">
         <div><h1>Моя музыка</h1><p class="note" style="margin-top:4px">Сохранено на этом устройстве</p></div>
@@ -81,10 +108,11 @@
         ${tabButton('favorites', 'Избранное', favorites.length + legacyCount)}
         ${tabButton('playlists', 'Плейлисты', playlists.length)}
         ${tabButton('history', 'История', history.length)}
+        ${tabButton('local', 'Файлы', localFiles.length)}
       </div>
-      ${tab === 'favorites' ? favoritesContent : (tab === 'playlists' ? playlistsContent : historyContent)}
+      ${tab === 'favorites' ? favoritesContent : (tab === 'playlists' ? playlistsContent : (tab === 'history' ? historyContent : localFilesContent))}
       ${tab === 'favorites' && legacyCount ? `<p class="note">Сохранены ${legacyCount} старых отметок избранного. В прежней версии хранились только ID треков, поэтому названия и обложки для них восстановить автоматически нельзя. Новые отметки сохраняются полностью.</p>` : ''}
-      <p class="note">Локальная библиотека сохраняется и работает офлайн. Синхронизация доступна вручную для треков с проверенным ID провайдера; аудиофайлы и временные ссылки не загружаются. Файлы аудио PWA пока не скачивает.</p>
+      <p class="note">Локальная библиотека сохраняется и работает офлайн. Синхронизация доступна вручную для треков с проверенным ID провайдера; аудиофайлы и временные ссылки не загружаются. Локальные аудиофайлы доступны во вкладке «Файлы».</p>
     </div>`;
   };
 })();
