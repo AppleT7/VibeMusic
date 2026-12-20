@@ -7,6 +7,8 @@ ROOT = Path(__file__).resolve().parents[1]
 controller = (ROOT / "desktop/src/main/kotlin/com/vibemusic/desktop/ui/AppController.kt").read_text(encoding="utf-8")
 settings = (ROOT / "desktop/src/main/kotlin/com/vibemusic/desktop/ui/ScreensAccountSettings.kt").read_text(encoding="utf-8")
 prefs = (ROOT / "desktop/src/main/kotlin/com/vibemusic/desktop/core/Prefs.kt").read_text(encoding="utf-8")
+build = (ROOT / "desktop/build.gradle.kts").read_text(encoding="utf-8")
+release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
 
 
 def require(condition: bool, message: str) -> None:
@@ -20,6 +22,11 @@ require("AppBuildInfo.supabaseUrl.trim().trimEnd('/')" in controller,
         "reset must use the URL embedded in this build")
 require("AppBuildInfo.supabaseAnonKey.trim()" in controller,
         "reset must restore the build's publishable/anon key")
+require('rootLocal.getProperty("supabase.url")' in build and 'rootLocal.getProperty("supabase.anonKey")' in build,
+        "Desktop build must embed server values from local.properties")
+require("supabase.url=" + "$" + "{{ secrets.SUPABASE_URL }}" in release and
+        "supabase.anonKey=" + "$" + "{{ secrets.SUPABASE_ANON_KEY }}" in release,
+        "release workflow must populate local.properties from GitHub secrets")
 require("updateSettings { it.copy(supabaseUrl = url, supabaseAnonKey = key) }" in controller,
         "reset must persist both server fields")
 require("confirmBackendReset" in settings and "restoreBundledSupabaseConfig()" in settings,
