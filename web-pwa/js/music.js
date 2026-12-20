@@ -285,18 +285,30 @@
     if (track.streamUrl) return track.streamUrl;
     const key = track.id || (track.title + '|' + track.artist);
     if (resolveCache.has(key)) { track.streamUrl = resolveCache.get(key); return track.streamUrl; }
-    const results = await VM.searchItunes(track.title + ' ' + track.artist);
-    const norm = (s) => String(s || '').toLowerCase().replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^a-zа-я0-9 ]/gi, '').trim();
-    const tTitle = norm(track.title).slice(0, 12);
-    const tArtist = norm(track.artist).split(' ')[0] || '';
-    let match = results.find((r) => r.streamUrl && tTitle && norm(r.title).slice(0, 12) === tTitle);
-    if (!match) match = results.find((r) => r.streamUrl && tArtist && norm(r.artist).includes(tArtist));
-    if (!match) match = results.find((r) => r.streamUrl);
-    if (!match) throw new Error('Не удалось найти аудио для трека «' + track.title + '»');
-    resolveCache.set(key, match.streamUrl);
-    track.streamUrl = match.streamUrl;
-    if (!track.artworkUrl && match.artworkUrl) track.artworkUrl = match.artworkUrl;
-    return match.streamUrl;
+    if (track.provider === 'soundcloud' && track.providerTrackId) {
+      const data = await discoveryRequest({
+        action: 'resolve', provider: 'soundcloud', trackId: String(track.providerTrackId),
+      });
+      if (!data || !/^https?:\\/\\//i.test(String(data.streamUrl || ''))) {
+        throw new Error('SoundCloud не предоставил поток для этого трека');
+      }
+      track.streamUrl = data.streamUrl;
+      track.title = data.title || track.title;
+      track.artist = data.artist || track.artist;
+      track.durationMs = Number(data.durationMs || track.durationMs || 0);
+      track.webpageUrl = data.webpageUrl || track.webpageUrl;
+      track.artworkUrl = data.artworkUrl || track.artworkUrl;
+      track.canDownload = data.canDownload === true;
+      track.downloadUrl = data.canDownload === true ? (data.downloadUrl || '') : '';
+      resolveCache.set(key, track.streamUrl);
+      return track.streamUrl;
+    }
+    if (track.provider === 'youtube' || track.provider === 'youtube_music') {
+      throw new Error('YouTube нужно воспроизводить через официальный плеер. Откройте источник.');
+    }
+    throw new Error(track.isPreview
+      ? 'Источник предоставляет только короткое превью.'
+      : 'Источник не предоставил прямой аудиопоток для этого трека.');
   };
 
   VM.normalizeCommunityTrack = (t) => {
