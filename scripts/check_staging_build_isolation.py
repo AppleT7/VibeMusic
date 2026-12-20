@@ -15,6 +15,8 @@ DESKTOP_MAIN = (ROOT / "desktop/src/main/kotlin/com/vibemusic/desktop/Main.kt").
 IOS_PROJECT = (ROOT / "ios/project.yml").read_text(encoding="utf-8")
 IOS_PLIST = (ROOT / "ios/VibeMusic/Info.plist").read_text(encoding="utf-8")
 WORKFLOW = (ROOT / ".github/workflows/library-sync-staging.yml").read_text(encoding="utf-8")
+RELEASE_WORKFLOW = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+ANDROID_STRINGS = (ROOT / "app/src/main/res/values/strings.xml").read_text(encoding="utf-8")
 
 checks = {
     "Android staging variant is registered with the Kotlin DSL": 'create("staging")' in ANDROID,
@@ -38,6 +40,10 @@ checks = {
     "Desktop AppImage uses the selected distribution name": 'File(mainDir, "app/$appDistributionName")' in DESKTOP and 'File(outDir, "$appDistributionName.AppDir")' in DESKTOP,
     "iOS app display name is supplied from a build setting": 'VM_APP_DISPLAY_NAME: "VibeMusic"' in IOS_PROJECT and '<string>$(VM_APP_DISPLAY_NAME)</string>' in IOS_PLIST,
     "Android workflow builds the isolated staging variant": ":app:assembleStaging" in WORKFLOW and ":app:testStagingUnitTest" in WORKFLOW,
+    "Production Android app label remains VibeMusic": '<string name="app_name">VibeMusic</string>' in ANDROID_STRINGS and "VibeMusic STAGING" not in ANDROID_STRINGS,
+    "Public Android release packages only the production release/debug variant": "gradle assembleRelease" in RELEASE_WORKFLOW and "gradle assembleDebug" in RELEASE_WORKFLOW and "gradle assembleStaging" not in RELEASE_WORKFLOW,
+    "Public Desktop release does not enable the staging identity": "gradle -PvibemusicStaging=true" not in RELEASE_WORKFLOW,
+    "Public iOS release keeps the production display name": 'VM_APP_DISPLAY_NAME: "VibeMusic"' in IOS_PROJECT and "VM_APP_DISPLAY_NAME=" not in RELEASE_WORKFLOW,
     "Desktop workflow explicitly enables staging identity": "gradle -PvibemusicStaging=true" in WORKFLOW,
     "iOS workflow uses a separate staging bundle ID": "PRODUCT_BUNDLE_IDENTIFIER=com.vibemusic.ios.staging" in WORKFLOW,
     "PWA workflow pins the staging Supabase project": "aoajubarqgzoyfnaavhf.supabase.co" in WORKFLOW and "Refusing to build PWA for a non-staging Supabase project" in WORKFLOW,
