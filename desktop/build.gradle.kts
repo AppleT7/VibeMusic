@@ -74,6 +74,9 @@ dependencies {
     implementation("net.jthink:jaudiotagger:3.0.1")
     // Pure-Java MP3 fallback if VLC is not installed.
     implementation("com.googlecode.soundlibs:jlayer:1.0.1.4")
+    // Streamed archive extraction for checksum-verified per-user FFmpeg tool setup.
+    implementation("org.apache.commons:commons-compress:1.28.0")
+    implementation("org.tukaani:xz:1.13")
 }
 
 compose.desktop {
