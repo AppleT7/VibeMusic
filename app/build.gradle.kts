@@ -33,7 +33,7 @@ android {
         applicationId = "com.vibemusic.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
+        versionCode = 1002002
         versionName = "1.2.2"
 
         ndk {
