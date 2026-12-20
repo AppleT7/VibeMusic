@@ -5,9 +5,12 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+  pull_request:
+    branches: [main]
 
 jobs:
   build-android:
+    if: github.event_name != 'pull_request' || github.head_ref == 'release/v1.2.2-windows-runtime-packaging'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -88,6 +91,7 @@ jobs:
           generate_release_notes: true
 
   build-windows:
+    if: github.event_name != 'pull_request' || github.head_ref == 'release/v1.2.2-windows-runtime-packaging'
     runs-on: windows-latest
     permissions:
       contents: write
@@ -204,6 +208,7 @@ jobs:
             dist/*.exe
 
   build-linux:
+    if: github.event_name != 'pull_request' || github.head_ref == 'release/v1.2.2-windows-runtime-packaging'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -272,6 +277,7 @@ jobs:
             dist/*.AppImage
 
   build-ios:
+    if: github.event_name != 'pull_request' || github.head_ref == 'release/v1.2.2-windows-runtime-packaging'
     runs-on: macos-latest
     permissions:
       contents: write
