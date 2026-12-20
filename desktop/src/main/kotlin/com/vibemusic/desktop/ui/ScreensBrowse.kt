@@ -429,7 +429,9 @@ private fun OnlineRow(track: OnlineTrack, c: AppController, pal: VibePalette) {
                 c.toggleFavorite(track)
             }
             Spacer(Modifier.width(8.dp))
-            if (track.canDownload || track.provider == "youtube" || track.source.startsWith("YouTube / yt-dlp")) {\n                ActionButton("Скачать", pal) { c.downloadOnline(track) }\n            }
+            if (track.canDownload || track.provider == "youtube" || track.source.startsWith("YouTube / yt-dlp")) {
+                ActionButton("Скачать", pal) { c.downloadOnline(track) }
+            }
         }
     }
 }
