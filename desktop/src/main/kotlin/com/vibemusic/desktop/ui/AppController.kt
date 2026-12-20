@@ -571,12 +571,11 @@ class AppController {
             } else {
                 val config = prefs.supabaseConfig()
                 if (config.isConfigured) {
-                    discovery.search(config, query).recoverCatching { error ->
-                        notify("Мульти-поиск недоступен, использую резервный каталог: ${error.message}", true)
-                        charts.searchItunes(query).getOrThrow()
-                    }
+                    discovery.search(config, query)
                 } else {
-                    charts.searchItunes(query)
+                    Result.failure(IllegalStateException(
+                        "Мульти-поиск не настроен. Проверьте подключение Supabase в параметрах приложения."
+                    ))
                 }
             }
             result.onSuccess { onlineResults = it }
