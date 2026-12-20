@@ -23,6 +23,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Sync release version across platforms
+        run: python scripts/sync_release_version.py
+
       - name: Validate required Supabase config
         shell: bash
         env:
@@ -99,6 +107,14 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Sync release version across platforms
+        run: python scripts/sync_release_version.py
 
       - name: Validate required Supabase config
         shell: bash
@@ -239,6 +255,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Sync release version across platforms
+        run: python scripts/sync_release_version.py
+
       - name: Validate required Supabase config
         shell: bash
         env:
@@ -300,6 +324,14 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Sync release version across platforms
+        run: python scripts/sync_release_version.py
 
       - name: Validate required Supabase config
         shell: bash
@@ -374,6 +406,14 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Sync release version across platforms
+        run: python scripts/sync_release_version.py
 
       - name: Resolve release tag
         id: release
