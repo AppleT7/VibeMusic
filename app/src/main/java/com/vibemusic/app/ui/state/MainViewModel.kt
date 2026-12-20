@@ -105,12 +105,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch { socialRepository.updateNowPlayingIfEnabled(track) }
         },
         onGenuinePlayQualified = { track ->
+            // Keep the longer listen qualification for local listening history.
             if (track.id > 0) {
                 viewModelScope.launch { repository.markPlayed(track.id) }
             }
-
-            // Community plays are counted only after the PlayerController's genuine-listen
-            // threshold is reached, not when the user merely taps a track or when audio fails.
+        },
+        onPlaybackConfirmed = { track ->
+            // Match Desktop, iOS and PWA: count once when the player confirms actual playback,
+            // not after Android's separate 15–30 second local-history threshold.
             val communityLocalId = communityLocalIdFromPlaybackRemoteId(track.remoteId)
             if (communityLocalId != null) {
                 val communityTrack = communityTracks.value.firstOrNull { it.id == communityLocalId }
