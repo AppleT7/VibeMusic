@@ -428,7 +428,8 @@
     const track = list[idx];
     if (VM.player.current && VM.player.current.id === track.id && VM.player.current === track) { VM.togglePlay(); return; }
     if (VM.player.current && VM.player.current.id === track.id) { VM.togglePlay(); return; }
-    if (!track.streamUrl && track.webpageUrl) {
+    if (!track.streamUrl && track.webpageUrl &&
+        track.provider !== 'soundcloud' && track.provider !== 'youtube' && track.provider !== 'youtube_music') {
       VM.openLink(track.webpageUrl);
       VM.toast('Открываю источник трека');
       return;
