@@ -1,5 +1,6 @@
 package com.vibemusic.desktop.ui
 
+import com.vibemusic.desktop.core.DesktopRepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -37,6 +38,9 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.VolumeUp
@@ -558,6 +562,31 @@ fun NowPlayingBar(controller: AppController, pal: VibePalette) {
                             controller.setRate(next)
                         }
                     )
+                    IconButton(
+                        onClick = { controller.toggleShuffle() },
+                        enabled = queue.size > 1
+                    ) {
+                        Icon(
+                            Icons.Default.Shuffle,
+                            contentDescription = "Перемешивание",
+                            tint = if (controller.shuffle) pal.accentColor else pal.textColor.copy(alpha = 0.75f)
+                        )
+                    }
+                    IconButton(
+                        onClick = { controller.cycleRepeat() },
+                        enabled = queue.isNotEmpty()
+                    ) {
+                        Icon(
+                            if (controller.repeatMode == DesktopRepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                            contentDescription = when (controller.repeatMode) {
+                                DesktopRepeatMode.ALL -> "Повтор всей очереди"
+                                DesktopRepeatMode.ONE -> "Повтор одного трека"
+                                DesktopRepeatMode.OFF -> "Повтор выключен"
+                            },
+                            tint = if (controller.repeatMode == DesktopRepeatMode.OFF)
+                                pal.textColor.copy(alpha = 0.55f) else pal.accentColor
+                        )
+                    }
                 }
                 ActionButton(
                     text = "Текст",

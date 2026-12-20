@@ -11,6 +11,8 @@ import com.vibemusic.desktop.core.CommunityTrack
 import com.vibemusic.desktop.core.DesktopPrefs
 import com.vibemusic.desktop.core.DesktopAppPaths
 import com.vibemusic.desktop.core.DesktopSettings
+import com.vibemusic.desktop.core.DesktopPlaybackQueuePolicy
+import com.vibemusic.desktop.core.DesktopRepeatMode
 import com.vibemusic.desktop.core.DesktopLibraryData
 import com.vibemusic.desktop.core.DesktopLibraryStore
 import com.vibemusic.desktop.core.DesktopLibraryIds
@@ -127,6 +129,8 @@ class AppController {
 
     var queue by mutableStateOf<List<PlayItem>>(emptyList())
     var queueIndex by mutableStateOf(-1)
+    var shuffle by mutableStateOf(false)
+    var repeatMode by mutableStateOf(DesktopRepeatMode.ALL)
     var resolvingId by mutableStateOf<String?>(null)
     var sleepTimerMinutes by mutableStateOf(0)
     var sleepTimerStopAtEndOfTrack by mutableStateOf(false)
@@ -178,15 +182,8 @@ class AppController {
         audio.setVolume(settings.volume)
         audio.setEqualizer(settings.eqBands, 0f, settings.eqEnabled)
         audio.setOnTrackFinished {
-            if (sleepTimerStopAtEndOfTrack) {
-                sleepTimerStopAtEndOfTrack = false
-                sleepTimerMinutes = 0
-                sleepTimerJob?.cancel()
-                sleepTimerJob = null
-                notify("Таймер сна: остановлено в конце трека")
-            } else {
-                next()
-            }
+            // VLC callbacks can arrive on a native thread; update Compose state on Main.
+            scope.launch { handleTrackFinished() }
         }
         scope.launch {
             audio.state.collectLatest { st ->
@@ -995,6 +992,46 @@ class AppController {
 
     fun togglePlay() = audio.togglePlayPause()
 
+    private fun handleTrackFinished() {
+        if (sleepTimerStopAtEndOfTrack) {
+            sleepTimerStopAtEndOfTrack = false
+            sleepTimerMinutes = 0
+            sleepTimerJob?.cancel()
+            sleepTimerJob = null
+            notify("Таймер сна: остановлено в конце трека")
+            return
+        }
+
+        val nextIndex = DesktopPlaybackQueuePolicy.nextIndex(
+            queueSize = queue.size,
+            currentIndex = queueIndex,
+            shuffle = shuffle,
+            repeatMode = repeatMode,
+            manual = false
+        )
+        if (nextIndex != null) playFromQueue(nextIndex)
+    }
+
+    fun toggleShuffle() {
+        shuffle = !shuffle
+        notify(if (shuffle) "Перемешивание включено" else "Перемешивание выключено")
+    }
+
+    fun cycleRepeat() {
+        repeatMode = when (repeatMode) {
+            DesktopRepeatMode.ALL -> DesktopRepeatMode.ONE
+            DesktopRepeatMode.ONE -> DesktopRepeatMode.OFF
+            DesktopRepeatMode.OFF -> DesktopRepeatMode.ALL
+        }
+        notify(
+            when (repeatMode) {
+                DesktopRepeatMode.ALL -> "Повтор всей очереди"
+                DesktopRepeatMode.ONE -> "Повтор одного трека"
+                DesktopRepeatMode.OFF -> "Повтор выключен"
+            }
+        )
+    }
+
     fun cycleSleepTimer() {
         // Tap cycle: off → 15 → 30 → 60 → stop at end of current track → off.
         val presets = listOf(0, 15, 30, 60, -1)
@@ -1035,15 +1072,27 @@ class AppController {
     }
 
     fun next() {
-        if (queue.isEmpty()) return
-        val nextIndex = if (queueIndex + 1 < queue.size) queueIndex + 1 else 0
+        val nextIndex = DesktopPlaybackQueuePolicy.nextIndex(
+            queueSize = queue.size,
+            currentIndex = queueIndex,
+            shuffle = shuffle,
+            repeatMode = repeatMode,
+            manual = true
+        ) ?: return
         playFromQueue(nextIndex)
     }
 
     fun previous() {
-        if (queue.isEmpty()) return
-        val prev = if (queueIndex - 1 >= 0) queueIndex - 1 else queue.lastIndex
-        playFromQueue(prev)
+        if (audio.state.value.positionMs > 3_000L) {
+            audio.seekTo(0L)
+            return
+        }
+        val previousIndex = DesktopPlaybackQueuePolicy.previousIndex(
+            queueSize = queue.size,
+            currentIndex = queueIndex,
+            shuffle = shuffle
+        ) ?: return
+        playFromQueue(previousIndex)
     }
 
     fun downloadOnline(track: OnlineTrack) {
