@@ -45,6 +45,9 @@ require("v_limit_5m := 60" in HOOK_SQL and "v_limit_1h := 300" in HOOK_SQL,
         "guest limits must be 60 requests per five minutes and 300 per hour")
 require("v_limit_5m := 120" in HOOK_SQL and "v_limit_1h := 600" in HOOK_SQL,
         "authenticated limits must be 120 requests per five minutes and 600 per hour")
+require("v_headers ->> 'cf-connecting-ip'" in HOOK_SQL
+        and "x-forwarded-for" not in HOOK_SQL,
+        "guest limits must use Cloudflare connection IP and never trust client-supplied X-Forwarded-For")
 require("if v_count_5m > v_limit_5m or v_count_1h > v_limit_1h then" in HOOK_SQL
         and "status', 429" in HOOK_SQL,
         "excess requests must be rejected with HTTP 429")
