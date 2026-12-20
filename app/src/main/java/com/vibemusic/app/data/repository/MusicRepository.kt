@@ -236,9 +236,10 @@ class MusicRepository(
                 updated
             }
 
-            // Pass 2: Prefer keeping LOCAL tracks (so MediaStoreScanner never re-imports them!) and non-variation titles
+            // Pass 2: Keep real media ahead of cloud-only metadata. This also protects
+            // exact remote-ID duplicates, not just fuzzy title/artist matches.
             val sorted = cleanedAll.sortedWith(
-                compareByDescending<TrackEntity> { it.source == TrackSource.LOCAL }
+                compareByDescending<TrackEntity> { deduplicationSourcePriority(it.source) }
                     .thenByDescending { !TrackMetadataCleaner.hasVariationTag(it.title) }
                     .thenByDescending { !it.artworkUri.isNullOrBlank() }
                     .thenByDescending { it.isFavorite }
