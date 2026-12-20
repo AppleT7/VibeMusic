@@ -217,6 +217,9 @@ async function searchSoundCloud(query: string): Promise<any[]> {
     if (policy === "SNIP" || monetization === "SUB_HIGH_TIER" || (duration > 0 && fullDuration > duration + 15000)) continue;
     const user = item?.user || {};
     const artist = clean(user?.username, 180) || "SoundCloud";
+    const artistPrefix = artist.toLocaleLowerCase("ru") + " - ";
+    const displayTitle = titleRaw.toLocaleLowerCase("ru").startsWith(artistPrefix)
+      ? titleRaw.slice(artistPrefix.length).trim() : titleRaw;
     const transcodings = item?.media?.transcodings;
     let streamUrl = "";
     // Resolve only the first few visible results; do not make a search fan out
@@ -246,7 +249,7 @@ async function searchSoundCloud(query: string): Promise<any[]> {
       ? rawDownloadUrl + (rawDownloadUrl.includes("?") ? "&" : "?") + "client_id=" + encodeURIComponent(clientId)
       : "";
     out.push(sourceResult({
-      id: "sc:" + id, providerTrackId: String(id), title: titleRaw, artist, durationMs: duration,
+      id: "sc:" + id, providerTrackId: String(id), title: displayTitle || titleRaw, artist, durationMs: duration,
       artworkUrl: clean(item?.artwork_url || user?.avatar_url, 1200).replace("-large.", "-t500x500."),
       streamUrl, webpageUrl: permalink, source: "SoundCloud · " + artist,
       provider: "soundcloud", isPreview: false,
@@ -256,7 +259,7 @@ async function searchSoundCloud(query: string): Promise<any[]> {
   return out;
 }
 async function resolveSoundCloudTrack(trackId: string): Promise<any> {
-  if (!/^\\d{1,20}$/.test(trackId)) throw new Error("Некорректный ID SoundCloud");
+  if (!/^\d{1,20}$/.test(trackId)) throw new Error("Некорректный ID SoundCloud");
   const clientId = await getSoundCloudClientId();
   const item = await getJson("https://api-v2.soundcloud.com/tracks/" + encodeURIComponent(trackId) + "?client_id=" + encodeURIComponent(clientId), { "User-Agent": "Mozilla/5.0" });
   const titleRaw = clean(item?.title, 220);
