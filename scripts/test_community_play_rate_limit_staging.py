@@ -19,8 +19,7 @@ NONEXISTENT_TRACK_ID = "00000000-0000-0000-0000-000000000000"
 
 def main() -> int:
     if not ANON_KEY:
-        print("SKIP: SUPABASE_STAGING_ANON_KEY is not configured in this CI environment")
-        return 0
+        raise SystemExit("SUPABASE_STAGING_ANON_KEY is required for the protected staging HTTP smoke test")
 
     url = f"{STAGING_URL}/rest/v1/rpc/increment_community_track_play"
     payload = json.dumps({"p_track_id": NONEXISTENT_TRACK_ID}).encode("utf-8")
