@@ -45,3 +45,14 @@ test('Supabase deployment config is network-first with cached offline fallback',
   assert.ok(serviceWorker.includes("if (sameOrigin && url.pathname.endsWith('/config.js'))"));
   assert.match(serviceWorker, /fetch\(req, \{ cache: 'no-store' \}\)[\s\S]*?\.catch\(\(\) => caches\.match\(req\)\)/);
 });
+
+test('failed shell pre-cache rejects installation instead of activating a partial worker', () => {
+  const installStart = serviceWorker.indexOf("self.addEventListener('install'");
+  const activateStart = serviceWorker.indexOf("self.addEventListener('activate'", installStart);
+  assert.ok(installStart >= 0 && activateStart > installStart, 'install and activate handlers must exist');
+
+  const installHandler = serviceWorker.slice(installStart, activateStart);
+  assert.match(installHandler, /cache\.addAll\(SHELL_ASSETS/);
+  assert.match(installHandler, /\.then\(\(\) => self\.skipWaiting\(\)\)/);
+  assert.doesNotMatch(installHandler, /\.catch\(/);
+});
