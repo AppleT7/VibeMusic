@@ -39,7 +39,7 @@ async function request(url: string, init: RequestInit = {}, timeoutMs = 6500): P
   }
 }
 async function getText(url: string, headers: Record<string, string> = {}, timeoutMs = 6500): Promise<string> {
-  const response = await request(url, { headers });
+  const response = await request(url, { headers }, timeoutMs);
   if (!response.ok) throw new Error("HTTP " + response.status);
   return await response.text();
 }
@@ -82,6 +82,7 @@ function sourceResult(input: Record<string, unknown>) {
     webpageUrl: clean(input.webpageUrl, 1500),
     source: clean(input.source, 60),
     provider: clean(input.provider, 32),
+    providerTrackId: clean(input.providerTrackId, 512),
     isPreview: input.isPreview === true,
     canDownload: input.canDownload === true && typeof input.downloadUrl === "string" && /^https:\/\//i.test(input.downloadUrl),
     downloadUrl: input.canDownload === true ? clean(input.downloadUrl, 2000) : ""
@@ -93,7 +94,7 @@ async function searchItunes(query: string): Promise<any[]> {
   return (Array.isArray(data?.results) ? data.results : []).map((r: any) => {
     const id = String(r?.trackId ?? "");
     return sourceResult({
-      id: "itunes:" + (id || r?.previewUrl || clean(r?.trackName)),
+      id: "itunes:" + (id || r?.previewUrl || clean(r?.trackName)), providerTrackId: id,
       title: r?.trackName, artist: r?.artistName, album: r?.collectionName,
       durationMs: r?.trackTimeMillis, artworkUrl: String(r?.artworkUrl100 ?? "").replace("100x100", "400x400"),
       streamUrl: r?.previewUrl, webpageUrl: r?.trackViewUrl, source: "iTunes · превью 30 сек",
@@ -114,7 +115,7 @@ function parseYtm(raw: any): any[] {
     const duration = parts.find((x: string) => /^\d{1,2}:\d{2}(:\d{2})?$/.test(x)) || "";
     const others = parts.filter((x: string) => x !== duration && !/^(song|track|video|трек|видео)$/i.test(x));
     out.push(sourceResult({
-      id: "ytm:" + videoId, title, artist: others[0] || "YouTube Music", album: others[1] || "",
+      id: "ytm:" + videoId, providerTrackId: videoId, title, artist: others[0] || "YouTube Music", album: others[1] || "",
       durationMs: parseDuration(duration), artworkUrl: bestThumb(renderer),
       webpageUrl: "https://music.youtube.com/watch?v=" + encodeURIComponent(videoId),
       source: "YouTube Music", provider: "youtube_music", isPreview: false, canDownload: false
@@ -166,7 +167,7 @@ function parseYoutube(raw: any): any[] {
     const durationMs = parseDuration(durationText);
     if (durationMs > 20 * 60 * 1000) continue;
     out.push(sourceResult({
-      id: "youtube:" + id, title, artist: artist || "YouTube", durationMs, artworkUrl: thumb,
+      id: "youtube:" + id, providerTrackId: id, title, artist: artist || "YouTube", durationMs, artworkUrl: thumb,
       webpageUrl: "https://www.youtube.com/watch?v=" + encodeURIComponent(id),
       source: "YouTube · открыть видео", provider: "youtube", isPreview: false, canDownload: false
     }));
