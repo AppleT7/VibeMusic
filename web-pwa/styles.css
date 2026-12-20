@@ -557,3 +557,25 @@ input[type="color"] { width: 42px; height: 34px; padding: 0; border: 1px solid v
 .collection-tabs .chip { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .collection-tabs .chip span { opacity: .7; font-variant-numeric: tabular-nums; }
 .collection-playlist { display: flex; flex-direction: column; gap: 4px; }
+
+
+/* Player lyrics */
+.lyrics-panel {
+  width: min(100%, 620px);
+  margin: 14px auto 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  text-align: left;
+}
+.lyrics-text {
+  margin: 12px 0 0;
+  color: var(--text);
+  font: inherit;
+  font-size: .94rem;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.error-text { color: var(--danger, #f87171); }
