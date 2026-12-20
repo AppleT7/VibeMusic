@@ -7,14 +7,17 @@ const pwaRoot = path.resolve(__dirname, '..');
 const music = fs.readFileSync(path.join(pwaRoot, 'js', 'music.js'), 'utf8');
 const app = fs.readFileSync(path.join(pwaRoot, 'js', 'app.js'), 'utf8');
 
-test('each new PWA queue selection gets its own playback attempt', () => {
-  assert.match(music, /playAttempt:\s*0/);
+test('each PWA selection is isolated from stale async stream resolutions', () => {
+  assert.match(music, /selectionAttempt:\s*0/);
+  assert.match(music, /const selectionAttempt = \+\+player\.selectionAttempt/);
+  assert.match(music, /player\.selectionAttempt !== selectionAttempt/);
   assert.match(music, /const playAttempt = \+\+player\.playAttempt/);
-  assert.match(music, /player\.playAttempt !== playAttempt/);
+  assert.match(music, /player\.activeTrackId = track\.id/);
 });
 
-test('community plays are sent only after an actual audio play event', () => {
-  assert.match(music, /a\.addEventListener\('play'/);
+test('community plays are sent only after the browser reports actual playback', () => {
+  assert.match(music, /a\.addEventListener\('playing'/);
+  assert.match(music, /player\.activeTrackId === player\.current\.id/);
   assert.match(app, /VM\.onTrackPlay = \(track\) =>/);
   assert.match(app, /track\.provider !== 'community'/);
   assert.match(app, /lastCommunityCountedPlayAttempt/);
