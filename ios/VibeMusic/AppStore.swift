@@ -752,9 +752,20 @@ final class AppStore: ObservableObject {
         if let url = URL(string: track.streamUrl), url.isFileURL,
            let folder = try? localAudioDirectory(),
            url.standardizedFileURL.path.hasPrefix(folder.standardizedFileURL.path + "/") {
+            player.removeTrackFromQueue(id: id)
             try? FileManager.default.removeItem(at: url)
         }
-        if player.current?.id == id { player.pause() }
+
+        // Remove local-only references from the visible collection too. The
+        // resulting persistCollection call has no sync mutations: this file
+        // never had a provider ID and is not part of cloud library sync.
+        favorites.remove(id)
+        favoriteTracks.removeAll { $0.id == id }
+        for playlistIndex in playlists.indices {
+            playlists[playlistIndex].tracks.removeAll { $0.id == id }
+        }
+        playHistory.removeAll { $0.track.id == id }
+        _ = persistCollection()
         persistLocalAudioTracks()
         showToast("Локальный файл удалён")
     }
