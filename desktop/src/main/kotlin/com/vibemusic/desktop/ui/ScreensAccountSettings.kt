@@ -648,13 +648,17 @@ fun CustomizationScreen(c: AppController, pal: VibePalette) {
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // The shared profile curves use 31–16000 Hz. VLC has fixed
+                    // centres at 60, 170, 310, 600, 1000, 3000, 6000, 12000,
+                    // 14000 and 16000 Hz, so these values are log-frequency
+                    // interpolations of the same target curves used by PWA/iOS.
                     val presets = mapOf(
                         "Ровный" to List(10) { 0f },
-                        "Бас" to listOf(5f, 4f, 3f, 1f, 0f, 0f, 0f, 0f, 1f, 1f),
-                        "Меньше баса" to listOf(-5f, -4f, -3f, -1f, 0f, 0f, 0f, 0f, 0f, 0f),
-                        "Вокал" to listOf(-2f, -1f, 0f, 2f, 4f, 4f, 2f, 0f, -1f, -2f),
-                        "Рок" to listOf(4f, 3f, -1f, -3f, -1f, 2f, 4f, 4f, 2f, 2f),
-                        "Высокие" to listOf(-1f, -1f, -1f, 0f, 0f, 1f, 2f, 3f, 4f, 5f)
+                        "Бас" to listOf(4f, 2.1f, 0.7f, 0f, 0f, 0f, 0.6f, 1f, 1f, 1f),
+                        "Меньше баса" to listOf(-4f, -2.1f, -0.7f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+                        "Вокал" to listOf(-1f, 0.9f, 2.6f, 4f, 4f, 0.8f, -0.6f, -1.6f, -1.8f, -2f),
+                        "Рок" to listOf(3f, -1.9f, -2.4f, -0.2f, 2f, 4f, 2.8f, 2f, 2f, 2f),
+                        "Высокие" to listOf(-1f, -0.6f, 0f, 0.3f, 1f, 2.6f, 3.6f, 4.6f, 4.8f, 5f)
                     )
                     presets.forEach { (name, values) ->
                         ActionButton(name, pal) {
