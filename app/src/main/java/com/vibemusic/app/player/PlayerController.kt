@@ -56,6 +56,7 @@ class PlayerController(
     private val prefs: AppPreferences,
     private val onTrackStarted: (TrackEntity) -> Unit,
     private val onGenuinePlayQualified: (TrackEntity) -> Unit = {},
+    private val onPlaybackConfirmed: (TrackEntity) -> Unit = {},
     private val onTrackSessionFinished: (track: TrackEntity, listenedMs: Long, completed: Boolean) -> Unit = { _, _, _ -> },
     private val onNeedFallbackTrack: (current: TrackEntity?, forward: Boolean) -> Unit = { _, _ -> }
 ) {
@@ -66,6 +67,11 @@ class PlayerController(
     private val trackMap = mutableMapOf<String, TrackEntity>()
 
     private var activeSessionTrack: TrackEntity? = null
+    private var activeSessionMediaId: String? = null
+    private var activeSessionQueueIndex: Int = -1
+    private var nextPlaybackAttempt: Long = 0L
+    private var activePlaybackAttempt: Long = 0L
+    private val playbackStartGate = PlaybackStartGate()
     private var activeSessionPlayStartElapsedMs: Long = 0L
     private var activeSessionAccumulatedMs: Long = 0L
     private var activeSessionPlayCounted: Boolean = false
@@ -145,6 +151,7 @@ class PlayerController(
                     if (activeSessionPlayStartElapsedMs == 0L) {
                         activeSessionPlayStartElapsedMs = now
                     }
+                    reportPlaybackStartedIfNeeded(mc)
                 } else {
                     if (activeSessionPlayStartElapsedMs > 0L) {
                         activeSessionAccumulatedMs += (now - activeSessionPlayStartElapsedMs).coerceAtLeast(0L)
@@ -159,14 +166,21 @@ class PlayerController(
                 if (autoEnded) {
                     sleepTimer.onTrackEndedIfNeeded()
                 }
-                flushActiveListenSession(completed = autoEnded)
                 pendingSeekTargetMs = -1L
                 _uiState.value = _uiState.value.copy(loopPointAMs = null, loopPointBMs = null)
                 syncFromPlayer(mc)
-                mediaItem?.mediaId?.let { id ->
-                    val tr = trackMap[id] ?: mediaItemToTrack(mediaItem)
-                    startActiveListenSession(tr, mc.isPlaying)
-                    onTrackStarted(tr)
+                if (mediaItem == null) {
+                    flushActiveListenSession(completed = autoEnded)
+                } else {
+                    val id = mediaItem.mediaId
+                    val queueIndex = mc.currentMediaItemIndex
+                    if (activeSessionMediaId != id || activeSessionQueueIndex != queueIndex) {
+                        flushActiveListenSession(completed = autoEnded)
+                        val tr = trackMap[id] ?: mediaItemToTrack(mediaItem)
+                        startActiveListenSession(tr, mc.isPlaying, id, queueIndex)
+                        onTrackStarted(tr)
+                    }
+                    reportPlaybackStartedIfNeeded(mc)
                 }
             }
 
@@ -188,11 +202,28 @@ class PlayerController(
         })
     }
 
-    private fun startActiveListenSession(track: TrackEntity, currentlyPlaying: Boolean) {
+    private fun startActiveListenSession(
+        track: TrackEntity,
+        currentlyPlaying: Boolean,
+        mediaId: String,
+        queueIndex: Int
+    ) {
         activeSessionTrack = track
+        activeSessionMediaId = mediaId
+        activeSessionQueueIndex = queueIndex
+        activePlaybackAttempt = ++nextPlaybackAttempt
         activeSessionAccumulatedMs = 0L
         activeSessionPlayCounted = false
         activeSessionPlayStartElapsedMs = if (currentlyPlaying) SystemClock.elapsedRealtime() else 0L
+    }
+
+    private fun reportPlaybackStartedIfNeeded(mc: MediaController) {
+        val track = activeSessionTrack ?: return
+        val mediaId = activeSessionMediaId ?: return
+        if (!mc.isPlaying || mc.currentMediaItem?.mediaId != mediaId) return
+        if (playbackStartGate.shouldReport(activePlaybackAttempt, isPlaying = true)) {
+            onPlaybackConfirmed(track)
+        }
     }
 
     private fun flushActiveListenSession(completed: Boolean) {
@@ -205,6 +236,9 @@ class PlayerController(
         val listened = activeSessionAccumulatedMs
         val wasQualified = activeSessionPlayCounted
         activeSessionTrack = null
+        activeSessionMediaId = null
+        activeSessionQueueIndex = -1
+        activePlaybackAttempt = 0L
         activeSessionAccumulatedMs = 0L
         activeSessionPlayCounted = false
         val dur = prev.durationMs.coerceAtLeast(_uiState.value.durationMs)
@@ -324,14 +358,16 @@ class PlayerController(
             trackMap[key] = track
             trackToMediaItem(key, track)
         }
+        val selectedTrack = playableTracks[safeIndex]
+        startActiveListenSession(selectedTrack, currentlyPlaying = false, mediaItems[safeIndex].mediaId, safeIndex)
         mc.volume = 1.0f
         mc.setMediaItems(mediaItems, safeIndex, 0L)
         mc.prepare()
-        mc.play()
         _uiState.value = _uiState.value.copy(loopPointAMs = null, loopPointBMs = null)
         syncFromPlayer(mc)
-        startActiveListenSession(playableTracks[safeIndex], true)
-        onTrackStarted(playableTracks[safeIndex])
+        onTrackStarted(selectedTrack)
+        mc.play()
+        reportPlaybackStartedIfNeeded(mc)
     }
 
     fun smartShufflePlay(tracks: List<TrackEntity>) {
