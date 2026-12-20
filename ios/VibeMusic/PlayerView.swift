@@ -44,6 +44,43 @@ struct PlayerView: View {
         .sheet(item: $shareTrack) { track in
             ShareTrackSheet(track: track).environmentObject(store)
         }
+        .sheet(isPresented: $store.showLyrics) {
+            NavigationStack {
+                Group {
+                    if store.lyricsLoading {
+                        ProgressView("Загружаем текст…")
+                            .tint(store.theme.accentColor)
+                    } else if let error = store.lyricsError {
+                        ContentUnavailableView(
+                            "Текст недоступен",
+                            systemImage: "quote.bubble",
+                            description: Text(error)
+                        )
+                    } else {
+                        ScrollView {
+                            Text(store.lyricsText)
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundColor(store.theme.textColor)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                                .padding(18)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(store.theme.bgColor)
+                .navigationTitle(store.lyricsTrackTitle)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Готово") { store.showLyrics = false }
+                            .foregroundColor(store.theme.accentColor)
+                    }
+                }
+            }
+            .preferredColorScheme(.dark)
+            .presentationDetents([.medium, .large])
+        }
     }
 
     private var background: some View {
