@@ -1958,17 +1958,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun completeGoogleOAuth(accessToken: String, refreshToken: String) {
+    fun completeGoogleOAuth(authCode: String) {
         viewModelScope.launch {
             _isSocialLoading.value = true
             _socialError.value = null
-            socialRepository.completeGoogleOAuth(accessToken, refreshToken)
+            socialRepository.completeGoogleOAuth(authCode)
                 .onSuccess {
                     _pendingConfirmationEmail.value = null
                     val pub = accountState.value.publicId
-                    _messages.tryEmit("Почта подтверждена! Вход выполнен${if (pub.isNotBlank()) " ($pub)" else ""}")
+                    _messages.tryEmit("Вход через Google выполнен${if (pub.isNotBlank()) " ($pub)" else ""}")
                 }
-                .onFailure { err -> _socialError.value = err.localizedMessage ?: "Ошибка подтверждения входа" }
+                .onFailure { err -> _socialError.value = err.localizedMessage ?: "Ошибка входа через Google" }
             _isSocialLoading.value = false
         }
     }
