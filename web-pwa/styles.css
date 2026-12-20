@@ -589,6 +589,9 @@ input[type="color"] { width: 42px; height: 34px; padding: 0; border: 1px solid v
 }
 
 /* PWA 10-band equalizer */
+.eq-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px; }
+.eq-preset-btn { min-height: 30px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-size: .72rem; font-weight: 700; cursor: pointer; }
+.eq-preset-btn:hover, .eq-preset-btn:focus-visible { border-color: var(--accent); color: var(--accent); outline: none; }
 .eq-panel { width: min(100%, 720px); }
 .eq-enable { margin: 12px 0 6px; }
 .eq-bands { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px 8px; margin-top: 14px; }
