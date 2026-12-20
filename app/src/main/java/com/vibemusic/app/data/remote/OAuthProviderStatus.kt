@@ -22,3 +22,15 @@ internal fun interpretOAuthProviderStatus(
             "Supabase не вернул статус внешнего OAuth-провайдера."
         )
 }
+internal fun formatOAuthProviderProbeError(provider: String, error: Throwable): String {
+    val detail = when (error) {
+        is java.net.UnknownHostException ->
+            "не удалось найти сервер Supabase. Проверьте интернет и сохранённый адрес сервера."
+        is java.net.SocketTimeoutException ->
+            "сервер Supabase не ответил вовремя. Проверьте подключение и повторите попытку."
+        is java.net.ConnectException ->
+            "не удалось подключиться к Supabase. Проверьте интернет."
+        else -> error.message?.trim()?.takeIf { it.isNotEmpty() } ?: "неизвестная ошибка"
+    }
+    return "Не удалось проверить $provider OAuth в Supabase: $detail"
+}
