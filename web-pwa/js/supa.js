@@ -389,6 +389,67 @@
     return { step: 'otp', mode: 'login', email: cleanEmail };
   };
 
+  // Google OAuth uses the same Supabase Auth project and returns to this PWA origin.
+  VM.startGoogleOAuth = () => {
+    if (!VM.isConfigured()) throw new Error('Вход через Google временно недоступен: сервис не настроен.');
+    const redirectTo = window.location.origin + window.location.pathname + window.location.search;
+    const authorize = new URL('/auth/v1/authorize', VM.config.supabaseUrl);
+    authorize.searchParams.set('provider', 'google');
+    authorize.searchParams.set('redirect_to', redirectTo);
+    authorize.searchParams.set('prompt', 'select_account');
+    window.location.assign(authorize.toString());
+  };
+
+  // Supabase's implicit OAuth callback returns access/refresh tokens in the URL fragment.
+  // Consume them once, exchange the access token for the verified user, then remove tokens
+  // from browser history before rendering the signed-in application.
+  VM.consumeGoogleOAuthCallback = async () => {
+    const params = new URLSearchParams(String(window.location.hash || '').replace(/^#/, ''));
+    const accessToken = params.get('access_token') || '';
+    const errorDescription = params.get('error_description') || params.get('error') || '';
+    if (!accessToken && !errorDescription) return false;
+
+    const cleanUrl = window.location.pathname + window.location.search + '#/home';
+    const clearCallbackUrl = () => window.history.replaceState(null, document.title, cleanUrl);
+
+    if (errorDescription) {
+      clearCallbackUrl();
+      throw new Error(errorDescription.replace(/\+/g, ' '));
+    }
+
+    const refreshToken = params.get('refresh_token') || '';
+    if (!refreshToken) {
+      clearCallbackUrl();
+      throw new Error('Google вернул неполную сессию. Попробуйте войти ещё раз.');
+    }
+
+    try {
+      const user = await api('/auth/v1/user', { auth: false, token: accessToken });
+      if (!user || !user.id) throw new Error('Не удалось подтвердить Google-аккаунт.');
+      applyAuthPayload({
+        access_token: accessToken,
+        refresh_token: refreshToken,
+        expires_in: Number(params.get('expires_in') || 3600),
+        user,
+      }, user.email || '');
+
+      const userMeta = user.user_metadata || {};
+      const emailName = String(user.email || '').split('@')[0];
+      const username = userMeta.username || emailName || ('user_' + VM.uid6().toLowerCase());
+      const displayName = userMeta.display_name || userMeta.full_name || userMeta.name || username;
+      const row = await ensureProfile({ username, displayName });
+      VM.profile = mapProfile(row);
+      VM.cacheProfile();
+      clearCallbackUrl();
+      VM.toast('Вход через Google выполнен');
+      return true;
+    } catch (error) {
+      VM.clearSession();
+      clearCallbackUrl();
+      throw error;
+    }
+  };
+
   VM.verifyOtp = async ({ email, code, mode, meta }) => {
     if (!VM.isConfigured()) throw new Error('Сервис временно недоступен. Проверьте интернет и повторите.');
     const cleanEmail = String(email || '').trim();
