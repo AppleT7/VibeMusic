@@ -36,6 +36,24 @@ test('PWA local files can be played and deleted without leaving a stale audio so
   assert.match(music, /audio\.removeAttribute\('src'\)/);
 });
 
+test('local audio identity survives collection snapshots without persisting blob URLs', () => {
+  const collectionSource = read('web-pwa/js/collection.js');
+  assert.match(collectionSource, /localFileId:/);
+  assert.match(collectionSource, /removeLocalTrackReferences/);
+  assert.match(localMedia, /id: 'local-file:' \+ record\.id/);
+  assert.match(localMedia, /localFileId: record\.id/);
+  assert.match(collectionSource, /streamUrl: safeUrl\(track\.streamUrl, 4096\)/);
+});
+
+test('local audio collection references are restored from IndexedDB and never queued for cloud sync', () => {
+  assert.match(app, /localTrack\.localFileId === item\.localFileId/);
+  assert.match(app, /VM\.collection\.removeLocalTrackReferences\(track\.id, id\)/);
+  const sync = read('web-pwa/js/collection-sync.js');
+  assert.match(sync, /mutation\.track\.localFileId/);
+  assert.match(sync, /mutation\.item\.localFileId/);
+  assert.match(sync, /mutation\.event\.localFileId/);
+});
+
 test('PWA loads local media module before the player and caches it offline', () => {
   const localScript = html.indexOf('./js/local-media.js');
   const playerScript = html.indexOf('./js/music.js');
