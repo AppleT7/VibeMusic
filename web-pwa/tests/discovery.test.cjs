@@ -45,5 +45,5 @@ test('PWA exposes external source links and only displays permitted download act
 test('PWA shell cache changes when discovery client code changes', () => {
   const match = serviceWorker.match(/const VERSION = '([^']+)'/);
   assert.ok(match);
-  assert.equal(match[1], 'vibemusic-pwa-v1.3.11');
+  assert.equal(match[1], 'vibemusic-pwa-v1.3.12');
 });
