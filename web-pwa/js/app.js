@@ -70,6 +70,9 @@
     collectionTab: 'favorites',
     collectionSyncBusy: false,
     collectionSyncStatus: null,
+    localAudioFiles: [],
+    localAudioLoading: true,
+    localAudioError: '',
   });
 
   const ROUTES = ['home', 'charts', 'search', 'community', 'social', 'chat', 'themes', 'more', 'collection', 'player'];
@@ -791,9 +794,34 @@
         break;
       }
       case 'collection-tab':
-        state.collectionTab = ['favorites', 'playlists', 'history'].includes(el.dataset.tab) ? el.dataset.tab : 'favorites';
+        state.collectionTab = ['favorites', 'playlists', 'history', 'local'].includes(el.dataset.tab) ? el.dataset.tab : 'favorites';
         render();
         break;
+      case 'local-audio-import': {
+        const input = document.getElementById('local-audio-picker');
+        if (input) input.click();
+        break;
+      }
+      case 'local-audio-play': {
+        const index = Math.max(0, parseInt(el.dataset.index || '0', 10) || 0);
+        if (state.localAudioFiles.length) {
+          VM.playQueue(state.localAudioFiles.slice(), Math.min(index, state.localAudioFiles.length - 1));
+        } else {
+          VM.toast('Локальные файлы не найдены', true);
+        }
+        break;
+      }
+      case 'local-audio-remove': {
+        const id = String(el.dataset.localFileId || '');
+        const track = state.localAudioFiles.find((item) => item.localFileId === id);
+        if (!track) break;
+        VM.removeLocalTrackFromPlayer(track.id);
+        await VM.localMedia.removeFile(id);
+        state.localAudioFiles = state.localAudioFiles.filter((item) => item.localFileId !== id);
+        render();
+        VM.toast('Локальный файл удалён');
+        break;
+      }
       case 'collection-play': {
         let list = [];
         if (el.dataset.source === 'favorites') list = VM.collection.getFavorites();
@@ -986,6 +1014,34 @@
     document.addEventListener('change', (e) => {
       const t = e.target;
       if (!t) return;
+      if (t.id === 'local-audio-picker') {
+        const files = Array.from(t.files || []);
+        t.value = '';
+        if (!files.length) return;
+        state.localAudioLoading = true;
+        state.localAudioError = '';
+        render();
+        VM.localMedia.importFiles(files).then((result) => {
+          state.localAudioFiles = result.tracks.concat(state.localAudioFiles);
+          state.localAudioLoading = false;
+          state.localAudioError = result.rejected
+            ? 'Не удалось импортировать файлов: ' + result.rejected + '. Поддерживаются аудиофайлы до 100 МБ.'
+            : '';
+          VM.toast(
+            result.tracks.length
+              ? 'Импортировано файлов: ' + result.tracks.length + (result.rejected ? '; ошибок: ' + result.rejected : '')
+              : 'Не удалось импортировать выбранные файлы',
+            result.tracks.length === 0
+          );
+          render();
+        }).catch((error) => {
+          state.localAudioLoading = false;
+          state.localAudioError = error.message || 'Не удалось открыть локальное хранилище аудио.';
+          VM.toast(state.localAudioError, true);
+          render();
+        });
+        return;
+      }
       if (t.dataset && t.dataset.themeSelect) {
         const key = t.dataset.themeSelect;
         if (!(key in state.theme)) return;
@@ -1048,6 +1104,16 @@
     VM.onPlayerChange = () => { render(); };
     bindEvents();
     registerServiceWorker();
+
+    VM.localMedia.loadAll().then((tracks) => {
+      state.localAudioFiles = tracks;
+      state.localAudioLoading = false;
+      if (state.route === 'collection') render();
+    }).catch((error) => {
+      state.localAudioLoading = false;
+      state.localAudioError = error.message || 'Не удалось загрузить локальную медиатеку.';
+      if (state.route === 'collection') render();
+    });
 
     // Direct link #/player with empty queue falls back to home.
     if (parseHash() === 'player' && !VM.player.current) {
