@@ -13,6 +13,9 @@ RLS_SQL = (ROOT / "supabase/migrations/20261220135422_community_play_rate_limit_
 HOOK_SQL = (ROOT / "supabase/migrations/20261220135554_community_play_rate_limit_private_hook.sql").read_text(
     encoding="utf-8"
 )
+TRUSTED_IP_SQL = (ROOT / "supabase/migrations/20261220140213_community_play_rate_limit_trusted_ip_header.sql").read_text(
+    encoding="utf-8"
+)
 
 
 def require(condition: bool, message: str) -> None:
@@ -45,8 +48,8 @@ require("v_limit_5m := 60" in HOOK_SQL and "v_limit_1h := 300" in HOOK_SQL,
         "guest limits must be 60 requests per five minutes and 300 per hour")
 require("v_limit_5m := 120" in HOOK_SQL and "v_limit_1h := 600" in HOOK_SQL,
         "authenticated limits must be 120 requests per five minutes and 600 per hour")
-require("v_headers ->> 'cf-connecting-ip'" in HOOK_SQL
-        and "x-forwarded-for" not in HOOK_SQL,
+require("v_headers ->> 'cf-connecting-ip'" in TRUSTED_IP_SQL
+        and "x-forwarded-for" not in TRUSTED_IP_SQL,
         "guest limits must use Cloudflare connection IP and never trust client-supplied X-Forwarded-For")
 require("if v_count_5m > v_limit_5m or v_count_1h > v_limit_1h then" in HOOK_SQL
         and "status', 429" in HOOK_SQL,
