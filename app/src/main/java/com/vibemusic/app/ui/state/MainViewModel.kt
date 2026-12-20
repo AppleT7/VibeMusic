@@ -107,6 +107,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (track.id > 0) {
                 viewModelScope.launch { repository.markPlayed(track.id) }
             }
+
+            // Community plays are counted only after the PlayerController's genuine-listen
+            // threshold is reached, not when the user merely taps a track or when audio fails.
+            val communityLocalId = track.remoteId
+                ?.takeIf { it.startsWith("community_") }
+                ?.removePrefix("community_")
+                ?.toLongOrNull()
+            if (communityLocalId != null) {
+                val communityTrack = communityTracks.value.firstOrNull { it.id == communityLocalId }
+                if (communityTrack != null) {
+                    viewModelScope.launch {
+                        repository.incrementCommunityPlays(communityTrack.id)
+                        socialRepository.syncCommunityPlays(communityTrack)
+                    }
+                }
+            }
         },
         onTrackSessionFinished = { track, listenedMs, completed ->
             viewModelScope.launch { repository.recordListenSession(track, listenedMs, completed) }
@@ -1361,11 +1377,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         if (queue.isNotEmpty()) {
+            // The local and cloud play counters are updated later by onGenuinePlayQualified,
+            // after sustained playback has actually begun.
             playerController.playQueue(queue, idx)
-            viewModelScope.launch {
-                repository.incrementCommunityPlays(track.id)
-                socialRepository.syncCommunityPlays(track)
-            }
         }
     }
 
