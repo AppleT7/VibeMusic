@@ -333,6 +333,10 @@ private fun ChartRow(entry: ChartEntry, c: AppController, pal: VibePalette) {
             Spacer(Modifier.width(8.dp))
             ActionButton("▶ Играть", pal, primary = true) { c.playChart(entry) }
             Spacer(Modifier.width(6.dp))
+            if (!entry.webpageUrl.isNullOrBlank()) {
+                ActionButton("Источник", pal) { c.openChartSource(entry) }
+                Spacer(Modifier.width(6.dp))
+            }
             ActionButton("Скачать", pal) { c.downloadChart(entry) }
         }
     }
@@ -428,7 +432,11 @@ private fun OnlineRow(track: OnlineTrack, c: AppController, pal: VibePalette) {
             ActionButton(if (c.isFavorite(track.id)) "♥" else "♡", pal) {
                 c.toggleFavorite(track)
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
+            if (!track.webpageUrl.isNullOrBlank()) {
+                ActionButton("Источник", pal) { c.openSource(track) }
+                Spacer(Modifier.width(6.dp))
+            }
             if (track.canDownload || track.provider == "youtube" || track.source.startsWith("YouTube / yt-dlp")) {
                 ActionButton("Скачать", pal) { c.downloadOnline(track) }
             }
