@@ -151,6 +151,14 @@ class AppController {
     private var preloadJob: Job? = null
     private var currentPreparedFile: File? = null
     private val preloadedFiles = mutableMapOf<String, File>()
+
+    // One playback attempt begins when a prepared item is handed to VLC.
+    // VLC's playing event may repeat after pause/resume; these IDs prevent duplicate
+    // history and community play increments for that same attempt.
+    private var playbackStartAttempt: Long = 0L
+    private var recordedPlaybackAttempt: Long = -1L
+    private var countedCommunityPlayAttempt: Long = -1L
+    private var activePlaybackItem: PlayItem? = null
     private val streamCacheDir: File by lazy {
         DesktopAppPaths.streamCacheDir
     }
@@ -185,6 +193,9 @@ class AppController {
         audio.setOnTrackFinished {
             // VLC callbacks can arrive on a native thread; update Compose state on Main.
             scope.launch { handleTrackFinished() }
+        }
+        audio.setOnTrackStarted {
+            scope.launch { handleTrackStarted() }
         }
         scope.launch {
             audio.state.collectLatest { st ->
@@ -692,6 +703,36 @@ class AppController {
         )
     }
 
+    private fun handleTrackStarted() {
+        val attempt = playbackStartAttempt
+        val item = activePlaybackItem ?: return
+        if (attempt <= 0L) return
+
+        if (recordedPlaybackAttempt != attempt) {
+            recordedPlaybackAttempt = attempt
+            recordPlay(item)
+        }
+
+        if (item.provider != "community" || countedCommunityPlayAttempt == attempt) return
+        val trackId = item.providerTrackId
+            ?.takeIf { communityUuidRegex.matches(it) }
+            ?.lowercase()
+            ?: return
+        countedCommunityPlayAttempt = attempt
+
+        val cfg = prefs.supabaseConfig()
+        if (!cfg.isConfigured) return
+        scope.launch {
+            supabase.incrementCommunityTrackPlay(cfg.url, cfg.anonKey, trackId)
+                .onSuccess {
+                    community = community.map { track ->
+                        if (track.id.equals(trackId, ignoreCase = true)) track.copy(plays = track.plays + 1)
+                        else track
+                    }
+                }
+        }
+    }
+
     fun playLocalQueue(track: LocalTrack) {
         val items = library.map {
             PlayItem(
@@ -843,8 +884,9 @@ class AppController {
                 if (resolvingId == id) {
                     val previous = currentPreparedFile
                     currentPreparedFile = file
+                    playbackStartAttempt += 1
+                    activePlaybackItem = item
                     audio.play(file.absolutePath, item.title, item.artist, item.artworkUrl ?: item.localArtworkPath, item.durationMs)
-                    recordPlay(item)
                     updateNowPlaying(item)
                     if (previous != null && previous != file) runCatching { previous.delete() }
                     preloadNext()
