@@ -99,10 +99,16 @@ class SupabaseSocialClient {
         }
     }
 
-    fun buildGoogleOAuthUrl(url: String): String {
+    fun buildGoogleOAuthUrl(url: String, codeChallenge: String): String {
+        require(codeChallenge.matches(Regex("^[A-Za-z0-9_-]{43}$"))) {
+            "Некорректный Google OAuth PKCE challenge"
+        }
         val base = baseUrl(url)
         val redirect = enc("vibemusic://auth/callback")
-        return "$base/auth/v1/authorize?provider=google&redirect_to=$redirect"
+        return "$base/auth/v1/authorize" +
+            "?provider=google&redirect_to=$redirect" +
+            "&code_challenge=$codeChallenge&code_challenge_method=s256" +
+            "&prompt=select_account"
     }
 
     fun buildAppleOAuthUrl(url: String): String {
@@ -340,6 +346,70 @@ class SupabaseSocialClient {
                 refresh = refresh,
                 uid = uid,
                 email = email.trim(),
+                meta = meta
+            )
+        }
+    }
+
+    suspend fun completeOAuthWithCode(
+        url: String,
+        anonKey: String,
+        authCode: String,
+        codeVerifier: String
+    ): Result<CloudAuthSession> = withContext(Dispatchers.IO) {
+        runCatching {
+            val base = baseUrl(url)
+            require(authCode.isNotBlank() && authCode.length <= 2048) {
+                "Google не вернул корректный код авторизации"
+            }
+            require(codeVerifier.matches(Regex("^[A-Za-z0-9_-]{43,128}$"))) {
+                "Проверочный код OAuth отсутствует или устарел. Запустите вход ещё раз."
+            }
+            val payload = JSONObject()
+                .put("auth_code", authCode)
+                .put("code_verifier", codeVerifier)
+                .toString()
+            val req = Request.Builder()
+                .url("$base/auth/v1/token?grant_type=pkce")
+                .apply(authHeaders(anonKey))
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+            val tokenObj = client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error(extractError(body, resp.code))
+                JSONObject(body)
+            }
+            val token = tokenObj.optString("access_token")
+            val refresh = tokenObj.optString("refresh_token")
+            require(token.isNotBlank() && refresh.isNotBlank()) {
+                "Supabase не вернул сессию Google"
+            }
+
+            var userObj = tokenObj.optJSONObject("user") ?: JSONObject()
+            if (userObj.optString("id").isBlank()) {
+                val userReq = Request.Builder()
+                    .url("$base/auth/v1/user")
+                    .apply(authHeaders(anonKey, token))
+                    .get()
+                    .build()
+                userObj = client.newCall(userReq).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) error(extractError(body, resp.code))
+                    JSONObject(body)
+                }
+            }
+
+            val uid = userObj.optString("id")
+            val email = userObj.optString("email", "")
+            val meta = userObj.optJSONObject("user_metadata") ?: JSONObject()
+            require(uid.isNotBlank()) { "Не удалось получить профиль Google" }
+            hydrateSessionFromToken(
+                base = base,
+                anonKey = anonKey,
+                token = token,
+                refresh = refresh,
+                uid = uid,
+                email = email,
                 meta = meta
             )
         }
