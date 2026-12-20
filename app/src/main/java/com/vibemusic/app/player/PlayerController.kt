@@ -220,7 +220,7 @@ class PlayerController(
     private fun reportPlaybackStartedIfNeeded(mc: MediaController) {
         val track = activeSessionTrack ?: return
         val mediaId = activeSessionMediaId ?: return
-        if (!mc.isPlaying || mc.currentMediaItem?.mediaId != mediaId) return
+        if (!mc.isPlaying || mc.currentMediaItem?.mediaId != mediaId || mc.currentMediaItemIndex != activeSessionQueueIndex) return
         if (playbackStartGate.shouldReport(activePlaybackAttempt, isPlaying = true)) {
             onPlaybackConfirmed(track)
         }
