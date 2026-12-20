@@ -20,6 +20,6 @@ test('PWA app version matches the single release-version source', () => {
 
   const versionParts = releaseVersion.split('.');
   assert.equal(versionParts.length, 3, 'release version must use MAJOR.MINOR.PATCH');
-  assert.ok(versionParts.every(part => /^\\d+$/.test(part)), 'release version parts must be numeric');
+  assert.ok(versionParts.every(part => Number.isSafeInteger(Number(part)) && String(Number(part)) === part), 'release version parts must be canonical integers');
   assert.equal(pwaVersion, releaseVersion);
 });
