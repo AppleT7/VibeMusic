@@ -27,6 +27,9 @@ TRUSTED_IP_EXECUTABLE = "\n".join(
 TEST_SQL = (ROOT / "supabase/tests/community_play_rate_limit.sql").read_text(
     encoding="utf-8"
 )
+PRODUCTION_DEPLOY_SCRIPT = (ROOT / "scripts/deploy_community_play_rate_limit_production.py").read_text(
+    encoding="utf-8"
+)
 
 
 def require(condition: bool, message: str) -> None:
@@ -99,5 +102,18 @@ require("1..300" in TEST_SQL and "1..600" in TEST_SQL
         "SQL integration test must cover the guest and authenticated hourly limits")
 require("rollback;" in TEST_SQL,
         "SQL integration test must roll back all fixture counters")
+
+require('PROJECT_REF = "vzipjvkubxqrnwjslaux"' in PRODUCTION_DEPLOY_SCRIPT
+        and "OLD_REMOTE_VERSIONS" in PRODUCTION_DEPLOY_SCRIPT
+        and "REPAIRED_BASE_VERSIONS" in PRODUCTION_DEPLOY_SCRIPT
+        and "RATE_LIMIT_VERSIONS" in PRODUCTION_DEPLOY_SCRIPT,
+        "production deployment helper must be pinned to the reviewed project and migration sets")
+require("--dry-run" in PRODUCTION_DEPLOY_SCRIPT
+        and "--confirm-production-ref" in PRODUCTION_DEPLOY_SCRIPT
+        and "APPLY-" in PRODUCTION_DEPLOY_SCRIPT,
+        "production deployment helper must require dry-run review and explicit confirmation")
+require("remote_after != REPAIRED_BASE_VERSIONS" in PRODUCTION_DEPLOY_SCRIPT
+        and "remote_after != EXPECTED_LOCAL_VERSIONS" in PRODUCTION_DEPLOY_SCRIPT,
+        "production deployment helper must verify migration history after both phases")
 
 print("Community play-rate-limit static checks passed")
