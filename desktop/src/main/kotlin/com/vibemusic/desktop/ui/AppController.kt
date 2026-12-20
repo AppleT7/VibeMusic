@@ -33,6 +33,7 @@ import com.vibemusic.desktop.core.VibePalette
 import com.vibemusic.desktop.core.Vm2ThemeCodec
 import com.vibemusic.desktop.core.paletteFor
 import com.vibemusic.desktop.net.ChartsClient
+import com.vibemusic.desktop.net.MusicDiscoveryClient
 import com.vibemusic.desktop.net.DesktopLibrarySyncClient
 import com.vibemusic.desktop.net.EmailDomainValidator
 import com.vibemusic.desktop.net.isTrustedGoogleOAuthCallback
@@ -94,6 +95,7 @@ class AppController {
     val supabase = SupabaseClient()
     private val librarySyncClient = DesktopLibrarySyncClient()
     val charts = ChartsClient()
+    val discovery = MusicDiscoveryClient()
     val ytdlp = YtDlpService()
     val audio = DesktopAudioEngine()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -113,6 +115,7 @@ class AppController {
     private val libraryStore = DesktopLibraryStore()
     var collection by mutableStateOf(libraryStore.load())
     var chartsRegion by mutableStateOf("Мир")
+    var chartsPlatform by mutableStateOf("all")
     var chartList by mutableStateOf<List<ChartEntry>>(emptyList())
     var chartLoading by mutableStateOf(false)
 
@@ -286,16 +289,27 @@ class AppController {
         }
     }
 
-    fun loadCharts(region: String = chartsRegion) {
+    fun loadCharts(region: String = chartsRegion, platform: String = chartsPlatform) {
         chartsRegion = region
+        chartsPlatform = platform
         scope.launch {
             chartLoading = true
-            charts.fetchCharts(region)
-                .onSuccess { list ->
-                    chartList = list
-                    if (list.isEmpty()) notify("Чарт пуст", true)
-                }
-                .onFailure { notify("Чарт: ${it.message}", true) }
+            val config = prefs.supabaseConfig()
+            val result = if (config.isConfigured) {
+                discovery.charts(config, region, platform)
+            } else {
+                charts.fetchCharts(region)
+            }
+            if (result.isSuccess) {
+                chartList = result.getOrDefault(emptyList())
+                if (chartList.isEmpty()) notify("Чарт пуст", true)
+            } else if (platform == "all" || platform == "apple") {
+                val fallback = charts.fetchCharts(region)
+                fallback.onSuccess { chartList = it }
+                    .onFailure { notify("Чарт: ${result.exceptionOrNull()?.message ?: it.message}", true) }
+            } else {
+                notify("Чарт: ${result.exceptionOrNull()?.message ?: "источник недоступен"}", true)
+            }
             chartLoading = false
         }
     }
@@ -309,8 +323,14 @@ class AppController {
             val result = if (useYtDlp) {
                 ytdlp.search(query)
             } else {
-                charts.searchItunes(query).map { list ->
-                    list.map { it }
+                val config = prefs.supabaseConfig()
+                if (config.isConfigured) {
+                    discovery.search(config, query).recoverCatching { error ->
+                        notify("Мульти-поиск недоступен, использую резервный каталог: ${error.message}", true)
+                        charts.searchItunes(query).getOrThrow()
+                    }
+                } else {
+                    charts.searchItunes(query)
                 }
             }
             result.onSuccess { onlineResults = it }
