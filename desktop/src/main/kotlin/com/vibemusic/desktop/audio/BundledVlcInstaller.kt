@@ -74,7 +74,7 @@ object BundledVlcInstaller {
                     val digest = MessageDigest.getInstance("SHA-256")
                     var downloaded = 0L
                     http.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) error("HTTP \${response.code}")
+                        if (!response.isSuccessful) error("HTTP ${response.code}")
                         val body = response.body ?: error("Пустой ответ VideoLAN")
                         require(body.contentLength() <= 110L * 1024L * 1024L || body.contentLength() < 0L) {
                             "Архив VLC превышает допустимый размер"
@@ -101,11 +101,11 @@ object BundledVlcInstaller {
                     break
                 } catch (error: Exception) {
                     archive.delete()
-                    downloadErrors += "\${url.substringAfter("://").substringBefore("/")}: \${error.message ?: error.javaClass.simpleName}"
+                    downloadErrors += "${url.substringAfter("://").substringBefore("/")}: ${error.message ?: error.javaClass.simpleName}"
                 }
             }
             check(verified && archive.isFile) {
-                "Не удалось получить проверенный архив VLC ни с одного зеркала. \${downloadErrors.joinToString("; ")}"
+                "Не удалось получить проверенный архив VLC ни с одного зеркала. ${downloadErrors.joinToString("; ")}"
             }
 
             var extractedBytes = 0L
