@@ -122,6 +122,9 @@ class AppController {
 
     var community by mutableStateOf<List<CommunityTrack>>(emptyList())
     var communityLoading by mutableStateOf(false)
+    var communityError by mutableStateOf<String?>(null)
+    var communityEndpointHost by mutableStateOf<String?>(null)
+    private var communityRequestId = 0L
 
     var friends by mutableStateOf<List<FriendProfile>>(emptyList())
     var userSearch by mutableStateOf<List<FriendProfile>>(emptyList())
@@ -318,12 +321,32 @@ class AppController {
 
     fun loadCommunity() {
         val cfg = prefs.supabaseConfig()
-        if (!cfg.isConfigured) return
+        val requestId = ++communityRequestId
+        communityEndpointHost = runCatching { URI(cfg.url).host }.getOrNull()
+
+        if (!cfg.isConfigured) {
+            communityLoading = false
+            communityError = "Адрес Supabase или publishable/anon key не настроен. Откройте настройки и проверьте подключение."
+            return
+        }
+
+        communityLoading = true
+        communityError = null
         scope.launch {
-            communityLoading = true
-            supabase.fetchCommunityTracks(cfg.url, cfg.anonKey)
-                .onSuccess { community = it }
-                .onFailure { if (community.isEmpty()) notify("Сообщество: ${it.message}", true) }
+            val result = supabase.fetchCommunityTracks(cfg.url, cfg.anonKey)
+            // Ignore late responses from a previous endpoint/configuration.
+            if (requestId != communityRequestId) return@launch
+
+            result.onSuccess { tracks ->
+                community = tracks
+                communityError = null
+            }.onFailure { error ->
+                communityError = error.message?.takeIf { it.isNotBlank() }
+                    ?: "Неизвестная ошибка при загрузке общего чарта."
+                if (community.isEmpty()) {
+                    notify("Сообщество: $communityError", true)
+                }
+            }
             communityLoading = false
         }
     }
