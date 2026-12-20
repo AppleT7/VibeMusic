@@ -1141,13 +1141,18 @@ class AppController {
     }
 
     fun downloadOnline(track: OnlineTrack) {
-        val url = track.webpageUrl ?: track.streamUrl
-        if (url.isNullOrBlank() || track.source.startsWith("iTunes")) {
-            if (track.streamUrl != null) {
-                downloadDirect(track.streamUrl, "${track.artist} - ${track.title}")
-            } else {
-                notify("Для скачивания нужен трек из YouTube", true)
+        if (track.provider == "soundcloud") {
+            val permitted = track.downloadUrl?.takeIf { track.canDownload && it.startsWith("https://") }
+            if (permitted == null) {
+                notify("SoundCloud не разрешил скачивание этого трека. Откройте его на исходной площадке.", true)
+                return
             }
+            downloadDirect(permitted, "${track.artist} - ${track.title}")
+            return
+        }
+        val url = track.webpageUrl ?: track.streamUrl
+        if (url.isNullOrBlank() || track.provider == "itunes" || track.source.startsWith("iTunes")) {
+            notify("Этот источник предоставляет только превью или не разрешает скачивание.", true)
             return
         }
         scope.launch {
