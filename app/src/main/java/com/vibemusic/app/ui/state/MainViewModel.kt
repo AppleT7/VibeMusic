@@ -1393,8 +1393,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         if (queue.isNotEmpty()) {
-            // The local and cloud play counters are updated later by onGenuinePlayQualified,
-            // after sustained playback has actually begun.
+            // Community analytics are counted by onPlaybackConfirmed after Media3 reports actual playback.
             playerController.playQueue(queue, idx)
         }
     }
