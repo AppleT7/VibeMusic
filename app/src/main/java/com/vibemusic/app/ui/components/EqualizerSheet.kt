@@ -64,6 +64,7 @@ import kotlin.math.roundToInt
 import com.vibemusic.app.data.prefs.UserPreferencesState
 import com.vibemusic.app.player.EqualizerManager
 import com.vibemusic.app.player.EqualizerState
+import com.vibemusic.app.player.SharedEqPresets
 import com.vibemusic.app.ui.theme.SpotifyCard
 import com.vibemusic.app.ui.theme.SpotifyGreen
 import com.vibemusic.app.ui.theme.SpotifyTextPrimary
@@ -245,6 +246,28 @@ fun EqualizerSheet(
                     style = MaterialTheme.typography.bodyMedium
                 )
             } else {
+                Text("Общие пресеты VibeMusic", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SharedEqPresets.all.forEach { preset ->
+                        FilterChip(
+                            selected = state.dspPresetName == preset.name,
+                            onClick = { EqualizerManager.applySharedEqPreset(preset) },
+                            label = { Text(preset.name) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = SpotifyGreen,
+                                selectedLabelColor = Color.Black
+                            )
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
                 Text("AutoEQ под наушники", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
                 Row(
