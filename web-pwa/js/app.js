@@ -594,7 +594,7 @@
         break;
       }
       case 'play-search-all': {
-        const playable = state.search.items.filter((item) => item.streamUrl);
+        const playable = state.search.items.filter((item) => item.streamUrl || item.provider === 'soundcloud');
         if (!playable.length) {
           const first = state.search.items.find((item) => item.webpageUrl);
           if (first) { VM.openLink(first.webpageUrl); VM.toast('Полное воспроизведение откроется на исходной площадке'); }
