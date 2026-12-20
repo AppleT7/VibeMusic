@@ -41,6 +41,7 @@ class DesktopAudioEngine {
     private var rate: Float = 1f
 
     private var trackFinishedListener: (() -> Unit)? = null
+    private var trackStartedListener: (() -> Unit)? = null
     private var appliedForUri: String? = null
 
     val isAvailable: Boolean get() = player != null
@@ -100,6 +101,7 @@ class DesktopAudioEngine {
             p.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
                 override fun playing(mediaPlayer: MediaPlayer) {
                     _state.update { it.copy(isPlaying = true, error = null) }
+                    trackStartedListener?.invoke()
                 }
 
                 override fun paused(mediaPlayer: MediaPlayer) {
@@ -145,6 +147,10 @@ class DesktopAudioEngine {
 
     fun setOnTrackFinished(listener: (() -> Unit)?) {
         trackFinishedListener = listener
+    }
+
+    fun setOnTrackStarted(listener: (() -> Unit)?) {
+        trackStartedListener = listener
     }
 
     fun play(uri: String, title: String, artist: String, artworkUrl: String? = null, durationHintMs: Long = 0L) {
