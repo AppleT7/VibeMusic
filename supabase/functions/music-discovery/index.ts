@@ -240,13 +240,17 @@ async function searchSoundCloud(query: string): Promise<any[]> {
       streamUrl = resolved.find(Boolean) || "";
     }
     const permalink = clean(item?.permalink_url, 1500);
-    const downloadable = item?.downloadable === true && /^https:\/\//i.test(String(item?.download_url || ""));
+    const rawDownloadUrl = clean(item?.download_url, 2000);
+    const downloadable = item?.downloadable === true && /^https:\/\//i.test(rawDownloadUrl);
+    const downloadUrl = downloadable
+      ? rawDownloadUrl + (rawDownloadUrl.includes("?") ? "&" : "?") + "client_id=" + encodeURIComponent(clientId)
+      : "";
     out.push(sourceResult({
       id: "sc:" + id, providerTrackId: String(id), title: titleRaw, artist, durationMs: duration,
       artworkUrl: clean(item?.artwork_url || user?.avatar_url, 1200).replace("-large.", "-t500x500."),
       streamUrl, webpageUrl: permalink, source: "SoundCloud · " + artist,
       provider: "soundcloud", isPreview: false,
-      canDownload: downloadable, downloadUrl: downloadable ? item.download_url : ""
+      canDownload: downloadable, downloadUrl
     }));
   }
   return out;
