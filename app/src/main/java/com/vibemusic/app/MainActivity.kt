@@ -181,7 +181,7 @@ class MainActivity : ComponentActivity() {
         }
         val uri = intent?.data
         if (uri != null && isGoogleOAuthCallback(
-                action = intent.action,
+                action = intent?.action,
                 scheme = uri.scheme,
                 host = uri.host,
                 path = uri.path
