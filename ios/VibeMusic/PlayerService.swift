@@ -27,7 +27,7 @@ final class PlayerService: NSObject, ObservableObject {
     @Published var equalizerBands: [Float]
     @Published var equalizerMessage: String? = nil
 
-    private var activeEqualizerState: VMAudioEQTapState?
+    private var activeEqualizerStates: [VMAudioEQTapState] = []
     private let equalizerEnabledKey = "vibemusic.ios.equalizer.enabled"
     private let equalizerBandsKey = "vibemusic.ios.equalizer.bands"
 
@@ -139,7 +139,7 @@ final class PlayerService: NSObject, ObservableObject {
             player.pause()
             player.replaceCurrentItem(with: nil)
             current = nil
-            activeEqualizerState = nil
+            activeEqualizerStates = []
             equalizerMessage = nil
             isLoading = false
             isPlaying = false
@@ -172,19 +172,23 @@ final class PlayerService: NSObject, ObservableObject {
             current?.streamUrl = urlString
             let asset = AVURLAsset(url: url)
             let item = AVPlayerItem(asset: asset)
-            let eqState = VMAudioEQTapState(gains: equalizerBands, enabled: equalizerEnabled)
             do {
-                let equalizer = try await VMAudioEqualizer.makeAudioMix(for: asset, url: url, state: eqState)
+                let equalizer = try await VMAudioEqualizer.makeAudioMix(
+                    for: asset,
+                    url: url,
+                    gains: equalizerBands,
+                    enabled: equalizerEnabled
+                )
                 // Track selection may change while AVFoundation loads its audio tracks.
                 guard let selected = current, selected.id == track.id else { return }
                 item.audioMix = equalizer.mix
-                activeEqualizerState = equalizer.mix == nil ? nil : eqState
+                activeEqualizerStates = equalizer.mix == nil ? [] : equalizer.states
                 equalizerMessage = equalizer.message
             } catch {
                 // EQ failure must never prevent ordinary playback. Ignore a
                 // failure that belongs to a track the user has already replaced.
                 guard let selected = current, selected.id == track.id else { return }
-                activeEqualizerState = nil
+                activeEqualizerStates = []
                 equalizerMessage = "Эквалайзер недоступен для этого аудио."
             }
             guard let selected = current, selected.id == track.id else { return }
@@ -209,7 +213,7 @@ final class PlayerService: NSObject, ObservableObject {
     func setEqualizerEnabled(_ enabled: Bool) {
         equalizerEnabled = enabled
         UserDefaults.standard.set(enabled, forKey: equalizerEnabledKey)
-        activeEqualizerState?.update(gains: equalizerBands, enabled: enabled)
+        activeEqualizerStates.forEach { $0.update(gains: equalizerBands, enabled: enabled) }
     }
 
     func setEqualizerBand(_ value: Float, at index: Int) {
@@ -218,13 +222,13 @@ final class PlayerService: NSObject, ObservableObject {
         updated[index] = min(12, max(-12, value.isFinite ? value : 0))
         equalizerBands = updated
         UserDefaults.standard.set(updated.map { NSNumber(value: $0) }, forKey: equalizerBandsKey)
-        activeEqualizerState?.update(gains: updated, enabled: equalizerEnabled)
+        activeEqualizerStates.forEach { $0.update(gains: updated, enabled: equalizerEnabled) }
     }
 
     func applyEqualizerPreset(_ preset: VMEQPreset) {
         equalizerBands = preset.gains
         UserDefaults.standard.set(equalizerBands.map { NSNumber(value: $0) }, forKey: equalizerBandsKey)
-        activeEqualizerState?.update(gains: equalizerBands, enabled: equalizerEnabled)
+        activeEqualizerStates.forEach { $0.update(gains: equalizerBands, enabled: equalizerEnabled) }
     }
 
     func resetEqualizer() {
