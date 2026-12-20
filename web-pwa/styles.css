@@ -662,3 +662,36 @@ input[type="color"] { width: 42px; height: 34px; padding: 0; border: 1px solid v
   .vm-update-notice__copy { padding-top: 2px; }
   .vm-update-notice__actions { width: 100%; justify-content: flex-end; }
 }
+
+/* ---------- Multi-source music discovery ---------- */
+.search-page { gap: 14px; }
+.search-hero { padding: 22px; }
+.search-kicker {
+  display: flex; align-items: center; gap: 7px; margin-bottom: 10px;
+  color: var(--accent); font-size: .68rem; font-weight: 850; letter-spacing: .13em;
+}
+.search-hero h1 { margin: 0 0 7px; font-size: clamp(1.55rem, 4vw, 2.15rem); }
+.search-hero > p { max-width: 650px; margin: 0; line-height: 1.5; }
+.search-form { display: flex; align-items: stretch; gap: 8px; margin-top: 18px; }
+.search-input-wrap {
+  display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1;
+  padding-left: 12px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: color-mix(in srgb, var(--bg) 55%, var(--surface)); color: var(--muted);
+}
+.search-input-wrap:focus-within { border-color: color-mix(in srgb, var(--accent) 70%, transparent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.search-input-wrap .input { min-width: 0; border: 0; box-shadow: none; background: transparent; padding-left: 0; }
+.search-submit { min-width: 104px; }
+.search-provider-chips { display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none; margin-top: 12px; }
+.search-provider-chips::-webkit-scrollbar { display: none; }
+.search-source-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; color: var(--muted); font-size: .68rem; }
+.search-source-legend span::before { content: "•"; color: var(--accent); margin-right: 6px; }
+.search-source-status { display: flex; flex-wrap: wrap; gap: 6px; }
+.search-source { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); font-size: .68rem; }
+.search-source i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.search-source.is-error i { background: #f59e0b; }
+@media (max-width: 520px) {
+  .search-hero { padding: 17px 14px; }
+  .search-form { flex-wrap: wrap; }
+  .search-input-wrap { flex-basis: 100%; }
+  .search-submit { width: 100%; }
+}
