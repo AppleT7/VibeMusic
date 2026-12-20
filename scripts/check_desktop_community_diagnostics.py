@@ -31,7 +31,7 @@ require("/rest/v1/community_tracks?moderation_status=eq.approved" in supabase,
         "the Desktop community request must use the canonical table name")
 require("/rest/v1/comunity_tracks" not in supabase and "/rest/v1/public_comunity_tracks" not in supabase,
         "the Desktop client must not request the misspelled legacy table name")
-require("msg.contains(\"schema cache\", true)" in client and "базовую миграцию VibeMusic" in client,
+require("msg.contains(\"schema cache\", true)" in client and "базовая миграция VibeMusic" in client,
         "PostgREST missing-community-table errors must explain the base-schema cause")
 require("Не удалось загрузить общий чарт" in screen,
         "the screen must show a visible community loading failure")
