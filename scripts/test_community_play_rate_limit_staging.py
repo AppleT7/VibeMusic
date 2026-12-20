@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the real staging PostgREST hook and prove it returns HTTP 429."""
+"""Exercise a real PostgREST rate-limit hook and prove it returns HTTP 429."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ SUPABASE_URL = os.environ.get(
     "SUPABASE_URL",
     os.environ.get("SUPABASE_STAGING_URL", "https://aoajubarqgzoyfnaavhf.supabase.co"),
 ).strip().rstrip("/")
+TARGET_NAME = os.environ.get("SUPABASE_TARGET_NAME", "Staging").strip() or "Supabase"
 ANON_KEY = os.environ.get(
     "SUPABASE_ANON_KEY",
     os.environ.get("SUPABASE_STAGING_ANON_KEY", ""),
@@ -61,15 +62,15 @@ def main() -> int:
                 raise RuntimeError("nonexistent track unexpectedly returned a counter value")
     except urllib.error.HTTPError as error:
         if is_rate_limit_response(error):
-            print("Staging PostgREST HTTP smoke test passed (trusted IP was already at the guest threshold)")
+            print("{TARGET_NAME} PostgREST HTTP smoke test passed (trusted IP was already at the guest threshold)")
             return 0
         raise SystemExit(
-            "Staging smoke test could not pass its first guest request "
+            "{TARGET_NAME} smoke test could not pass its first guest request "
             f"(HTTP {error.code}); verify CF-Connecting-IP and the response format"
         ) from None
     except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as error:
         raise SystemExit(
-            f"Staging community play-count smoke test failed on first request: {type(error).__name__}"
+            f"{TARGET_NAME} community play-count smoke test failed on first request: {type(error).__name__}"
         ) from None
 
     for attempt in range(2, 62):
@@ -84,21 +85,21 @@ def main() -> int:
         except urllib.error.HTTPError as error:
             if is_rate_limit_response(error):
                 print(
-                    "Staging PostgREST HTTP smoke test passed "
+                    "{TARGET_NAME} PostgREST HTTP smoke test passed "
                     f"(first request allowed; request {attempt} returned the expected HTTP 429)"
                 )
                 return 0
             raise SystemExit(
-                f"Staging community play-count smoke test failed on request {attempt}: "
+                f"{TARGET_NAME} community play-count smoke test failed on request {attempt}: "
                 f"HTTP {error.code} or unexpected error payload"
             ) from None
         except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as error:
             raise SystemExit(
-                f"Staging community play-count smoke test failed on request {attempt}: "
+                f"{TARGET_NAME} community play-count smoke test failed on request {attempt}: "
                 f"{type(error).__name__}"
             ) from None
 
-    raise SystemExit("Staging rate limiter did not return HTTP 429 by guest request 61")
+    raise SystemExit("{TARGET_NAME} rate limiter did not return HTTP 429 by guest request 61")
 
 
 if __name__ == "__main__":
