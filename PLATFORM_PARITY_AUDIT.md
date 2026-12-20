@@ -17,6 +17,8 @@ This section supersedes stale capability statements in the 2026-12-19 baseline b
 - **Sleep timer:** all four clients support fixed durations and a separate “stop at the end of the current track” mode. Android, Desktop, iOS and PWA all stop on the natural track-ended event; manual Next remains a separate action. Background/lock-screen acceptance tests are still required.
 - **Google sign-in:** Android uses native Google Credential Manager as the preferred path and PKCE for its browser fallback. Desktop, iOS and PWA use PKCE authorization-code flows. The client implementations do not put access/refresh tokens in callback URLs.
 
+- **Community play analytics:** Android, Desktop, iOS and PWA now call the existing aggregate play-count RPC only after playback has actually started. Android waits for its genuine-listen threshold; Desktop uses VLC's `playing` event; iOS waits for AVPlayer `.playing`; PWA waits for the HTML media `playing` event. Per-attempt guards prevent pause/resume and repeated event callbacks from incrementing the same attempt twice. The server RPC remains publicly callable for guest listening and still has no server-side rate limit; client-side deduplication is not an abuse-prevention boundary.
+
 ### Platform-specific gaps that remain
 
 | Capability | Android | Desktop | PWA | iOS |
