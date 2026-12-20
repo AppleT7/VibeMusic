@@ -706,8 +706,9 @@
 
       // Auth modal
       case 'google-sign-in':
-        try { VM.startGoogleOAuth(); }
-        catch (e) { VM.toast(e.message || 'Не удалось открыть вход через Google', true); }
+        VM.startGoogleOAuth().catch((e) => {
+          VM.toast(e.message || 'Не удалось открыть вход через Google', true);
+        });
         break;
       case 'auth-tab': {
         const m = state.modal;
