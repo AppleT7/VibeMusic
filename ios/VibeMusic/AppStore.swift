@@ -365,6 +365,41 @@ final class AppStore: ObservableObject {
         authError = ""
     }
 
+    func googleOAuthURL() -> URL? {
+        do {
+            authError = ""
+            return try api.googleOAuthURL()
+        } catch {
+            authError = error.localizedDescription
+            showToast(error.localizedDescription, isError: true)
+            return nil
+        }
+    }
+
+    func failGoogleOAuth(_ message: String) {
+        let clean = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let readable = clean.isEmpty ? "Не удалось выполнить вход через Google" : clean
+        authError = readable
+        showToast(readable, isError: true)
+        if authStep == nil { authStep = .login }
+    }
+
+    func completeGoogleOAuth(accessToken: String, refreshToken: String, expiresIn: Int) async {
+        authBusy = true
+        authError = ""
+        defer { authBusy = false }
+        do {
+            profile = try await api.completeGoogleOAuth(
+                accessToken: accessToken,
+                refreshToken: refreshToken,
+                expiresIn: expiresIn
+            )
+            completeLogin()
+        } catch {
+            failGoogleOAuth(error.localizedDescription)
+        }
+    }
+
     func restoreAuth() async {
         guard api.isLoggedIn else {
             isLoggedIn = false
