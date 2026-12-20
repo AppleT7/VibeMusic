@@ -1,0 +1,150 @@
+/* VibeMusic PWA — persistent device-local audio files (IndexedDB). */
+(() => {
+  'use strict';
+  const VM = window.VM;
+  const DB_NAME = 'vibemusic-local-audio';
+  const DB_VERSION = 1;
+  const STORE_NAME = 'tracks';
+  const MAX_FILE_BYTES = 100 * 1024 * 1024;
+  const ALLOWED_EXTENSIONS = new Set([
+    'mp3', 'm4a', 'aac', 'wav', 'ogg', 'opus', 'flac', 'aif', 'aiff', 'webm'
+  ]);
+  const objectUrls = new Map();
+  let databasePromise = null;
+
+  function openDatabase() {
+    if (databasePromise) return databasePromise;
+    databasePromise = new Promise((resolve, reject) => {
+      if (!('indexedDB' in window)) {
+        reject(new Error('В этом браузере нет локального хранилища IndexedDB.'));
+        return;
+      }
+      const request = indexedDB.open(DB_NAME, DB_VERSION);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+          store.createIndex('createdAt', 'createdAt', { unique: false });
+        }
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => db.close();
+        resolve(db);
+      };
+      request.onerror = () => reject(request.error || new Error('Не удалось открыть локальную медиатеку.'));
+      request.onblocked = () => reject(new Error('Закройте другие вкладки VibeMusic и повторите попытку.'));
+    });
+    return databasePromise;
+  }
+
+  function runTransaction(mode, operation) {
+    return openDatabase().then((db) => new Promise((resolve, reject) => {
+      const transaction = db.transaction(STORE_NAME, mode);
+      const store = transaction.objectStore(STORE_NAME);
+      let result;
+      try { result = operation(store); }
+      catch (error) { reject(error); return; }
+      transaction.oncomplete = () => resolve(result && result.result !== undefined ? result.result : result);
+      transaction.onerror = () => reject(transaction.error || new Error('Ошибка локального хранилища.'));
+      transaction.onabort = () => reject(transaction.error || new Error('Операция локального хранилища отменена.'));
+    }));
+  }
+
+  function makeId() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+    const bytes = new Uint8Array(16);
+    window.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  }
+
+  function splitFilename(filename) {
+    const title = String(filename || '').replace(/\.[^.]+$/, '').trim() || 'Без названия';
+    const parts = title.split(' - ');
+    return parts.length > 1
+      ? { artist: parts.shift().trim() || 'Локальный файл', title: parts.join(' - ').trim() || 'Без названия' }
+      : { artist: 'Локальный файл', title };
+  }
+
+  function toTrack(record) {
+    let url = objectUrls.get(record.id);
+    if (!url) {
+      url = URL.createObjectURL(record.blob);
+      objectUrls.set(record.id, url);
+    }
+    const meta = splitFilename(record.name);
+    return {
+      id: 'local-file:' + record.id,
+      localFileId: record.id,
+      title: record.title || meta.title,
+      artist: record.artist || meta.artist,
+      album: '',
+      artworkUrl: '',
+      streamUrl: url,
+      durationMs: Number(record.durationMs) || 0,
+      source: 'Файл на устройстве',
+      webpageUrl: '',
+      isPreview: false,
+      provider: '',
+      providerTrackId: '',
+    };
+  }
+
+  async function loadAll() {
+    const records = await runTransaction('readonly', (store) => store.getAll());
+    return (Array.isArray(records) ? records : [])
+      .filter((record) => record && record.blob instanceof Blob)
+      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+      .map(toTrack);
+  }
+
+  async function importFiles(files) {
+    const input = Array.from(files || []);
+    const imported = [];
+    let rejected = 0;
+    for (const file of input) {
+      const extension = String(file.name || '').split('.').pop().toLowerCase();
+      const supportedType = String(file.type || '').toLowerCase().startsWith('audio/');
+      if (!(supportedType || ALLOWED_EXTENSIONS.has(extension)) ||
+          !ALLOWED_EXTENSIONS.has(extension) ||
+          !file.size || file.size > MAX_FILE_BYTES) {
+        rejected += 1;
+        continue;
+      }
+
+      const meta = splitFilename(file.name);
+      const record = {
+        id: makeId(),
+        name: String(file.name || 'audio.' + extension),
+        title: meta.title,
+        artist: meta.artist,
+        type: file.type || 'audio/' + extension,
+        size: Number(file.size),
+        durationMs: 0,
+        createdAt: Date.now(),
+        blob: file,
+      };
+      try {
+        await runTransaction('readwrite', (store) => store.put(record));
+        imported.push(toTrack(record));
+      } catch (_) {
+        rejected += 1;
+      }
+    }
+    return { tracks: imported, rejected };
+  }
+
+  async function removeFile(id) {
+    const key = String(id || '').replace(/^local-file:/, '');
+    if (!key) return false;
+    const url = objectUrls.get(key);
+    if (url) {
+      try { URL.revokeObjectURL(url); } catch (_) {}
+      objectUrls.delete(key);
+    }
+    await runTransaction('readwrite', (store) => store.delete(key));
+    return true;
+  }
+
+  VM.localMedia = { loadAll, importFiles, removeFile };
+})();

@@ -1,5 +1,5 @@
 /* VibeMusic PWA Service Worker — app shell offline cache + safe runtime caching. */
-const VERSION = 'vibemusic-pwa-v1.3.1';
+const VERSION = 'vibemusic-pwa-v1.3.2';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -10,6 +10,7 @@ const SHELL_ASSETS = [
   './js/collection-view.js',
   './js/supa.js',
   './js/collection-sync.js',
+  './js/local-media.js',
   './js/music.js',
   './js/views.js',
   './js/modals.js',

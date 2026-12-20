@@ -337,6 +337,33 @@
     }
   };
 
+  VM.removeLocalTrackFromPlayer = (trackId) => {
+    const queueIndex = player.queue.findIndex((track) => track && track.id === trackId);
+    if (queueIndex < 0) return;
+    const wasCurrent = !!(player.current && player.current.id === trackId);
+    if (wasCurrent) {
+      const audio = VM.getAudio();
+      try {
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+      } catch (_) {}
+      player.current = null;
+      player.playing = false;
+      player.loading = false;
+      player.currentTime = 0;
+      player.duration = 0;
+    }
+    player.queue = player.queue.filter((track) => !track || track.id !== trackId);
+    if (wasCurrent) {
+      player.index = player.queue.length ? Math.min(queueIndex, player.queue.length - 1) : -1;
+    } else if (queueIndex < player.index) {
+      player.index -= 1;
+    }
+    updateMediaSession();
+    emit();
+  };
+
   VM.playQueue = (tracks, index = 0) => {
     const list = (tracks || []).filter(Boolean);
     if (!list.length) { VM.toast('Список треков пуст', true); return; }

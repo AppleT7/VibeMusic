@@ -1,3 +1,4 @@
+import AVFoundation
 import Combine
 import Foundation
 import UIKit
@@ -62,6 +63,9 @@ final class AppStore: ObservableObject {
     @Published var favoriteTracks: [VMTrack] = []
     @Published var playlists: [VMPlaylist] = []
     @Published var playHistory: [VMPlayHistoryEntry] = []
+    // Imported audio is kept only in the app's local Application Support folder.
+    // These records are deliberately separate from account-synced collection state.
+    @Published var localAudioTracks: [VMTrack] = []
     @Published var librarySyncBusy: Bool = false
     @Published var librarySyncPending: Int = 0
     private var collectionRevision: Int = 0
@@ -348,6 +352,12 @@ final class AppStore: ObservableObject {
         favoriteTracks = Self.loadStored([VMTrack].self, key: "vm.favoriteTracks") ?? []
         playlists = Self.loadStored([VMPlaylist].self, key: "vm.playlists") ?? []
         playHistory = Self.loadStored([VMPlayHistoryEntry].self, key: "vm.playHistory") ?? []
+        let savedLocalTracks = Self.loadStored([VMTrack].self, key: "vm.localAudioTracks") ?? []
+        localAudioTracks = savedLocalTracks.filter { track in
+            guard let url = URL(string: track.streamUrl), url.isFileURL else { return false }
+            return FileManager.default.fileExists(atPath: url.path)
+        }
+        if localAudioTracks.count != savedLocalTracks.count { persistLocalAudioTracks() }
         normalizeCollectionSyncIDs()
         librarySyncPending = librarySyncEngine.pendingCount(userId: api.session?.userId)
         favorites.formUnion(favoriteTracks.map { $0.id })
@@ -625,6 +635,139 @@ final class AppStore: ObservableObject {
             searchLoading = false
             searchError = error.localizedDescription
         }
+    }
+
+    private func localAudioDirectory() throws -> URL {
+        let support = try FileManager.default.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        let directory = support
+            .appendingPathComponent("VibeMusic", isDirectory: true)
+            .appendingPathComponent("ImportedAudio", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: directory,
+            withIntermediateDirectories: true,
+            attributes: nil
+        )
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var mutableDirectory = directory
+        try? mutableDirectory.setResourceValues(values)
+        return directory
+    }
+
+    private func persistLocalAudioTracks() {
+        guard let data = try? JSONEncoder().encode(localAudioTracks) else { return }
+        UserDefaults.standard.set(data, forKey: "vm.localAudioTracks")
+    }
+
+    /// Copies selected files into this app's sandbox. Audio bytes and file URLs
+    /// are never sent through the collection-sync outbox.
+    @discardableResult
+    func importLocalAudioFiles(_ urls: [URL]) async -> Int {
+        let supportedExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "caf"]
+        var imported: [VMTrack] = []
+        var failures = 0
+
+        for source in urls {
+            let hasScopedAccess = source.startAccessingSecurityScopedResource()
+            defer {
+                if hasScopedAccess { source.stopAccessingSecurityScopedResource() }
+            }
+
+            let fileExtension = source.pathExtension.lowercased()
+            guard supportedExtensions.contains(fileExtension) else {
+                failures += 1
+                continue
+            }
+            let fileSize = (try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard fileSize > 0, fileSize <= 500 * 1024 * 1024 else {
+                failures += 1
+                continue
+            }
+
+            do {
+                let folder = try localAudioDirectory()
+                let destination = folder.appendingPathComponent(
+                    UUID().uuidString.lowercased() + "." + fileExtension,
+                    isDirectory: false
+                )
+                try FileManager.default.copyItem(at: source, to: destination)
+
+                let asset = AVURLAsset(url: destination)
+                let mediaDuration = try? await asset.load(.duration)
+                let seconds = mediaDuration?.seconds ?? 0
+                let durationMs = seconds.isFinite && seconds > 0 ? seconds * 1000 : 0
+
+                let filename = source.deletingPathExtension().lastPathComponent
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let pieces = filename.components(separatedBy: " - ")
+                let artist = pieces.count > 1 ? pieces[0] : "Локальный файл"
+                let title = pieces.count > 1
+                    ? pieces.dropFirst().joined(separator: " - ")
+                    : filename
+
+                imported.append(VMTrack(
+                    id: "local-file:" + UUID().uuidString.lowercased(),
+                    title: title.isEmpty ? "Без названия" : title,
+                    artist: artist.isEmpty ? "Локальный файл" : artist,
+                    album: "",
+                    artworkUrl: "",
+                    streamUrl: destination.absoluteString,
+                    durationMs: durationMs,
+                    source: "Файл на устройстве",
+                    webpageUrl: "",
+                    isPreview: false,
+                    provider: nil,
+                    providerTrackId: nil
+                ))
+            } catch {
+                failures += 1
+            }
+        }
+
+        guard !imported.isEmpty else {
+            showToast(
+                failures > 0 ? "Не удалось импортировать файлы. Поддерживаются MP3, M4A, AAC, WAV, AIFF и CAF до 500 МБ." : "Файлы не выбраны",
+                isError: failures > 0
+            )
+            return 0
+        }
+
+        localAudioTracks.insert(contentsOf: imported, at: 0)
+        persistLocalAudioTracks()
+        let suffix = failures > 0 ? "; ошибок: \(failures)" : ""
+        showToast("Импортировано файлов: \(imported.count)\(suffix)")
+        return imported.count
+    }
+
+    func removeLocalAudioFile(id: String) {
+        guard let index = localAudioTracks.firstIndex(where: { $0.id == id }) else { return }
+        let track = localAudioTracks[index]
+        localAudioTracks.remove(at: index)
+
+        if let url = URL(string: track.streamUrl), url.isFileURL,
+           let folder = try? localAudioDirectory(),
+           url.standardizedFileURL.path.hasPrefix(folder.standardizedFileURL.path + "/") {
+            player.removeTrackFromQueue(id: id)
+            try? FileManager.default.removeItem(at: url)
+        }
+
+        // Remove local-only references from the visible collection too. The
+        // resulting persistCollection call has no sync mutations: this file
+        // never had a provider ID and is not part of cloud library sync.
+        favorites.remove(id)
+        favoriteTracks.removeAll { $0.id == id }
+        for playlistIndex in playlists.indices {
+            playlists[playlistIndex].tracks.removeAll { $0.id == id }
+        }
+        playHistory.removeAll { $0.track.id == id }
+        _ = persistCollection()
+        persistLocalAudioTracks()
+        showToast("Локальный файл удалён")
     }
 
     func playTracks(_ tracks: [VMTrack], at index: Int = 0) {
