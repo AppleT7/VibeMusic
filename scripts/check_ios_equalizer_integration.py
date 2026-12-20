@@ -29,8 +29,8 @@ require("AVAudioMixInputParametersTrackID.mixID.rawValue" in eq,
         "HLS processing must attach to the whole item mix")
 require("#available(iOS 27.0, *)" in eq,
         "HLS tap use must be availability-gated")
-require("VMAudioEQTapState.normalized" in eq,
-        "stored gains must be normalized")
+require("VMAudioEQTapState.normalized" in service,
+        "stored gains must be normalized before configuring the player")
 require("item.audioMix = equalizer.mix" in service,
         "the generated audio mix must be attached to the AVPlayerItem")
 require("VMAudioEqualizer.makeAudioMix" in service,
