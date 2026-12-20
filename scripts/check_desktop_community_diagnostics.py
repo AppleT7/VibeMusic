@@ -8,6 +8,7 @@ controller = (ROOT / "desktop/src/main/kotlin/com/vibemusic/desktop/ui/AppContro
 supabase = (ROOT / "desktop/src/main/kotlin/com/vibemusic/desktop/net/SupabaseClient.kt").read_text(encoding="utf-8")
 screen = (ROOT / "desktop/src/main/kotlin/com/vibemusic/desktop/ui/ScreensSocial.kt").read_text(encoding="utf-8")
 client = (ROOT / "desktop/src/main/kotlin/com/vibemusic/desktop/net/SupabaseClient.kt").read_text(encoding="utf-8")
+baseline = (ROOT / "supabase/migrations/20261219235909_application_schema_baseline.sql").read_text(encoding="utf-8")
 
 
 def require(condition: bool, message: str) -> None:
@@ -41,5 +42,7 @@ require("c.refreshCommunity()" in screen and 'c.navigate("settings")' in screen,
         "the error state must provide retry and settings actions")
 require("communityError != null" in screen,
         "an empty failed response must not be presented as a successfully empty chart")
+require("create table if not exists public.community_tracks" in baseline,
+        "the staging baseline migration must include the shared community table")
 
 print("Desktop community diagnostics checks passed")
