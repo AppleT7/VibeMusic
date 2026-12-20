@@ -62,6 +62,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.awt.Desktop
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.net.InetSocketAddress
 import java.net.URI
 import java.net.URLDecoder
@@ -91,6 +93,14 @@ data class PlayItem(
     val providerTrackId: String? = null
 )
 
+data class DesktopUpdateInfo(
+    val version: String,
+    val assetName: String,
+    val downloadUrl: String,
+    val sha256: String,
+    val releaseNotes: String
+)
+
 class AppController {
     @Volatile private var googleOAuthServer: HttpServer? = null
     private val communityUuidRegex = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
@@ -114,6 +124,8 @@ class AppController {
     var busy by mutableStateOf(false)
     var busyLabel by mutableStateOf("")
     var librarySyncBusy by mutableStateOf(false)
+    var updateInfo by mutableStateOf<DesktopUpdateInfo?>(null)
+    var updateBusy by mutableStateOf(false)
 
     var library by mutableStateOf<List<LocalTrack>>(emptyList())
     private val libraryStore = DesktopLibraryStore()
@@ -191,6 +203,7 @@ class AppController {
         }
 
     init {
+        checkForUpdates()
         audio.setVolume(settings.volume)
         audio.setEqualizer(settings.eqBands, 0f, settings.eqEnabled)
         audio.setOnTrackFinished {
@@ -211,6 +224,175 @@ class AppController {
         if (settings.musicFolders.isNotEmpty()) {
             scanLibrary(silent = true)
         }
+    }
+
+    fun checkForUpdates() {
+        scope.launch {
+            val available = withContext(Dispatchers.IO) {
+                try {
+                    val request = Request.Builder()
+                        .url("https://api.github.com/repos/AppleT7/VibeMusic/releases/latest")
+                        .header("Accept", "application/vnd.github+json")
+                        .header("User-Agent", "VibeMusic-Desktop")
+                        .build()
+                    val root = http.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) return@withContext null
+                        json.parseToJsonElement(response.body?.string().orEmpty()).jsonObject
+                    }
+                    if (root == null) return@withContext null
+                    if (root["draft"]?.jsonPrimitive?.contentOrNull == "true" ||
+                        root["prerelease"]?.jsonPrimitive?.contentOrNull == "true"
+                    ) return@withContext null
+
+                    val version = root["tag_name"]?.jsonPrimitive?.contentOrNull.orEmpty().removePrefix("v")
+                    if (!isNewerVersion(version, AppBuildInfo.version)) return@withContext null
+
+                    val os = System.getProperty("os.name").orEmpty().lowercase()
+                    val appImage = System.getenv("APPIMAGE").orEmpty().isNotBlank()
+                    val expectedAsset = when {
+                        os.contains("win") -> "VibeMusic-$version.msi"
+                        os.contains("linux") && appImage -> "VibeMusic-$version-x86_64.AppImage"
+                        os.contains("linux") -> "vibemusic_${version}_amd64.deb"
+                        else -> return@withContext null
+                    }
+
+                    val assets = root["assets"]?.jsonArray ?: return@withContext null
+                    val asset = assets.firstOrNull { item ->
+                        item.jsonObject["name"]?.jsonPrimitive?.contentOrNull == expectedAsset
+                    }?.jsonObject ?: return@withContext null
+                    val url = asset["browser_download_url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val digest = asset["digest"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val match = Regex("^sha256:([0-9a-fA-F]{64})$").matchEntire(digest)
+                    val sha256 = match?.groupValues?.getOrNull(1)?.lowercase().orEmpty()
+                    if (!url.startsWith("https://") || sha256.length != 64) return@withContext null
+
+                    DesktopUpdateInfo(
+                        version = version,
+                        assetName = expectedAsset,
+                        downloadUrl = url,
+                        sha256 = sha256,
+                        releaseNotes = root["body"]?.jsonPrimitive?.contentOrNull.orEmpty().take(1000)
+                    )
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            updateInfo = available
+        }
+    }
+
+    private fun isNewerVersion(candidate: String, current: String): Boolean {
+        val next = Regex("\\d+").findAll(candidate).mapNotNull { it.value.toLongOrNull() }.toList()
+        val installed = Regex("\\d+").findAll(current).mapNotNull { it.value.toLongOrNull() }.toList()
+        if (next.isEmpty() || installed.isEmpty()) return false
+        for (index in 0 until maxOf(next.size, installed.size)) {
+            val a = next.getOrElse(index) { 0L }
+            val b = installed.getOrElse(index) { 0L }
+            if (a != b) return a > b
+        }
+        return false
+    }
+
+    fun dismissUpdateNotice() {
+        updateInfo = null
+    }
+
+    fun downloadAndInstallUpdate() {
+        val update = updateInfo ?: return
+        if (updateBusy) return
+        updateBusy = true
+        scope.launch {
+            val downloaded = withContext(Dispatchers.IO) {
+                runCatching { downloadUpdateAsset(update) }
+            }
+            updateBusy = false
+            downloaded.onSuccess { file ->
+                val os = System.getProperty("os.name").orEmpty().lowercase()
+                val isAppImage = System.getenv("APPIMAGE").orEmpty().isNotBlank()
+                runCatching {
+                    when {
+                        os.contains("win") -> {
+                            ProcessBuilder("msiexec.exe", "/i", file.absolutePath, "/passive", "/norestart").start()
+                            System.exit(0)
+                        }
+                        os.contains("linux") && isAppImage -> {
+                            scheduleAppImageReplacement(file)
+                            System.exit(0)
+                        }
+                        os.contains("linux") -> {
+                            ProcessBuilder("xdg-open", file.absolutePath).start()
+                            notify("Обновление загружено. Подтвердите установку в системном установщике.")
+                        }
+                        else -> {
+                            if (Desktop.isDesktopSupported()) Desktop.getDesktop().browse(URI(update.downloadUrl))
+                            else notify("Не удалось открыть установщик обновления.", true)
+                        }
+                    }
+                }.onFailure { notify("Не удалось запустить установщик: ${it.message ?: "ошибка"}", true) }
+            }.onFailure {
+                notify("Не удалось скачать или проверить обновление: ${it.message ?: "ошибка"}", true)
+            }
+        }
+    }
+
+    private fun downloadUpdateAsset(update: DesktopUpdateInfo): File {
+        val directory = DesktopAppPaths.defaultDownloadDir.apply { mkdirs() }
+        val destination = File(directory, update.assetName)
+        val partial = File(directory, update.assetName + ".download")
+        val request = Request.Builder()
+            .url(update.downloadUrl)
+            .header("User-Agent", "VibeMusic-Desktop")
+            .build()
+
+        http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) error("HTTP ${response.code}")
+            val body = response.body ?: error("Пустой ответ сервера")
+            body.byteStream().use { input ->
+                partial.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+
+        val digest = MessageDigest.getInstance("SHA-256")
+        partial.inputStream().use { input ->
+            val buffer = ByteArray(32 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (count > 0) digest.update(buffer, 0, count)
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        if (!actual.equals(update.sha256, ignoreCase = true)) {
+            partial.delete()
+            error("SHA-256 не совпадает. Установка отменена.")
+        }
+        Files.move(partial.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        return destination
+    }
+
+    private fun scheduleAppImageReplacement(downloaded: File) {
+        val installedPath = System.getenv("APPIMAGE")?.takeIf { it.isNotBlank() }
+            ?: error("Путь к текущему AppImage не найден")
+        val installed = File(installedPath).canonicalFile
+        val parent = installed.parentFile ?: error("Не удалось определить папку AppImage")
+        if (!parent.canWrite()) error("Нет прав на замену текущего AppImage. Запустите обновлённый файл вручную: ${downloaded.absolutePath}")
+
+        val script = File(parent, "vibemusic-update-${ProcessHandle.current().pid()}.sh")
+        fun quote(value: String) = "'" + value.replace("'", "'\\''") + "'"
+        val pid = ProcessHandle.current().pid()
+        script.writeText(
+            """
+            #!/bin/sh
+            set -eu
+            while kill -0 $pid 2>/dev/null; do sleep 1; done
+            mv -f ${quote(downloaded.absolutePath)} ${quote(installed.absolutePath)}
+            chmod +x ${quote(installed.absolutePath)}
+            rm -f ${quote(script.absolutePath)}
+            exec ${quote(installed.absolutePath)}
+            """.trimIndent()
+        )
+        script.setExecutable(true)
+        ProcessBuilder("sh", script.absolutePath).start()
     }
 
     fun notify(message: String, error: Boolean = false) {
