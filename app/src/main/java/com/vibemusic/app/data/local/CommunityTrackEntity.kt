@@ -42,6 +42,9 @@ interface CommunityTrackDao {
     @Query("SELECT * FROM community_tracks WHERE remoteId = :remoteId LIMIT 1")
     suspend fun getByRemoteId(remoteId: String): CommunityTrackEntity?
 
+    @Query("SELECT * FROM community_tracks WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): CommunityTrackEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(track: CommunityTrackEntity): Long
 
