@@ -99,6 +99,7 @@ import com.vibemusic.app.data.local.TrackMetadataCleaner
 import com.vibemusic.app.data.prefs.AppPreferences
 import com.vibemusic.app.data.prefs.NavBarStyle
 import com.vibemusic.app.data.remote.NativeGoogleSignInHelper
+import com.vibemusic.app.data.remote.isGoogleOAuthCallback
 import com.vibemusic.app.player.ShakeDetector
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -179,20 +180,28 @@ class MainActivity : ComponentActivity() {
             activityVm.playMyWave()
         }
         val uri = intent?.data
-        if (uri != null && uri.scheme == "vibemusic" && uri.host == "auth") {
-            val rawParams = uri.fragment?.takeIf { it.isNotBlank() } ?: uri.encodedQuery.orEmpty()
-            val map = rawParams.split("&").mapNotNull { pair ->
-                val parts = pair.split("=", limit = 2)
-                if (parts.size == 2) java.net.URLDecoder.decode(parts[0], "UTF-8") to java.net.URLDecoder.decode(parts[1], "UTF-8")
-                else null
-            }.toMap()
-            val access = map["access_token"].orEmpty()
-            val refresh = map["refresh_token"].orEmpty()
-            val errDesc = map["error_description"].orEmpty()
-            if (access.isNotBlank()) {
-                activityVm.completeGoogleOAuth(access, refresh)
-            } else if (errDesc.isNotBlank()) {
-                activityVm.showMessage("Ошибка авторизации: $errDesc")
+        if (uri != null && isGoogleOAuthCallback(
+                action = intent?.action,
+                scheme = uri.scheme,
+                host = uri.host,
+                path = uri.path
+            )
+        ) {
+            val error = uri.getQueryParameter("error_description")
+                ?: uri.getQueryParameter("error")
+            val authCode = uri.getQueryParameter("code").orEmpty()
+            when {
+                !error.isNullOrBlank() -> {
+                    activityVm.cancelGoogleOAuthAttempt()
+                    activityVm.showMessage("Ошибка авторизации: $error")
+                }
+                authCode.isNotBlank() && authCode.length <= 2048 -> {
+                    activityVm.completeGoogleOAuth(authCode)
+                }
+                else -> {
+                    activityVm.cancelGoogleOAuthAttempt()
+                    activityVm.showMessage("Google не вернул код авторизации. Запустите вход ещё раз.")
+                }
             }
         }
     }

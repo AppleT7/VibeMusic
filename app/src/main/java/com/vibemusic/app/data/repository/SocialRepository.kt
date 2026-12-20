@@ -13,6 +13,7 @@ import com.vibemusic.app.data.remote.ArtistVerificationGuard
 import com.vibemusic.app.data.remote.CloudAuthSession
 import com.vibemusic.app.data.remote.CloudSignUpResult
 import com.vibemusic.app.data.remote.EmailDomainValidator
+import com.vibemusic.app.data.remote.createGoogleOAuthPkcePair
 import com.vibemusic.app.data.remote.SupabaseSocialClient
 import com.vibemusic.app.data.remote.SupabaseLibrarySyncClient
 import com.vibemusic.app.data.remote.TrackVerificationResult
@@ -431,7 +432,11 @@ class SocialRepository(private val appContext: Context) {
         if (!enabled) {
             return Result.failure(IllegalStateException("Вход через Google временно недоступен. Используйте почту и пароль."))
         }
-        return Result.success(cloud.buildGoogleOAuthUrl(acc.supabaseUrl))
+        return runCatching {
+            val pkce = createGoogleOAuthPkcePair()
+            prefs.saveGoogleOAuthVerifier(pkce.verifier)
+            cloud.buildGoogleOAuthUrl(acc.supabaseUrl, pkce.challenge)
+        }
     }
 
     suspend fun resolveAppleOAuthUrl(): Result<String> {
@@ -446,10 +451,17 @@ class SocialRepository(private val appContext: Context) {
         return Result.success(cloud.buildAppleOAuthUrl(acc.supabaseUrl))
     }
 
-    suspend fun completeGoogleOAuth(accessToken: String, refreshToken: String): Result<Unit> {
+    suspend fun completeGoogleOAuth(authCode: String): Result<Unit> {
         val acc = accountState.value
         if (!acc.isCloudConfigured) return Result.failure(IllegalStateException("Облако не настроено"))
-        val res = cloud.completeOAuthWithTokens(acc.supabaseUrl, acc.supabaseAnonKey, accessToken, refreshToken)
+        val verifier = prefs.consumeGoogleOAuthVerifier()
+            ?: return Result.failure(IllegalStateException("Проверочный код Google OAuth истёк. Запустите вход ещё раз."))
+        val res = cloud.completeOAuthWithCode(
+            acc.supabaseUrl,
+            acc.supabaseAnonKey,
+            authCode,
+            verifier
+        )
         return res.map { session ->
             prefs.saveCloudSession(
                 userId = session.userId,
@@ -469,6 +481,10 @@ class SocialRepository(private val appContext: Context) {
             refreshFriends()
             syncCloudCommunityTracks()
         }
+    }
+
+    fun cancelGoogleOAuthAttempt() {
+        prefs.clearGoogleOAuthVerifier()
     }
 
     suspend fun signOut() {
