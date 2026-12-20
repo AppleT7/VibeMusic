@@ -94,6 +94,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.vibemusic.app.data.local.PlaylistWithTracks
@@ -104,8 +105,10 @@ import com.vibemusic.app.data.prefs.NavBarStyle
 import com.vibemusic.app.data.remote.NativeGoogleSignInHelper
 import com.vibemusic.app.data.remote.isGoogleOAuthCallback
 import com.vibemusic.app.player.ShakeDetector
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.vibemusic.app.ui.components.AddToPlaylistDialog
 import com.vibemusic.app.ui.components.AmbientSoundSheet
 import com.vibemusic.app.ui.components.ArtworkImage
@@ -162,60 +165,127 @@ class MainActivity : ComponentActivity() {
         ViewModelProvider(this)[MainViewModel::class.java]
     }
 
+    private val updateState by lazy {
+        getSharedPreferences("vibemusic_update_state", Context.MODE_PRIVATE)
+    }
     private var pendingUpdateDownloadId: Long = -1L
     private var pendingUpdateInfo: AppUpdateInfo? = null
     private var updateReceiverRegistered = false
+    private var updateVerificationRunning = false
+
+    private fun persistPendingUpdate(downloadId: Long, update: AppUpdateInfo) {
+        updateState.edit()
+            .putLong("download_id", downloadId)
+            .putString("version", update.version)
+            .putString("sha256", update.sha256)
+            .apply()
+    }
+
+    private fun clearPendingUpdate() {
+        pendingUpdateDownloadId = -1L
+        pendingUpdateInfo = null
+        updateState.edit().clear().apply()
+    }
+
+    /**
+     * DownloadManager can finish after Android kills the app process. Keep the
+     * download ID and checksum in app-private preferences so the next launch
+     * can resume verification and open the installer instead of losing the update.
+     */
+    private fun restorePendingUpdateDownload() {
+        val downloadId = updateState.getLong("download_id", -1L)
+        val version = updateState.getString("version", null).orEmpty()
+        val sha256 = updateState.getString("sha256", null).orEmpty().lowercase()
+        if (downloadId <= 0L || version.isBlank() || !Regex("^[0-9a-f]{64}$").matches(sha256)) {
+            clearPendingUpdate()
+            return
+        }
+
+        pendingUpdateDownloadId = downloadId
+        pendingUpdateInfo = AppUpdateInfo(
+            version = version,
+            apkUrl = "",
+            sha256 = sha256,
+            releaseNotes = ""
+        )
+        processCompletedUpdate(downloadId)
+    }
 
     private val updateDownloadReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != DownloadManager.ACTION_DOWNLOAD_COMPLETE) return
             val completedId = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
             if (completedId <= 0L || completedId != pendingUpdateDownloadId) return
+            processCompletedUpdate(completedId)
+        }
+    }
 
-            val update = pendingUpdateInfo ?: return
-            val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            val downloaded = runCatching {
-                manager.query(DownloadManager.Query().setFilterById(completedId)).use { cursor ->
-                    cursor.moveToFirst() &&
-                        cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) ==
-                        DownloadManager.STATUS_SUCCESSFUL
+    private fun processCompletedUpdate(downloadId: Long) {
+        val update = pendingUpdateInfo ?: return
+        if (updateVerificationRunning) return
+        updateVerificationRunning = true
+
+        // APK verification reads the full file; keep disk I/O and hashing off
+        // the main thread to avoid freezing the player on slower devices.
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                    val status = manager.query(DownloadManager.Query().setFilterById(downloadId)).use { cursor ->
+                        if (!cursor.moveToFirst()) error("Файл обновления не найден в загрузках.")
+                        cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                    }
+
+                    if (status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_RUNNING ||
+                        status == DownloadManager.STATUS_PAUSED
+                    ) return@runCatching null
+                    if (status != DownloadManager.STATUS_SUCCESSFUL) {
+                        error("Не удалось загрузить обновление VibeMusic. Попробуйте ещё раз.")
+                    }
+
+                    val apkUri = manager.getUriForDownloadedFile(downloadId)
+                        ?: error("Загруженный APK не найден.")
+                    if (!AppUpdateManager.verifyDownloadedFile(this@MainActivity, apkUri, update.sha256)) {
+                        error("Проверка обновления не пройдена. Установка отменена.")
+                    }
+                    apkUri
                 }
-            }.getOrDefault(false)
-
-            if (!downloaded) {
-                activityVm.showMessage("Не удалось загрузить обновление VibeMusic. Попробуйте ещё раз.")
-                pendingUpdateDownloadId = -1L
-                pendingUpdateInfo = null
-                return
             }
 
-            val apkUri = manager.getUriForDownloadedFile(completedId)
-            if (apkUri == null || !AppUpdateManager.verifyDownloadedFile(this@MainActivity, apkUri, update.sha256)) {
-                activityVm.showMessage("Проверка обновления не пройдена. Установка отменена.")
-                pendingUpdateDownloadId = -1L
-                pendingUpdateInfo = null
-                return
-            }
+            updateVerificationRunning = false
+            if (isFinishing || isDestroyed) return@launch
 
-            pendingUpdateDownloadId = -1L
-            pendingUpdateInfo = null
-            val installIntent = Intent(Intent.ACTION_VIEW)
-                .setDataAndType(apkUri, AppUpdateManager.APK_MIME_TYPE)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { startActivity(installIntent) }
-                .onFailure { activityVm.showMessage("Android не смог открыть установщик обновления.") }
+            result.onSuccess { apkUri ->
+                // null means DownloadManager is still working; keep the saved state
+                // and wait for ACTION_DOWNLOAD_COMPLETE.
+                if (apkUri == null) return@onSuccess
+
+                val installIntent = Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(apkUri, AppUpdateManager.APK_MIME_TYPE)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+                runCatching { startActivity(installIntent) }
+                    .onSuccess { clearPendingUpdate() }
+                    .onFailure {
+                        activityVm.showMessage("Android не смог открыть установщик обновления. Откройте приложение ещё раз, чтобы повторить.")
+                    }
+            }.onFailure {
+                clearPendingUpdate()
+                activityVm.showMessage(it.message ?: "Не удалось проверить обновление.")
+            }
         }
     }
 
     fun downloadAndInstallUpdate(update: AppUpdateInfo) {
         runCatching {
+            val downloadId = AppUpdateManager.enqueueDownload(this, update)
             pendingUpdateInfo = update
-            pendingUpdateDownloadId = AppUpdateManager.enqueueDownload(this, update)
+            pendingUpdateDownloadId = downloadId
+            persistPendingUpdate(downloadId, update)
             activityVm.showMessage("Загружаем VibeMusic ${update.version}…")
         }.onFailure {
-            pendingUpdateInfo = null
-            pendingUpdateDownloadId = -1L
+            clearPendingUpdate()
             activityVm.showMessage("Не удалось начать загрузку обновления: ${it.message ?: "ошибка"}")
         }
     }
@@ -230,6 +300,7 @@ class MainActivity : ComponentActivity() {
             registerReceiver(updateDownloadReceiver, updateFilter)
         }
         updateReceiverRegistered = true
+        restorePendingUpdateDownload()
         enableEdgeToEdge()
         handleWidgetOrTileIntent(intent)
         setContent {
