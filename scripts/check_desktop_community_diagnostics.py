@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 controller = (ROOT / "desktop/src/main/kotlin/com/vibemusic/desktop/ui/AppController.kt").read_text(encoding="utf-8")
 supabase = (ROOT / "desktop/src/main/kotlin/com/vibemusic/desktop/net/SupabaseClient.kt").read_text(encoding="utf-8")
 screen = (ROOT / "desktop/src/main/kotlin/com/vibemusic/desktop/ui/ScreensSocial.kt").read_text(encoding="utf-8")
+client = (ROOT / "desktop/src/main/kotlin/com/vibemusic/desktop/net/SupabaseClient.kt").read_text(encoding="utf-8")
 
 
 def require(condition: bool, message: str) -> None:
@@ -30,6 +31,8 @@ require("/rest/v1/community_tracks?moderation_status=eq.approved" in supabase,
         "the Desktop community request must use the canonical table name")
 require("/rest/v1/comunity_tracks" not in supabase and "/rest/v1/public_comunity_tracks" not in supabase,
         "the Desktop client must not request the misspelled legacy table name")
+require("msg.contains(\"schema cache\", true)" in client and "базовую миграцию VibeMusic" in client,
+        "PostgREST missing-community-table errors must explain the base-schema cause")
 require("Не удалось загрузить общий чарт" in screen,
         "the screen must show a visible community loading failure")
 require("c.communityEndpointHost" in screen and "c.communityError" in screen,
