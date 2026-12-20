@@ -309,7 +309,7 @@
       const results = await fetchJson('https://lrclib.net/api/search?q=' + query, 15000);
       if (player.current !== track) return;
       const normalize = (value) => String(value || '').toLowerCase()
-        .replace(/\\(.*?\\)|\\[.*?\\]/g, '').replace(/[^a-zа-я0-9 ]/gi, '').trim();
+        .replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^a-zа-я0-9 ]/gi, '').trim();
       const wantedTitle = normalize(track.title);
       const wantedArtist = normalize(track.artist);
       const ranked = (Array.isArray(results) ? results : [])
@@ -323,9 +323,9 @@
       const result = ranked[0];
       const raw = result && (result.syncedLyrics || result.plainLyrics);
       if (!raw) throw new Error('Текст песни не найден');
-      player.lyricsText = String(raw).split(/\\r?\\n/).map((line) => line
-        .replace(/^\\[(?:\\d{1,2}:)?\\d{1,2}:\\d{2}(?:[.:]\\d{1,3})?\\]/, '')
-        .trim()).filter(Boolean).join('\\n');
+      player.lyricsText = String(raw).split(/\r?\n/).map((line) => line
+        .replace(/^\[(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/, '')
+        .trim()).filter(Boolean).join('\n');
     } catch (error) {
       player.lyricsError = error && error.message === 'Текст песни не найден'
         ? error.message : 'Не удалось загрузить текст. Проверьте подключение к интернету.';
