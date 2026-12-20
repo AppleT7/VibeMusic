@@ -112,13 +112,13 @@ revoke all on function private.community_play_rate_limit_pre_request() from publ
 grant execute on function private.community_play_rate_limit_pre_request()
     to anon, authenticated, service_role, authenticator;
 
-revoke all on function public.community_play_rate_limit_pre_request()
-    from public, anon, authenticated, service_role, authenticator;
+-- Older staging iterations briefly placed this hook in public. The final
+-- migration chain no longer creates that public function, so remove it only
+-- when upgrading a database that still has the temporary version.
+drop function if exists public.community_play_rate_limit_pre_request();
 
 alter role authenticator
     set pgrst.db_pre_request = 'private.community_play_rate_limit_pre_request';
-
-drop function public.community_play_rate_limit_pre_request();
 
 notify pgrst, 'reload config';
 
