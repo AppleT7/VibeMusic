@@ -472,6 +472,16 @@
       emit();
     });
     a.addEventListener('ended', () => {
+      // This is the natural media-ended event only; manual Next never enters this branch.
+      if (VM.state.sleepMinutes === -1) {
+        VM.state.sleepMinutes = 0;
+        VM.state.sleepTimeout = null;
+        player.playing = false;
+        updateMediaSession();
+        VM.toast('Таймер сна: остановлено в конце трека');
+        emit();
+        return;
+      }
       if (player.repeat === 'one') {
         try { a.currentTime = 0; a.play(); } catch (_) {}
         return;
