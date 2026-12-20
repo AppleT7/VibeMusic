@@ -126,29 +126,53 @@ jobs:
           if ("${{ secrets.SUPABASE_ANON_KEY }}" -ne "") { $lines += "supabase.anonKey=${{ secrets.SUPABASE_ANON_KEY }}" }
           $lines | Set-Content -Path local.properties -Encoding utf8
 
-      - name: Bundle yt-dlp, ffmpeg and VLC runtime for Windows
+      - name: Bundle checksum-verified yt-dlp, FFmpeg and VLC runtime for Windows
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path desktop/resources/bin, desktop/resources/vlc/win64 | Out-Null
-          Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile "desktop/resources/bin/yt-dlp.exe"
-          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile "ffmpeg.zip"
+
+          # yt-dlp: official standalone Windows binary + official SHA-256 manifest.
+          $ytBase = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/"
+          $ytManifest = (Invoke-WebRequest -Uri ($ytBase + "SHA2-256SUMS") -UseBasicParsing).Content
+          $ytLine = $ytManifest -split "\`r?\`n" | Where-Object { $_ -match '^\s*([0-9a-fA-F]{64})\s+\*?yt-dlp\.exe$' } | Select-Object -First 1
+          if (-not $ytLine) { throw "yt-dlp.exe SHA-256 not found in official manifest" }
+          $ytExpected = [regex]::Match($ytLine, '[0-9a-fA-F]{64}').Value
+          Invoke-WebRequest -Uri ($ytBase + "yt-dlp.exe") -OutFile "desktop/resources/bin/yt-dlp.exe"
+          $ytActual = (Get-FileHash "desktop/resources/bin/yt-dlp.exe" -Algorithm SHA256).Hash
+          if ($ytActual -ne $ytExpected) { throw "yt-dlp.exe SHA-256 mismatch" }
+
+          # LGPL shared FFmpeg build. Include every DLL beside ffmpeg.exe.
+          $ffBase = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/"
+          $ffAsset = "ffmpeg-master-latest-win64-lgpl-shared.zip"
+          $ffManifest = (Invoke-WebRequest -Uri ($ffBase + "checksums.sha256") -UseBasicParsing).Content
+          $ffLine = $ffManifest -split "\`r?\`n" | Where-Object { $_ -match '^\s*([0-9a-fA-F]{64})\s+\*?ffmpeg-master-latest-win64-lgpl-shared\.zip$' } | Select-Object -First 1
+          if (-not $ffLine) { throw "FFmpeg LGPL archive SHA-256 not found in official manifest" }
+          $ffExpected = [regex]::Match($ffLine, '[0-9a-fA-F]{64}').Value
+          Invoke-WebRequest -Uri ($ffBase + $ffAsset) -OutFile "ffmpeg.zip"
+          $ffActual = (Get-FileHash "ffmpeg.zip" -Algorithm SHA256).Hash
+          if ($ffActual -ne $ffExpected) { throw "FFmpeg archive SHA-256 mismatch" }
           Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg-extract" -Force
-          $ffmpeg = Get-ChildItem "ffmpeg-extract" -Recurse -Filter "ffmpeg.exe" | Where-Object { $_.FullName -match "bin\\ffmpeg\.exe$" } | Select-Object -First 1
-          if (-not $ffmpeg) { throw "ffmpeg.exe not found in archive" }
-          Copy-Item $ffmpeg.FullName "desktop/resources/bin/ffmpeg.exe" -Force
-          $vlcBase = "https://download.videolan.org/pub/videolan/vlc/last/win64/"
-          $vlcZipName = "vlc-3.0.24-win64.zip"
-          try {
-            $idx = (Invoke-WebRequest -Uri $vlcBase -UseBasicParsing).Content
-            if ($idx -match '(vlc-[0-9.]+-win64\.zip)') { $vlcZipName = $Matches[1] }
-          } catch {}
-          Write-Host "Downloading VLC: $vlcBase$vlcZipName"
-          curl.exe -fsSL "$vlcBase$vlcZipName" -o "vlc.zip"
+          $ffmpegFiles = Get-ChildItem "ffmpeg-extract" -Recurse -File | Where-Object {
+            $_.Directory.Name -eq "bin" -and ($_.Name -ieq "ffmpeg.exe" -or $_.Name -ieq "ffprobe.exe" -or $_.Extension -ieq ".dll")
+          }
+          if (-not ($ffmpegFiles | Where-Object { $_.Name -ieq "ffmpeg.exe" })) { throw "ffmpeg.exe not found in verified archive" }
+          $ffmpegFiles | Copy-Item -Destination "desktop/resources/bin" -Force
+
+          # Official VideoLAN portable ZIP + its published SHA-256 sidecar.
+          $vlcBase = "https://get.videolan.org/vlc/last/win64/"
+          $vlcAsset = "vlc-3.0.24-win64.zip"
+          $vlcManifest = (Invoke-WebRequest -Uri ($vlcBase + $vlcAsset + ".sha256") -UseBasicParsing).Content
+          $vlcExpected = [regex]::Match($vlcManifest, '[0-9a-fA-F]{64}').Value
+          if (-not $vlcExpected) { throw "VLC ZIP SHA-256 not found in VideoLAN sidecar" }
+          Invoke-WebRequest -Uri ($vlcBase + $vlcAsset) -OutFile "vlc.zip"
+          $vlcActual = (Get-FileHash "vlc.zip" -Algorithm SHA256).Hash
+          if ($vlcActual -ne $vlcExpected) { throw "VLC archive SHA-256 mismatch" }
           Expand-Archive -Path "vlc.zip" -DestinationPath "vlc-extract" -Force
           $vlcRoot = Get-ChildItem "vlc-extract" -Directory | Select-Object -First 1
           if (-not $vlcRoot) { throw "VLC archive root not found" }
           Copy-Item "$($vlcRoot.FullName)\*" "desktop/resources/vlc/win64" -Recurse -Force
-
+          if (-not (Test-Path "desktop/resources/vlc/win64/libvlc.dll")) { throw "libvlc.dll missing from verified VLC archive" }
       - name: Build MSI and EXE installers
         shell: pwsh
         run: |
