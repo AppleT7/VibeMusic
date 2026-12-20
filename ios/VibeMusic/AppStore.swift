@@ -70,6 +70,7 @@ final class AppStore: ObservableObject {
     @Published var librarySyncBusy: Bool = false
     @Published var librarySyncPending: Int = 0
     private var collectionRevision: Int = 0
+    private var playerStateObserver: AnyCancellable?
 
     private var librarySyncEngine: LibrarySyncEngine { LibrarySyncEngine(api: api) }
 
@@ -344,6 +345,11 @@ final class AppStore: ObservableObject {
         let player = PlayerService()
         self.api = api
         self.player = player
+        playerStateObserver = player.objectWillChange.sink { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.objectWillChange.send()
+            }
+        }
         if let saved = UserDefaults.standard.string(forKey: "vm.theme"),
            let t = try? VMTheme.importVm(saved) {
             theme = t
