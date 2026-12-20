@@ -39,5 +39,5 @@ test('every shell cache entry resolves to an existing PWA asset', () => {
 test('service worker cache version changes when its shell is updated', () => {
   const version = serviceWorker.match(/const VERSION = '([^']+)'/);
   assert.ok(version, 'service worker cache version must exist');
-  assert.match(version[1], /^vibemusic-pwa-v1\\.3\\.2$/);
+  assert.equal(version[1], 'vibemusic-pwa-v1.3.2');
 });
