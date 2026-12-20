@@ -51,11 +51,19 @@ struct PlayerView: View {
                         ProgressView("Загружаем текст…")
                             .tint(store.theme.accentColor)
                     } else if let error = store.lyricsError {
-                        ContentUnavailableView(
-                            "Текст недоступен",
-                            systemImage: "quote.bubble",
-                            description: Text(error)
-                        )
+                        VStack(spacing: 10) {
+                            Image(systemName: "quote.bubble")
+                                .font(.system(size: 34, weight: .light))
+                                .foregroundColor(store.theme.accentColor)
+                            Text("Текст недоступен")
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundColor(store.theme.textColor)
+                            Text(error)
+                                .font(.system(size: 13))
+                                .foregroundColor(store.theme.mutedColor)
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(24)
                     } else {
                         ScrollView {
                             Text(store.lyricsText)
@@ -72,7 +80,7 @@ struct PlayerView: View {
                 .navigationTitle(store.lyricsTrackTitle)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .navigationBarTrailing) {
                         Button("Готово") { store.showLyrics = false }
                             .foregroundColor(store.theme.accentColor)
                     }
