@@ -430,9 +430,8 @@ class SocialRepository(private val appContext: Context) {
         }
         val enabled = cloud.checkOAuthProvider(acc.supabaseUrl, acc.supabaseAnonKey, "google")
             .getOrElse { error ->
-                val detail = error.message?.takeIf { it.isNotBlank() } ?: "неизвестная ошибка"
                 return Result.failure(
-                    IllegalStateException("Не удалось проверить Google OAuth в Supabase: $detail", error)
+                    IllegalStateException(formatOAuthProviderProbeError("Google", error), error)
                 )
             }
         if (!enabled) {
@@ -454,9 +453,8 @@ class SocialRepository(private val appContext: Context) {
         }
         val enabled = cloud.checkOAuthProvider(acc.supabaseUrl, acc.supabaseAnonKey, "apple")
             .getOrElse { error ->
-                val detail = error.message?.takeIf { it.isNotBlank() } ?: "неизвестная ошибка"
                 return Result.failure(
-                    IllegalStateException("Не удалось проверить Apple OAuth в Supabase: $detail", error)
+                    IllegalStateException(formatOAuthProviderProbeError("Apple", error), error)
                 )
             }
         if (!enabled) {
