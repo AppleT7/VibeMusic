@@ -27,6 +27,8 @@ final class PlayerService: NSObject, ObservableObject {
     /// Called when the active track changes (used for now-playing sync with Supabase).
     var onTrackChanged: ((VMTrack?) -> Void)?
     var onPlaybackStarted: ((VMTrack) -> Void)?
+    /// Returns true when the current track must stop instead of advancing the queue.
+    var onStopAtEndOfTrack: (() -> Bool)?
 
     private let player = AVPlayer()
     private var timeObserver: Any?
@@ -221,6 +223,10 @@ final class PlayerService: NSObject, ObservableObject {
     }
 
     private func handleEnded() {
+        if onStopAtEndOfTrack?() == true {
+            pause()
+            return
+        }
         if repeatMode == .one {
             seekTo(seconds: 0)
             player.playImmediately(atRate: Float(speed))

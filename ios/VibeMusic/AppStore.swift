@@ -47,6 +47,7 @@ final class AppStore: ObservableObject {
     // Sleep timer is independent of the current track and can be changed or cancelled.
     @Published var sleepTimerMinutes: Int = 0
     @Published var sleepTimerRemainingSeconds: Int = 0
+    @Published var sleepTimerStopAtEndOfTrack: Bool = false
     private var sleepTimerTask: Task<Void, Never>?
 
     // Cross-platform lyrics viewer backed by LRCLIB.
@@ -360,6 +361,16 @@ final class AppStore: ObservableObject {
         }
         player.onPlaybackStarted = { [weak self] track in
             Task { @MainActor in self?.recordPlayback(track) }
+        }
+        player.onStopAtEndOfTrack = { [weak self] in
+            guard let self, self.sleepTimerStopAtEndOfTrack else { return false }
+            self.sleepTimerTask?.cancel()
+            self.sleepTimerTask = nil
+            self.sleepTimerStopAtEndOfTrack = false
+            self.sleepTimerMinutes = 0
+            self.sleepTimerRemainingSeconds = 0
+            self.showToast("Таймер сна: остановлено в конце трека")
+            return true
         }
         if isLoggedIn {
             Task { await restoreAuth() }
@@ -1078,16 +1089,22 @@ final class AppStore: ObservableObject {
     }
 
     func cycleSleepTimer() {
-        let presets = [0, 15, 30, 60]
-        let current = sleepTimerMinutes
+        // Tap cycle: off → 15 → 30 → 60 → stop at end of current track → off.
+        let presets = [0, 15, 30, 60, -1]
+        let current = sleepTimerStopAtEndOfTrack ? -1 : sleepTimerMinutes
         let currentIndex = presets.firstIndex(of: current) ?? 0
         let next = presets[(currentIndex + 1) % presets.count]
 
         sleepTimerTask?.cancel()
         sleepTimerTask = nil
         sleepTimerRemainingSeconds = 0
-        sleepTimerMinutes = next
+        sleepTimerStopAtEndOfTrack = next == -1
+        sleepTimerMinutes = next == -1 ? 0 : next
 
+        if next == -1 {
+            showToast("Воспроизведение остановится в конце текущего трека")
+            return
+        }
         guard next > 0 else {
             showToast("Таймер сна выключен")
             return
@@ -1120,6 +1137,7 @@ final class AppStore: ObservableObject {
         sleepTimerTask = nil
         sleepTimerMinutes = 0
         sleepTimerRemainingSeconds = 0
+        sleepTimerStopAtEndOfTrack = false
     }
 
     func resetTheme() {

@@ -712,9 +712,11 @@ struct DockActionsRow: View {
                 Image(systemName: meta.icon)
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(key == "SPEED" || key == "LYRICS" ? store.theme.accentColor : store.theme.textColor)
-                Text(key == "SLEEP" && store.sleepTimerMinutes > 0
-                     ? "Сон \(store.sleepTimerMinutes)м"
-                     : meta.label)
+                Text(store.sleepTimerStopAtEndOfTrack
+                     ? "До конца"
+                     : (key == "SLEEP" && store.sleepTimerMinutes > 0
+                        ? "Сон \(store.sleepTimerMinutes)м"
+                        : meta.label))
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(store.theme.mutedColor)
                     .lineLimit(1)
@@ -854,7 +856,7 @@ struct HudCanvasView: View {
                     }
                 }
                 hudElement("TIMER_BTN", in: geo.size) {
-                    hudCircle(icon: "timer", active: store.sleepTimerMinutes > 0) {
+                    hudCircle(icon: "timer", active: store.sleepTimerMinutes > 0 || store.sleepTimerStopAtEndOfTrack) {
                         store.dockAction("SLEEP", onShare: onShare)
                     }
                 }

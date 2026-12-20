@@ -743,7 +743,7 @@
           <div class="row wrap" style="gap:6px">
             <button class="btn small" type="button" data-action="player-favorite">${icon('heart')} ${fav ? 'В избранном' : 'В избранное'}</button>
             <button class="btn small" type="button" data-action="player-speed">${esc(String(p.speed))}×</button>
-            <button class="btn small" type="button" data-action="player-timer">${VM.state.sleepMinutes ? 'Сон ' + VM.state.sleepMinutes + 'м' : 'Таймер сна'}</button>
+            <button class="btn small" type="button" data-action="player-timer">${VM.state.sleepMinutes === -1 ? 'До конца' : (VM.state.sleepMinutes ? 'Сон ' + VM.state.sleepMinutes + 'м' : 'Таймер сна')}</button>
             <button class="btn small" type="button" data-action="player-lyrics">${p.lyricsOpen ? 'Скрыть текст' : 'Текст песни'}</button>
           </div>
         </div>
@@ -799,7 +799,7 @@
     pieces.push(wrap('LYRICS_PILL', `<button class="chip active" type="button" data-action="player-lyrics">${p.lyricsOpen ? 'Скрыть текст' : 'Текст песни'}</button>`));
     pieces.push(wrap('EQ_BTN', `<button class="chip" type="button" data-action="player-toast" data-msg="10-полосный эквалайзер доступен в Android/Desktop версии">EQ</button>`));
     pieces.push(wrap('SPEED_BTN', `<button class="chip active" type="button" data-action="player-speed">${esc(String(p.speed))}×</button>`));
-    pieces.push(wrap('TIMER_BTN', `<button class="chip" type="button" data-action="player-timer">${VM.state.sleepMinutes ? 'Сон ' + VM.state.sleepMinutes + 'м' : 'Таймер сна'}</button>`));
+    pieces.push(wrap('TIMER_BTN', `<button class="chip" type="button" data-action="player-timer">${VM.state.sleepMinutes === -1 ? 'До конца' : (VM.state.sleepMinutes ? 'Сон ' + VM.state.sleepMinutes + 'м' : 'Таймер сна')}</button>`));
     pieces.push(wrap('SHARE_BTN', `<button class="icon-btn hud-round" type="button" data-action="player-share" aria-label="Поделиться">${icon('share')}</button>`));
     return `<div class="player-overlay hud-mode">
       <div class="hud-top">
