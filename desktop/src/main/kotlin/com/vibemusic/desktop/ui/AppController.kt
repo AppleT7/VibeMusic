@@ -46,6 +46,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.decodeFromString
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -124,6 +128,13 @@ class AppController {
     var queue by mutableStateOf<List<PlayItem>>(emptyList())
     var queueIndex by mutableStateOf(-1)
     var resolvingId by mutableStateOf<String?>(null)
+
+    var showLyrics by mutableStateOf(false)
+    var lyricsLoading by mutableStateOf(false)
+    var lyricsText by mutableStateOf("")
+    var lyricsError by mutableStateOf("")
+    var lyricsTrackTitle by mutableStateOf("")
+    var lyricsTrackId by mutableStateOf("")
     var currentPeerView by mutableStateOf(emptyList<CommunityTrack>())
 
     private var toastJob: Job? = null
@@ -727,6 +738,63 @@ class AppController {
             providerTrackId = track.id.lowercase().takeIf { communityUuidRegex.matches(track.id) }
         )
         playQueue(listOf(item), 0)
+    }
+
+    fun loadLyrics() {
+        val track = queue.getOrNull(queueIndex) ?: run {
+            notify("Сначала выберите трек", true)
+            return
+        }
+        showLyrics = true
+        lyricsTrackId = track.id
+        lyricsTrackTitle = track.title
+        lyricsText = ""
+        lyricsError = ""
+        lyricsLoading = true
+
+        scope.launch {
+            try {
+                val query = URLEncoder.encode("${track.artist} ${track.title}", "UTF-8")
+                val body = withContext(Dispatchers.IO) {
+                    val request = Request.Builder()
+                        .url("https://lrclib.net/api/search?q=$query")
+                        .header("User-Agent", "VibeMusic/1.0")
+                        .build()
+                    http.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) error("LRCLIB HTTP ${response.code}")
+                        response.body?.string().orEmpty()
+                    }
+                }
+                if (queue.getOrNull(queueIndex)?.id != track.id) return@launch
+                val rows = json.parseToJsonElement(body).jsonArray
+                val records = rows.mapNotNull { element ->
+                    runCatching {
+                        val row = element.jsonObject
+                        val synced = row["syncedLyrics"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val plain = row["plainLyrics"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val title = row["trackName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val artist = row["artistName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        Triple(title, artist, synced.ifBlank { plain })
+                    }.getOrNull()
+                }.filter { it.third.isNotBlank() }
+                val selected = records.maxByOrNull { (title, artist, text) ->
+                    (if (title.equals(track.title, ignoreCase = true)) 2 else 0) +
+                        (if (artist.equals(track.artist, ignoreCase = true)) 2 else 0) +
+                        (if (text.contains(Regex("\\[\\d{1,2}:\\d{2}"))) 1 else 0)
+                }
+                val raw = selected?.third ?: error("Текст песни не найден")
+                lyricsText = raw.lines().map { line ->
+                    line.replace(Regex("^\\[(?:\\d{1,2}:)?\\d{1,2}:\\d{2}(?:[.:]\\d{1,3})?\\]"), "").trim()
+                }.filter { it.isNotBlank() }.joinToString("\\n")
+            } catch (error: Exception) {
+                if (queue.getOrNull(queueIndex)?.id == track.id) {
+                    lyricsError = error.message?.takeIf { it == "Текст песни не найден" }
+                        ?: "Не удалось загрузить текст. Проверьте подключение к интернету."
+                }
+            } finally {
+                if (queue.getOrNull(queueIndex)?.id == track.id) lyricsLoading = false
+            }
+        }
     }
 
     fun playFromQueue(index: Int) {
