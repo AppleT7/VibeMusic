@@ -1,0 +1,131 @@
+package com.vibemusic.desktop.net
+
+import com.vibemusic.desktop.core.ChartEntry
+import com.vibemusic.desktop.core.OnlineTrack
+import com.vibemusic.desktop.core.SupabaseConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+
+/** Shared server-backed discovery used by PWA, Desktop and iOS. */
+class MusicDiscoveryClient {
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
+        .build()
+    private val jsonMedia = "application/json; charset=utf-8".toMediaType()
+
+    suspend fun search(config: SupabaseConfig, query: String, provider: String = "all"): Result<List<OnlineTrack>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val body = buildJsonObject {
+                    put("action", "search")
+                    put("query", query.trim())
+                    put("provider", provider)
+                }
+                val root = post(config, body)
+                val results = root["results"] as? JsonArray ?: JsonArray(emptyList())
+                results.mapNotNull { element ->
+                    val obj = runCatching { element.jsonObject }.getOrNull() ?: return@mapNotNull null
+                    val title = obj.text("title")
+                    val artist = obj.text("artist")
+                    if (title.isBlank() || artist.isBlank()) return@mapNotNull null
+                    OnlineTrack(
+                        id = obj.text("id").ifBlank { obj.text("providerTrackId") },
+                        title = title,
+                        artist = artist,
+                        album = obj.text("album"),
+                        artworkUrl = obj.text("artworkUrl").ifBlank { null },
+                        streamUrl = obj.text("streamUrl").ifBlank { null },
+                        durationMs = obj.number("durationMs"),
+                        source = obj.text("source").ifBlank { obj.text("provider") },
+                        webpageUrl = obj.text("webpageUrl").ifBlank { null },
+                        provider = obj.text("provider").ifBlank { null },
+                        providerTrackId = obj.text("providerTrackId").ifBlank { null },
+                        canDownload = obj["canDownload"]?.jsonPrimitive?.booleanOrNull == true,
+                        downloadUrl = obj.text("downloadUrl").ifBlank { null }
+                    )
+                }
+            }
+        }
+
+    suspend fun charts(
+        config: SupabaseConfig,
+        region: String,
+        platform: String = "all"
+    ): Result<List<ChartEntry>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = buildJsonObject {
+                put("action", "charts")
+                put("region", region)
+                put("platform", platform)
+            }
+            val root = post(config, body)
+            val results = root["items"] as? JsonArray ?: JsonArray(emptyList())
+            results.mapIndexedNotNull { index, element ->
+                val obj = runCatching { element.jsonObject }.getOrNull() ?: return@mapIndexedNotNull null
+                val title = obj.text("title")
+                val artist = obj.text("artist")
+                if (title.isBlank() || artist.isBlank()) return@mapIndexedNotNull null
+                ChartEntry(
+                    rank = obj.number("rank").toInt().takeIf { it > 0 } ?: index + 1,
+                    title = title,
+                    artist = artist,
+                    artworkUrl = obj.text("artworkUrl").ifBlank { null },
+                    previewUrl = obj.text("streamUrl").ifBlank { null },
+                    source = obj.text("sourceSummary").ifBlank { obj.text("source").ifBlank { "Музыкальный чарт" } },
+                    region = region,
+                    provider = obj.text("provider").ifBlank { null },
+                    providerTrackId = obj.text("providerTrackId").ifBlank { null },
+                    webpageUrl = obj.text("webpageUrl").ifBlank { null }
+                )
+            }
+        }
+    }
+
+    private fun post(config: SupabaseConfig, body: JsonObject): JsonObject {
+        require(config.isConfigured) { "Не настроено подключение к VibeMusic." }
+        val builder = Request.Builder()
+            .url(config.url.trimEnd('/') + "/functions/v1/music-discovery")
+            .header("apikey", config.anonKey.trim())
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json")
+            .post(json.encodeToString(JsonObject.serializer(), body).toRequestBody(jsonMedia))
+        if (!config.anonKey.startsWith("sb_publishable_")) {
+            builder.header("Authorization", "Bearer " + config.anonKey.trim())
+        }
+        http.newCall(builder.build()).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val message = runCatching {
+                    json.parseToJsonElement(raw).jsonObject.text("error")
+                }.getOrDefault("")
+                error(message.ifBlank { "Поиск VibeMusic: HTTP ${response.code}" })
+            }
+            json.parseToJsonElement(raw).jsonObject
+        }
+    }
+
+    private fun JsonObject.text(name: String): String =
+        this[name]?.jsonPrimitive?.contentOrNull.orEmpty()
+
+    private fun JsonObject.number(name: String): Long =
+        this[name]?.jsonPrimitive?.longOrNull ?: 0L
+}
