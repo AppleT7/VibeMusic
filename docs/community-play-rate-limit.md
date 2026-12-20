@@ -8,13 +8,20 @@ PostgREST Data API now checks a per-client rate limit before executing
 
 | Caller | Five-minute window | One-hour window | Identity |
 | --- | ---: | ---: | --- |
-| Guest (`anon`) | 60 requests | 300 requests | HMAC-SHA256 of the client IP |
+| Guest (`anon`) | 60 requests | 300 requests | HMAC-SHA256 of Cloudflare's `CF-Connecting-IP` |
 | Signed-in (`authenticated`) | 120 requests | 600 requests | HMAC-SHA256 of the Supabase JWT subject |
 
 The windows are fixed UTC-aligned buckets (five minutes and one hour), not a
 sliding window. A client can therefore use part of its allowance on either side
 of a bucket boundary. These are abuse-throttling limits, not proof that a play
 represents a human listener.
+
+Guest identity uses Cloudflare's `CF-Connecting-IP`, which Cloudflare overwrites
+with the IP of the source connection. The implementation deliberately does not
+trust `X-Forwarded-For`: a caller can supply that header and a proxy may append
+its own address after the spoofed value. If `CF-Connecting-IP` is missing or
+invalid, the public counter fails closed with HTTP 429 rather than using an
+untrusted fallback.
 
 ## Privacy and permissions
 
@@ -40,8 +47,9 @@ Migrations, in order:
 1. `20261220135131_community_play_rate_limit.sql`
 2. `20261220135422_community_play_rate_limit_rls.sql`
 3. `20261220135554_community_play_rate_limit_private_hook.sql`
+4. `20261220140213_community_play_rate_limit_trusted_ip_header.sql`
 
-The three migrations are applied and verified on the staging Supabase project.
+All four migrations are applied and verified on the staging Supabase project.
 SQL integration checks run the hook under the actual `anon` and
 `authenticated` database roles and confirm the 60/61 and 120/121 thresholds.
 PostgREST logs confirm that its configuration and schema cache reload
