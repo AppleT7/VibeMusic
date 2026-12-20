@@ -44,6 +44,10 @@ test('resume controls cannot replay an older track while the selected track is l
   assert.match(music, /player\.current !== track \|\| activeAudioTrack !== track/);
 });
 
+test('repeat-one playback resumes a suspended local AudioContext', () => {
+  assert.match(music, /if \(player\.repeat === 'one'\) \{[\s\S]*?a\.currentTime = 0;[\s\S]*?playActiveAudio\(\)/);
+});
+
 test('PWA equalizer presets match the native iOS preset curves', () => {
   const sharedPresetCurves = [
     "flat: { title: 'Ровный', gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }",
