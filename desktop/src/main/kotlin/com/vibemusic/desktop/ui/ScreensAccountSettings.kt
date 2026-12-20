@@ -439,7 +439,7 @@ fun SettingsScreen(c: AppController, pal: VibePalette) {
             },
             dismissButton = {
                 TextButton(onClick = { confirmBackendReset = false }) {
-                    Text("Отмена", color = pal.mutedColor)
+                    Text("Отмена", color = pal.textColor.copy(alpha = 0.62f))
                 }
             }
         )
