@@ -348,10 +348,13 @@
     player.loading = false;
     const a = selectAudioElement(url);
     try {
-      if (a === localAudioEl && player.eqEnabled) {
-        if (!ensureLocalEqGraph()) player.eqEnabled = false;
+      if (a === localAudioEl) {
+        if (player.eqEnabled && !ensureLocalEqGraph()) player.eqEnabled = false;
+        // Once a MediaElementSource is created, the element remains routed
+        // through its AudioContext even with flat EQ gains. Resume that graph
+        // on every local playback to avoid silence after background suspension.
         if (eqContext && eqContext.state === 'suspended') { try { await eqContext.resume(); } catch (_) {} }
-        applyEqFilters();
+        if (eqSource) applyEqFilters();
       }
       a.volume = player.volume; a.muted = player.muted; a.playbackRate = player.speed;
       a.src = url;
