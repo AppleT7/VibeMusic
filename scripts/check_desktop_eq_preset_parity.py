@@ -116,6 +116,10 @@ for label, profile in profiles.items():
 
 require("SharedEqPresets.all.forEach" in android_ui and "EqualizerManager.applySharedEqPreset(preset)" in android_ui,
         "Android UI must expose the shared profiles without removing its device-specific rows")
+require('selected = state.dspPresetName == "VibeMusic: ${preset.name}"' in android_ui,
+        "Android shared-profile selection must not collide with AutoEQ profile names")
+require('currentDspPresetName = "VibeMusic: ${preset.name}"' in android_manager,
+        "Android shared-profile state must use a distinct identifier from device AutoEQ")
 require("SharedEqPresets.mapToFrequencies(preset, frequenciesHz)" in android_manager,
         "Android must map common profiles to the active hardware band centres")
 print("Cross-platform EQ preset mapping checks passed.")
