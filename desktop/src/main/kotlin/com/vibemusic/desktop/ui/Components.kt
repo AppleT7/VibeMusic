@@ -1,5 +1,6 @@
 package com.vibemusic.desktop.ui
 
+import com.vibemusic.desktop.core.DesktopRepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
