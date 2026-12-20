@@ -294,6 +294,10 @@ fun main() {
         repeatMode = DesktopRepeatMode.OFF, manual = true
     ) == null) { "Repeat-off must stop at the end of the queue" }
     check(DesktopPlaybackQueuePolicy.nextIndex(
+        queueSize = 3, currentIndex = 2, shuffle = false,
+        repeatMode = DesktopRepeatMode.ONE, manual = true
+    ) == 0) { "Manual Next at the last track should wrap in repeat-one mode" }
+    check(DesktopPlaybackQueuePolicy.nextIndex(
         queueSize = 3, currentIndex = 1, shuffle = true,
         repeatMode = DesktopRepeatMode.OFF, manual = true, randomIndex = 1
     ) == 2) { "Shuffle must avoid selecting the current track when alternatives exist" }
