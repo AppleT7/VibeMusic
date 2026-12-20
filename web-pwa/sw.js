@@ -1,5 +1,5 @@
 /* VibeMusic PWA Service Worker — app shell offline cache + safe runtime caching. */
-const VERSION = 'vibemusic-pwa-v1.3.2';
+const VERSION = 'vibemusic-pwa-v1.3.4';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -68,6 +68,23 @@ self.addEventListener('fetch', (event) => {
   }
 
   const sameOrigin = url.origin === self.location.origin;
+
+  // Supabase endpoint/key are deployment-time configuration. Prefer the live
+  // value on every launch; use the last known config only when fully offline.
+  if (sameOrigin && url.pathname.endsWith('/config.js')) {
+    event.respondWith(
+      fetch(req, { cache: 'no-store' })
+        .then((resp) => {
+          if (resp && resp.ok) {
+            const copy = resp.clone();
+            caches.open(VERSION).then((cache) => cache.put(req, copy)).catch(() => {});
+          }
+          return resp;
+        })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
 
   // App assets: cache first, update in background.
   if (sameOrigin) {

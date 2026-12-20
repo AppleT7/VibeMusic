@@ -84,12 +84,40 @@ fun CommunityScreen(c: AppController, pal: VibePalette) {
             }
         }
         Spacer(Modifier.height(12.dp))
+        c.communityError?.let { error ->
+            GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("Не удалось загрузить общий чарт", color = Color(0xFFF87171), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(error, color = pal.textColor.copy(alpha = 0.82f), fontSize = 12.sp)
+                    c.communityEndpointHost?.let { host ->
+                        Text("Сервер: $host", color = pal.textColor.copy(alpha = 0.52f), fontSize = 10.sp)
+                    }
+                    Text(
+                        "Проверьте подключение в настройках. Если адрес сервера устарел, используйте «Восстановить сервер приложения», затем повторите загрузку.",
+                        color = pal.textColor.copy(alpha = 0.58f),
+                        fontSize = 11.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ActionButton("Повторить загрузку", pal, primary = true) { c.refreshCommunity() }
+                        ActionButton("Открыть настройки", pal) { c.navigate("settings") }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
         if (c.communityLoading && c.community.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = pal.accentColor) }
+        } else if (c.community.isEmpty() && c.communityError != null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    "Не удалось получить список треков. Подробности и повторная попытка — выше.",
+                    color = pal.textColor.copy(alpha = 0.55f)
+                )
+            }
         } else if (c.community.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    if (!c.prefs.supabaseConfig().isConfigured) "Войдите в аккаунт, чтобы загрузить общий чарт."
+                    if (!c.prefs.supabaseConfig().isConfigured) "Проверьте подключение Supabase в настройках приложения."
                     else "Треков пока нет. Станьте первым автором!",
                     color = pal.textColor.copy(alpha = 0.55f)
                 )

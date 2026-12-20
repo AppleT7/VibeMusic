@@ -772,6 +772,13 @@
         await VM.modals.openShareTrack(VM.player.current);
         break;
       case 'player-lyrics': await VM.toggleLyrics(); break;
+      case 'player-eq': VM.toggleEqualizer(); break;
+      case 'player-eq-preset': {
+        const title = VM.applyEqPreset(t.dataset.preset || '');
+        if (title) VM.toast('Пресет: ' + title);
+        break;
+      }
+      case 'player-eq-reset': VM.resetEq(); VM.toast('Эквалайзер сброшен'); break;
       case 'player-speed': VM.cycleSpeed(); break;
       case 'player-timer': cycleSleepTimer(); break;
       case 'player-favorite': toggleFavorite(); break;
@@ -990,6 +997,13 @@
         VM.setVolume(Number(t.value));
         return;
       }
+      if (t.dataset && t.dataset.eqBand !== undefined) {
+        const index = Number(t.dataset.eqBand);
+        VM.setEqBand(index, t.value);
+        const output = document.querySelector('[data-eq-value="' + index + '"]');
+        if (output) output.textContent = Number(t.value) + ' dB';
+        return;
+      }
       if (t.dataset && t.dataset.themeColor) {
         const key = t.dataset.themeColor;
         const argb = VM.cssToArgb(t.value);
@@ -1021,6 +1035,10 @@
     document.addEventListener('change', (e) => {
       const t = e.target;
       if (!t) return;
+      if (t.dataset && t.dataset.eqEnabled !== undefined) {
+        VM.setEqEnabled(!!t.checked);
+        return;
+      }
       if (t.id === 'local-audio-picker') {
         const files = Array.from(t.files || []);
         t.value = '';

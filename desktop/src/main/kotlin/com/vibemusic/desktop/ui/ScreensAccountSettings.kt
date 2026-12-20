@@ -320,6 +320,10 @@ private fun SignedInAccount(c: AppController, pal: VibePalette) {
 @Composable
 fun SettingsScreen(c: AppController, pal: VibePalette) {
     var downloadDir by remember { mutableStateOf(c.settings.downloadDir) }
+    var confirmBackendReset by remember { mutableStateOf(false) }
+    var backendTestMessage by remember { mutableStateOf<String?>(null) }
+    var backendTestError by remember { mutableStateOf(false) }
+    val backendHost = runCatching { URI(c.settings.supabaseUrl).host }.getOrNull()
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
@@ -352,6 +356,42 @@ fun SettingsScreen(c: AppController, pal: VibePalette) {
 
         GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionTitle("Подключение к серверу VibeMusic", pal)
+                Text(
+                    "Текущий сервер: ${backendHost ?: "не настроен"}",
+                    color = pal.textColor.copy(alpha = 0.75f),
+                    fontSize = 12.sp
+                )
+                Text(
+                    "Сохранённый адрес Supabase может пережить обновление приложения. При ошибках общего чарта или входа можно вернуть сервер, встроенный в эту сборку.",
+                    color = pal.textColor.copy(alpha = 0.55f),
+                    fontSize = 11.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionButton("Проверить подключение", pal) {
+                        backendTestMessage = "Проверяем подключение…"
+                        backendTestError = false
+                        c.testSupabase(c.settings.supabaseUrl, c.settings.supabaseAnonKey) { message, error ->
+                            backendTestMessage = message
+                            backendTestError = error
+                        }
+                    }
+                    ActionButton("Восстановить сервер приложения", pal) {
+                        confirmBackendReset = true
+                    }
+                }
+                backendTestMessage?.let {
+                    Text(
+                        it,
+                        color = if (backendTestError) Color(0xFFF87171) else pal.accentColor,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+        }
+
+        GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionTitle("Внешний вид и поддержка", pal)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionButton("Кастомизация и HUD-темы", pal, primary = true) { c.navigate("custom") }
@@ -361,6 +401,48 @@ fun SettingsScreen(c: AppController, pal: VibePalette) {
                 Text("VibeMusic Desktop ${AppBuildInfo.version} • Windows (.msi/.exe) и Linux (.deb/.AppImage) собираются из одного Compose Multiplatform модуля.", color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp)
             }
         }
+    }
+
+    if (confirmBackendReset) {
+        AlertDialog(
+            onDismissRequest = { confirmBackendReset = false },
+            containerColor = pal.cardColor,
+            titleContentColor = pal.textColor,
+            textContentColor = pal.textColor,
+            title = { Text("Восстановить сервер VibeMusic?") },
+            text = {
+                Text(
+                    "Локально сохранённый адрес и ключ будут заменены параметрами этой сборки. " +
+                        "Если текущий аккаунт был создан на другом проекте Supabase, после сброса выйдите из него и войдите повторно."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmBackendReset = false
+                        if (c.restoreBundledSupabaseConfig()) {
+                            backendTestMessage = "Сервер восстановлен. Проверяем подключение…"
+                            backendTestError = false
+                            c.refreshCommunity()
+                            c.testSupabase(c.settings.supabaseUrl, c.settings.supabaseAnonKey) { message, error ->
+                                backendTestMessage = message
+                                backendTestError = error
+                            }
+                            c.notify("Адрес сервера восстановлен; повторная проверка началась.")
+                        } else {
+                            backendTestMessage = "Встроенный сервер не настроен в этой сборке."
+                            backendTestError = true
+                            c.notify("В этой сборке не настроен сервер Supabase.", true)
+                        }
+                    }
+                ) { Text("Восстановить", color = pal.accentColor, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmBackendReset = false }) {
+                    Text("Отмена", color = pal.textColor.copy(alpha = 0.62f))
+                }
+            }
+        )
     }
 }
 
@@ -566,12 +648,17 @@ fun CustomizationScreen(c: AppController, pal: VibePalette) {
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // The shared profile curves use 31–16000 Hz. VLC has fixed
+                    // centres at 60, 170, 310, 600, 1000, 3000, 6000, 12000,
+                    // 14000 and 16000 Hz, so these values are log-frequency
+                    // interpolations of the same target curves used by PWA/iOS.
                     val presets = mapOf(
-                        "Плоский" to List(10) { 0f },
-                        "Бас" to listOf(7f, 6f, 4f, 2f, 0f, 0f, 1f, 2f, 3f, 3f),
-                        "Вокал" to listOf(-2f, -1f, 0f, 2f, 4f, 4f, 2f, 1f, 0f, -1f),
-                        "Электроника" to listOf(5f, 4f, 2f, 0f, -1f, 1f, 3f, 4f, 5f, 5f),
-                        "Рок" to listOf(4f, 3f, 1f, -1f, -1f, 1f, 3f, 4f, 4f, 4f)
+                        "Ровный" to listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+                        "Бас" to listOf(4f, 2.1f, 0.7f, 0f, 0f, 0f, 0.6f, 1f, 1f, 1f),
+                        "Меньше баса" to listOf(-4f, -2.1f, -0.7f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+                        "Вокал" to listOf(-1f, 0.9f, 2.6f, 4f, 4f, 0.8f, -0.6f, -1.6f, -1.8f, -2f),
+                        "Рок" to listOf(3f, -1.9f, -2.4f, -0.2f, 2f, 4f, 2.8f, 2f, 2f, 2f),
+                        "Высокие" to listOf(-1f, -0.6f, 0f, 0.3f, 1f, 2.6f, 3.6f, 4.6f, 4.8f, 5f)
                     )
                     presets.forEach { (name, values) ->
                         ActionButton(name, pal) {

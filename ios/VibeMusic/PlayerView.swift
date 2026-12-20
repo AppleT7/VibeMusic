@@ -19,6 +19,7 @@ struct PlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var shareTrack: VMTrack? = nil
     @State private var showQueue = false
+    @State private var showEqualizer = false
 
     private var playing: Bool { store.player.isPlaying && !store.player.isLoading }
 
@@ -43,6 +44,9 @@ struct PlayerView: View {
         .preferredColorScheme(.dark)
         .sheet(item: $shareTrack) { track in
             ShareTrackSheet(track: track).environmentObject(store)
+        }
+        .sheet(isPresented: $showEqualizer) {
+            VMAudioEqualizerSheet().environmentObject(store)
         }
         .sheet(isPresented: $store.showLyrics) {
             NavigationStack {
@@ -142,6 +146,19 @@ struct PlayerView: View {
             .frame(maxWidth: 190)
 
             Spacer()
+
+            Button {
+                showEqualizer = true
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(store.theme.textColor)
+                    .frame(width: 40, height: 40)
+                    .background(store.theme.cardColor.opacity(0.8))
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(store.player.current == nil)
 
             Button {
                 if let cur = store.player.current { shareTrack = cur }
