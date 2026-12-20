@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - "v*"
+    branches:
+      - "release/v1.2.1"
   workflow_dispatch:
 
 jobs:
@@ -59,20 +61,25 @@ jobs:
             fi
           } > local.properties
 
-      - name: Build Signed Release or Debug Android APK
+      - name: Build signed Android release APK (preserve upgrade signature)
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
-          if [ -n "${{ secrets.SIGNING_KEYSTORE_BASE64 }}" ]; then
-            echo "${{ secrets.SIGNING_KEYSTORE_BASE64 }}" | base64 -d > vibemusic-release.jks
-            export SIGNING_KEYSTORE_PATH="vibemusic-release.jks"
-            export SIGNING_STORE_PASSWORD="${{ secrets.SIGNING_STORE_PASSWORD }}"
-            export SIGNING_KEY_ALIAS="${{ secrets.SIGNING_KEY_ALIAS }}"
-            export SIGNING_KEY_PASSWORD="${{ secrets.SIGNING_KEY_PASSWORD }}"
-            gradle assembleRelease --no-daemon
-            cp app/build/outputs/apk/release/app-release.apk VibeMusic-Android.apk
-          else
-            gradle assembleDebug --no-daemon
-            cp app/build/outputs/apk/debug/app-debug.apk VibeMusic-Android.apk
+          set -euo pipefail
+          if [[ -z "$SIGNING_KEYSTORE_BASE64" || -z "$SIGNING_STORE_PASSWORD" || -z "$SIGNING_KEY_ALIAS" ]]; then
+            echo "::error::The original VibeMusic release keystore secrets are required. Refusing to publish an APK that cannot update v1.2.0."
+            exit 1
           fi
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 -d > vibemusic-release.jks
+          export SIGNING_KEYSTORE_PATH="vibemusic-release.jks"
+          export SIGNING_STORE_PASSWORD
+          export SIGNING_KEY_ALIAS
+          export SIGNING_KEY_PASSWORD
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk VibeMusic-Android.apk
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v7
@@ -81,9 +88,11 @@ jobs:
           path: VibeMusic-Android.apk
 
       - name: Publish GitHub Release on Tag
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release/v1.2.1'
         uses: softprops/action-gh-release@v3
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.2.1' }}
+          target_commitish: ${{ github.sha }}
           files: VibeMusic-Android.apk
           generate_release_notes: true
 
@@ -172,9 +181,11 @@ jobs:
           path: dist/*
 
       - name: Publish Windows installers on Tag
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release/v1.2.1'
         uses: softprops/action-gh-release@v3
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.2.1' }}
+          target_commitish: ${{ github.sha }}
           files: |
             dist/*.msi
             dist/*.exe
@@ -240,9 +251,11 @@ jobs:
           path: dist/*
 
       - name: Publish Linux packages on Tag
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release/v1.2.1'
         uses: softprops/action-gh-release@v3
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.2.1' }}
+          target_commitish: ${{ github.sha }}
           files: |
             dist/*.deb
             dist/*.AppImage
@@ -317,9 +330,11 @@ jobs:
           path: VibeMusic-iOS-unsigned.ipa
 
       - name: Publish iOS IPA on Tag
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release/v1.2.1'
         uses: softprops/action-gh-release@v3
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.2.1' }}
+          target_commitish: ${{ github.sha }}
           files: |
             VibeMusic-iOS-unsigned.ipa
             ios/SIDELOAD_IOS.md
