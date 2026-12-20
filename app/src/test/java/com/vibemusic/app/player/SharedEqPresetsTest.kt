@@ -52,7 +52,7 @@ class SharedEqPresetsTest {
             listOf(90.0, 450.0, 1800.0, 7200.0, 15000.0)
         )
         assertEquals(5, mapped.size)
-        assertTrue(mapped.all { it in -1200..1200 })
+        assertTrue(mapped.all { it.toInt() in -1200..1200 })
     }
 
     @Test
