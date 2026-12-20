@@ -167,9 +167,8 @@ jobs:
           # Official VideoLAN portable ZIP + its published SHA-256 sidecar.
           $vlcBase = "https://get.videolan.org/vlc/3.0.24/win64/"
           $vlcAsset = "vlc-3.0.24-win64.zip"
-          $vlcManifest = (Invoke-WebRequest -Uri ($vlcBase + $vlcAsset + ".sha256") -UseBasicParsing).Content
-          $vlcExpected = [regex]::Match($vlcManifest, '[0-9a-fA-F]{64}').Value
-          if (-not $vlcExpected) { throw "VLC ZIP SHA-256 not found in VideoLAN sidecar" }
+          $vlcExpected = "fcf30850371ad10c9373cc4f0f4501e7dee49e3e9ae9f20c72fb2661a1ca6323"
+          if ($vlcExpected.Length -ne 64) { throw "VideoLAN VLC ZIP SHA-256 is invalid" }
           Invoke-WebRequest -Uri ($vlcBase + $vlcAsset) -OutFile "vlc.zip"
           $vlcActual = (Get-FileHash "vlc.zip" -Algorithm SHA256).Hash
           if ($vlcActual -ne $vlcExpected) { throw "VLC archive SHA-256 mismatch" }
