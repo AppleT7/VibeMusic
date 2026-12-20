@@ -219,14 +219,16 @@ async function searchSoundCloud(query: string): Promise<any[]> {
     const artist = clean(user?.username, 180) || "SoundCloud";
     const transcodings = item?.media?.transcodings;
     let streamUrl = "";
-    if (Array.isArray(transcodings)) {
+    // Resolve only the first few visible results; do not make a search fan out
+    // into dozens of media requests. Every source page remains available below.
+    if (Array.isArray(transcodings) && out.length < 6) {
       const candidates = transcodings.filter((t: any) =>
         !t?.snipped && t?.url && !String(t.url).includes("/preview/")
       ).sort((a: any, b: any) => {
         const aProg = a?.format?.protocol === "progressive" ? 0 : 1;
         const bProg = b?.format?.protocol === "progressive" ? 0 : 1;
         return aProg - bProg;
-      }).slice(0, 4);
+      }).slice(0, 2);
       const resolved = await Promise.all(candidates.map(async (tr: any) => {
         try {
           const endpoint = String(tr.url) + (String(tr.url).includes("?") ? "&" : "?") + "client_id=" + encodeURIComponent(clientId);
@@ -301,11 +303,17 @@ async function yandexChart(): Promise<any[]> {
     const track = entry?.track || {};
     const artists = Array.isArray(track?.artists) ? track.artists.map((a: any) => clean(a?.name, 120)).filter(Boolean) : [];
     const cover = clean(track?.coverUri, 500);
+    const album = Array.isArray(track?.albums) ? track.albums[0] : null;
+    const trackId = clean(track?.id, 80);
+    const albumId = clean(album?.id, 80);
+    const webpageUrl = trackId && albumId
+      ? "https://music.yandex.ru/album/" + encodeURIComponent(albumId) + "/track/" + encodeURIComponent(trackId)
+      : "https://music.yandex.ru/search?text=" + encodeURIComponent((artists[0] || "") + " " + clean(track?.title, 180));
     return {
       rank: Number(entry?.chart?.position || index + 1), title: clean(track?.title, 180), artist: artists.join(", "),
       artworkUrl: cover ? "https://" + cover.replace("%%", "400x400") : "",
       source: "Яндекс Музыка", sourceCount: 1, sourceSummary: "Яндекс Музыка", provider: "yandex",
-      streamUrl: "", webpageUrl: "", isPreview: false
+      streamUrl: "", webpageUrl, isPreview: false
     };
   }).filter((x: any) => x.title && x.artist);
 }
@@ -332,7 +340,7 @@ async function spotifyGlobalChart(): Promise<any[]> {
       rank: Number(item?.chartEntryData?.currentRank || index + 1), title: clean(tm?.trackName, 180), artist: artists.join(", "),
       artworkUrl: clean(tm?.displayImageUri, 1000), source: "Spotify · Global",
       sourceCount: 1, sourceSummary: "Spotify", provider: "spotify", streamUrl: "",
-      webpageUrl: clean(tm?.trackUri, 1200), isPreview: false
+      webpageUrl: clean(tm?.trackUri, 1200).replace(/^spotify:track:([A-Za-z0-9]+)$/, "https://open.spotify.com/track/$1"), isPreview: false
     };
   }).filter((x: any) => x.title && x.artist);
 }
@@ -360,7 +368,7 @@ async function kworbChart(country: string, label: string): Promise<any[]> {
     return {
       rank: Number(strip(cells[0] || "")) || i + 1, artist: links[0] || "", title: links[1] || "",
       artworkUrl: "", source: label, sourceCount: 1, sourceSummary: label, provider: "spotify",
-      streamUrl: "", webpageUrl: "", isPreview: false
+      streamUrl: "", webpageUrl: "https://open.spotify.com/search/" + encodeURIComponent((links[0] || "") + " " + (links[1] || "")), isPreview: false
     };
   }).filter((x: any) => x.title && x.artist);
 }
