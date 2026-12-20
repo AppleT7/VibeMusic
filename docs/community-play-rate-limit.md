@@ -88,61 +88,103 @@ ordinary pull-request CI does not have access to the environment-scoped key.
 
 ### Production migration preflight
 
-The production project was inspected read-only on 2026-12-20:
+The production project was inspected read-only on 2026-12-21:
 
 - `public.community_tracks` and `public.increment_community_track_play(uuid)`
   exist.
 - The `private` schema, private rate-limit hook, and authenticator
   `pgrst.db_pre_request` setting do not exist yet.
 - Production has five existing migration-history records whose remote
-  `version` values are the execution timestamps, while their `name` values
-  retain the repository migration names.
-- The stored SQL for all five records was compared with the corresponding
-  current repository files using PostgreSQL MD5; all five matched exactly.
-  This confirms that the discrepancy is in history timestamps, not in those
-  five SQL payloads.
+  `version` values are execution timestamps, while their `name` values
+  retain the repository migration names. The stored SQL payloads of all five
+  records were compared with the matching repository migrations using
+  PostgreSQL MD5; all five matched exactly.
+- Two additional repository migrations have no production history row:
+  `20261219235909_application_schema_baseline` and
+  `20261220000142_community_rpc_role_hardening`. Their effects are already
+  present in production, so they must be marked **applied in history only**,
+  not executed again. The baseline preflight found all 14 expected public
+  tables, all 109 declared columns, all 14 functions, all 16 triggers, all 51
+  policies, all 14 indexes, and RLS enabled on all 14 tables. It also found
+  all 36 reserved artist slugs, the three expected public storage buckets and
+  both storage policies, plus the profile/account-deletion helpers. The
+  separate RPC-hardening preflight confirmed that anonymous callers cannot
+  execute the like or moderation RPCs while authenticated callers can.
 
-The production history can therefore be normalized with the supported
-`supabase migration repair` command. This changes only
-`supabase_migrations.schema_migrations`; it does not rerun or revert schema
-SQL. Review the mapping below before running it:
+The production history repair therefore has three parts: mark the five
+execution-time records reverted, mark their five repository versions applied,
+and mark the two already-present schema migrations applied without rerunning
+their SQL.
 
-| Current production version (mark reverted) | Repository version (mark applied) | Migration |
-| --- | --- | --- |
-| `20261219220753` | `20261219200300` | `community_track_write_security` |
-| `20261219220811` | `20261219200444` | `library_sync_foundation` |
-| `20261219220841` | `20261219200516` | `library_sync_policy_performance` |
-| `20261219220845` | `20261219203457` | `library_sync_playlist_fk_index` |
-| `20261219222005` | `20261220010000` | `public_api_privilege_hardening` |
+From the repository root, first link the CLI to the exact production project.
+The current Supabase CLI documentation requires a linked project for
+`migration repair`; keep the production credentials in environment
+variables or a local shell session, never commit them:
 
-From the repository root, first check the installed CLI syntax with
-`supabase migration repair --help`. With the current CLI's `--remote=<ref>`
-syntax, the history-only repair is:
+```sh
+export SUPABASE_ACCESS_TOKEN='...'
+export SUPABASE_DB_PASSWORD='...'
+supabase link --project-ref vzipjvkubxqrnwjslaux
+supabase migration list
+```
+
+The migration repair commands below change only
+`supabase_migrations.schema_migrations`. They do not execute or revert
+application SQL:
 
 ```sh
 set -e
-supabase migration repair 20261219220753 20261219220811 20261219220841 20261219220845 20261219222005 --status reverted --remote=vzipjvkubxqrnwjslaux
-supabase migration repair 20261219200300 20261219200444 20261219200516 20261219203457 20261220010000 --status applied --remote=vzipjvkubxqrnwjslaux
-supabase migration list --remote=vzipjvkubxqrnwjslaux
+supabase migration repair 20261219220753 20261219220811 20261219220841 20261219220845 20261219222005 --status reverted
+supabase migration repair 20261219200300 20261219200444 20261219200516 20261219203457 20261219235909 20261220000142 20261220010000 --status applied
+supabase migration list
 ```
 
-Do not run `supabase db push` until the migration list shows the five
-repository versions as applied and no corresponding execution-time versions
-remaining. If either repair command fails, stop and inspect the migration list;
-do not retry blindly.
+Stop if the five old execution-time versions are not gone, or if all seven
+repository versions are not shown as applied. Do not retry blindly.
 
-After the history is aligned and this PR is on the deployment branch, apply
-the six new rate-limit migrations to production in order with the normal
-migration workflow. Then verify the role setting, the function body, RLS and
-grants, run the SQL integration test in a rollback transaction, inspect
-PostgREST reload logs, and perform the protected HTTP smoke test before
-publishing the PWA change. The smoke test accepts an already-exhausted bucket
-only when the response body contains the `PT429` code and explicit rate-limit
-message; a fail-closed missing-IP response is not counted as success.
+Only after that history check, inspect the pending plan:
 
-Do not run a blind `supabase db push` or copy staging migration records into
-production. The history repair above is deliberately limited to the five
-existing records whose SQL was verified to match the repository exactly.
+```sh
+supabase db push --dry-run
+```
+
+The plan must contain **only** these six rate-limit migrations and nothing
+else:
+
+1. `20261220135131_community_play_rate_limit.sql`
+2. `20261220135422_community_play_rate_limit_rls.sql`
+3. `20261220135554_community_play_rate_limit_private_hook.sql`
+4. `20261220140213_community_play_rate_limit_trusted_ip_header.sql`
+5. `20261220223628_community_play_rate_limit_pgrst_error_fields.sql`
+6. `20261220223947_community_play_rate_limit_pt429_status.sql`
+
+If the dry-run includes either the baseline or any unrelated migration, stop
+and do not run `db push`. When the plan is exactly those six files, apply
+them with the normal migration workflow:
+
+```sh
+supabase db push
+supabase migration list
+```
+
+Then use the Supabase SQL Editor or the connected database tool to execute
+`supabase/tests/community_play_rate_limit.sql` as one transaction. It ends
+with `ROLLBACK`. Verify the authenticator hook, live function body, RLS,
+grants and PostgREST reload logs. Finally run the real HTTP smoke test against
+production (using only the public anon key and a nonexistent UUID):
+
+```sh
+SUPABASE_URL=https://vzipjvkubxqrnwjslaux.supabase.co SUPABASE_ANON_KEY='...' python3 scripts/test_community_play_rate_limit_staging.py
+```
+
+The smoke test requires the first guest request to succeed, then verifies
+that request 61 returns the expected HTTP 429 with PostgREST `PT429`. It
+does not change any track row. Only after these production checks pass should
+PR #34 be merged and the PWA deployment allowed to publish.
+
+Do not run an ordinary `supabase db push` before the history repair or when
+the dry-run includes any migration other than the six rate-limit files. Do not
+copy staging migration-history rows into production.
 
 ## Rollback
 
