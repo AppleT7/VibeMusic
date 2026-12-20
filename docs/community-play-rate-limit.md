@@ -48,8 +48,9 @@ Migrations, in order:
 2. `20261220135422_community_play_rate_limit_rls.sql`
 3. `20261220135554_community_play_rate_limit_private_hook.sql`
 4. `20261220140213_community_play_rate_limit_trusted_ip_header.sql`
+5. `20261220223628_community_play_rate_limit_pgrst_error_fields.sql`
 
-All four migration versions exist in staging. The final staging runtime state
+All five migration versions exist in staging. The final staging runtime state
 was separately inspected: the active hook is in `private`, the authenticator
 role points `pgrst.db_pre_request` to that private hook, and the executable
 guest-IP branch uses only `CF-Connecting-IP`. Both private tables have RLS
@@ -63,7 +64,7 @@ records is not byte-for-byte identical to the current branch files. Do not copy
 staging migration-history rows into production or treat the matching version
 numbers as proof that the original SQL text is identical. The current staging
 runtime state is instead verified by inspecting the live function and by
-running the current transactional SQL integration test.
+running the current transactional SQL integration test. The first real HTTP threshold test exposed a malformed `RAISE PGRST` JSON payload (`PGRST121`, HTTP 500). The fifth migration adds the required `code`, `message`, `details`, and `hint` fields to both rejection paths while retaining the HTTP 429 status.
 
 The repeatable `supabase/tests/community_play_rate_limit.sql` was executed on
 staging. It tests the actual `anon` and `authenticated` database roles and
@@ -124,11 +125,13 @@ remaining. If either repair command fails, stop and inspect the migration list;
 do not retry blindly.
 
 After the history is aligned and this PR is on the deployment branch, apply
-the four new rate-limit migrations to production in order with the normal
+the five new rate-limit migrations to production in order with the normal
 migration workflow. Then verify the role setting, the function body, RLS and
 grants, run the SQL integration test in a rollback transaction, inspect
 PostgREST reload logs, and perform the protected HTTP smoke test before
-publishing the PWA change.
+publishing the PWA change. The smoke test accepts an already-exhausted bucket
+only when the response body contains the explicit rate-limit message; a
+fail-closed missing-IP response is not counted as success.
 
 Do not run a blind `supabase db push` or copy staging migration records into
 production. The history repair above is deliberately limited to the five
