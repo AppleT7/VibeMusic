@@ -1,0 +1,45 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const repoRoot = path.resolve(__dirname, '..', '..');
+const read = (file) => fs.readFileSync(path.join(repoRoot, file), 'utf8');
+
+const localMedia = read('web-pwa/js/local-media.js');
+const app = read('web-pwa/js/app.js');
+const collectionView = read('web-pwa/js/collection-view.js');
+const music = read('web-pwa/js/music.js');
+const html = read('web-pwa/index.html');
+const serviceWorker = read('web-pwa/sw.js');
+
+test('PWA local audio is stored as blobs in IndexedDB and restored as object URLs', () => {
+  assert.match(localMedia, /indexedDB\.open\(DB_NAME, DB_VERSION\)/);
+  assert.match(localMedia, /blob: file/);
+  assert.match(localMedia, /URL\.createObjectURL\(record\.blob\)/);
+  assert.match(localMedia, /async function loadAll\(\)/);
+  assert.match(localMedia, /VM\.localMedia = \{ loadAll, importFiles, removeFile \}/);
+});
+
+test('local audio storage does not call cloud APIs or upload audio bytes', () => {
+  assert.doesNotMatch(localMedia, /supabase|VM\.api|uploadObject|fetch\(/i);
+  assert.match(collectionView, /localFilesContent/);
+  assert.match(app, /VM\.localMedia\.loadAll\(\)/);
+  assert.match(app, /VM\.localMedia\.importFiles\(files\)/);
+  assert.match(app, /VM\.localMedia\.removeFile\(id\)/);
+});
+
+test('PWA local files can be played and deleted without leaving a stale audio source', () => {
+  assert.match(collectionView, /data-action="local-audio-play"/);
+  assert.match(collectionView, /data-action="local-audio-remove"/);
+  assert.match(music, /VM\.removeLocalTrackFromPlayer =/);
+  assert.match(music, /audio\.removeAttribute\('src'\)/);
+});
+
+test('PWA loads local media module before the player and caches it offline', () => {
+  const localScript = html.indexOf('./js/local-media.js');
+  const playerScript = html.indexOf('./js/music.js');
+  assert.ok(localScript > 0 && playerScript > localScript);
+  assert.match(serviceWorker, /vibemusic-pwa-v1\.3\.2/);
+  assert.match(serviceWorker, /'\.\/js\/local-media\.js'/);
+});
