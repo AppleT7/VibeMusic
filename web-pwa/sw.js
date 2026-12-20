@@ -1,5 +1,5 @@
 /* VibeMusic PWA Service Worker — app shell offline cache + safe runtime caching. */
-const VERSION = 'vibemusic-pwa-v1.3.10';
+const VERSION = 'vibemusic-pwa-v1.3.11';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -45,6 +45,13 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') self.skipWaiting();
   if (event.data === 'CACHE_VERSION') event.source && event.source.postMessage({ version: VERSION });
+  if (event.data === 'CLEAR_APP_CACHE') {
+    event.waitUntil(
+      caches.delete(VERSION).then(() => {
+        event.ports && event.ports[0] && event.ports[0].postMessage({ ok: true });
+      })
+    );
+  }
 });
 
 self.addEventListener('fetch', (event) => {
@@ -70,6 +77,13 @@ self.addEventListener('fetch', (event) => {
   }
 
   const sameOrigin = url.origin === self.location.origin;
+
+  // This tiny manifest is deliberately network-only: it lets an already
+  // installed PWA detect a release even when its cached shell is still old.
+  if (sameOrigin && url.pathname.endsWith('/version.json')) {
+    event.respondWith(fetch(req, { cache: 'no-store' }));
+    return;
+  }
 
   // Supabase endpoint/key are deployment-time configuration. Prefer the live
   // value on every launch; use the last known config only when fully offline.
