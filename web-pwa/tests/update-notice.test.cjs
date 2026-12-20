@@ -26,11 +26,11 @@ test('PWA checks the public release version even when the service worker script 
   assert.ok(app.includes('VM.attachUpdateNotice(registration)'));
 });
 
-test('the update button clears the cached app shell before reloading', () => {
-  assert.ok(notice.includes("controller.postMessage('CLEAR_APP_CACHE'"));
+test('the update button stages a full app-shell download before replacing the offline cache', () => {
+  assert.ok(notice.includes("controller.postMessage('REFRESH_APP_CACHE'"));
   assert.ok(notice.includes('channel.port1.onmessage'));
-  assert.ok(serviceWorker.includes("event.data === 'CLEAR_APP_CACHE'"));
-  assert.ok(serviceWorker.includes('caches.delete(VERSION)'));
+  assert.ok(serviceWorker.includes("event.data === 'REFRESH_APP_CACHE'"));
+  assert.ok(serviceWorker.includes('refreshCache.addAll'));
   assert.ok(serviceWorker.includes("url.pathname.endsWith('/version.json')"));
   assert.ok(serviceWorker.includes("fetch(req, { cache: 'no-store' })"));
 });
