@@ -44,6 +44,11 @@ final class AppStore: ObservableObject {
     @Published var favorites: Set<String> = []
     @Published var toast: VMToast? = nil
 
+    // Sleep timer is independent of the current track and can be changed or cancelled.
+    @Published var sleepTimerMinutes: Int = 0
+    @Published var sleepTimerRemainingSeconds: Int = 0
+    private var sleepTimerTask: Task<Void, Never>?
+
     // Cross-platform lyrics viewer backed by LRCLIB.
     @Published var showLyrics: Bool = false
     @Published var lyricsLoading: Bool = false
@@ -1001,7 +1006,7 @@ final class AppStore: ObservableObject {
         case "OUTPUT":
             showToast("Вывод звука: наушники / AirPlay через Пункт управления")
         case "SLEEP":
-            showToast("Таймер сна: запустите таймер в приложении «Часы»")
+            cycleSleepTimer()
         case "MORE":
             onShare()
         default:
@@ -1070,6 +1075,51 @@ final class AppStore: ObservableObject {
                 lyricsError = "Не удалось загрузить текст. Проверьте подключение к интернету."
             }
         }
+    }
+
+    func cycleSleepTimer() {
+        let presets = [0, 15, 30, 60]
+        let current = sleepTimerMinutes
+        let currentIndex = presets.firstIndex(of: current) ?? 0
+        let next = presets[(currentIndex + 1) % presets.count]
+
+        sleepTimerTask?.cancel()
+        sleepTimerTask = nil
+        sleepTimerRemainingSeconds = 0
+        sleepTimerMinutes = next
+
+        guard next > 0 else {
+            showToast("Таймер сна выключен")
+            return
+        }
+
+        let deadline = Date().addingTimeInterval(TimeInterval(next * 60))
+        sleepTimerRemainingSeconds = next * 60
+        showToast("Таймер сна: \(next) мин")
+
+        sleepTimerTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled {
+                let left = max(0, Int(ceil(deadline.timeIntervalSinceNow)))
+                self.sleepTimerRemainingSeconds = left
+                if left == 0 {
+                    self.player.pause()
+                    self.sleepTimerMinutes = 0
+                    self.sleepTimerRemainingSeconds = 0
+                    self.sleepTimerTask = nil
+                    self.showToast("Таймер сна: воспроизведение остановлено")
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
+    }
+
+    func cancelSleepTimer() {
+        sleepTimerTask?.cancel()
+        sleepTimerTask = nil
+        sleepTimerMinutes = 0
+        sleepTimerRemainingSeconds = 0
     }
 
     func resetTheme() {
