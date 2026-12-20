@@ -61,3 +61,17 @@ test('PWA loads local media module before the player and caches it offline', () 
   assert.match(serviceWorker, /vibemusic-pwa-v1\.3\.2/);
   assert.match(serviceWorker, /'\.\/js\/local-media\.js'/);
 });
+test('local audio IDs survive favorites and playlist snapshots without blob URLs', () => {
+  const collectionSource = read('web-pwa/js/collection.js');
+  const appSource = read('web-pwa/js/app.js');
+  const syncSource = read('web-pwa/js/collection-sync.js');
+  assert.match(collectionSource, /localFileId:/);
+  assert.match(collectionSource, /removeLocalTrackReferences/);
+  assert.match(collectionSource, /return changed \? persist\(\) : false/);
+  assert.match(appSource, /localTrack\.localFileId === item\.localFileId/);
+  assert.match(appSource, /VM\.collection\.removeLocalTrackReferences\(track\.id, id\)/);
+  assert.match(syncSource, /mutation\.track\.localFileId/);
+  assert.match(syncSource, /mutation\.item\.localFileId/);
+  assert.match(syncSource, /mutation\.event\.localFileId/);
+});
+
