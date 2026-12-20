@@ -21,7 +21,7 @@ begin
 
     begin
         perform private.community_play_rate_limit_pre_request();
-    exception when sqlstate 'PGRST' then
+    exception when sqlstate 'PT429' then
         v_blocked := true;
     end;
 
@@ -76,7 +76,7 @@ begin
 
     begin
         perform private.community_play_rate_limit_pre_request();
-    exception when sqlstate 'PGRST' then
+    exception when sqlstate 'PT429' then
         v_blocked := true;
     end;
 
@@ -145,7 +145,7 @@ begin
 
     begin
         perform private.community_play_rate_limit_pre_request();
-    exception when sqlstate 'PGRST' then
+    exception when sqlstate 'PT429' then
         v_blocked := true;
     end;
 
@@ -191,7 +191,7 @@ begin
 
     begin
         perform private.community_play_rate_limit_pre_request();
-    exception when sqlstate 'PGRST' then
+    exception when sqlstate 'PT429' then
         v_blocked := true;
     end;
 
@@ -269,7 +269,7 @@ declare
 begin
     begin
         perform private.community_play_rate_limit_pre_request();
-    exception when sqlstate 'PGRST' then
+    exception when sqlstate 'PT429' then
         v_blocked := true;
     end;
 
