@@ -705,6 +705,10 @@
         break;
 
       // Auth modal
+      case 'google-sign-in':
+        try { VM.startGoogleOAuth(); }
+        catch (e) { VM.toast(e.message || 'Не удалось открыть вход через Google', true); }
+        break;
       case 'auth-tab': {
         const m = state.modal;
         if (!m || m.type !== 'auth') break;
@@ -1045,6 +1049,14 @@
       try { history.replaceState(null, '', '#/home'); } catch (_) {}
     }
     handleRoute();
+
+    if (typeof VM.consumeGoogleOAuthCallback === 'function') {
+      VM.consumeGoogleOAuthCallback().then((signedIn) => {
+        if (signedIn && VM.app && VM.app.afterLogin) VM.app.afterLogin();
+      }).catch((error) => {
+        VM.toast(error.message || 'Ошибка входа через Google', true);
+      });
+    }
 
     if (VM.isLoggedIn() && VM.isConfigured()) {
       VM.restoreAuth().then((profile) => {
