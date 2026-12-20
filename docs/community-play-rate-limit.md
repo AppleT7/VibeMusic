@@ -105,9 +105,12 @@ The production project was inspected read-only on 2026-12-21:
   present in production, so they must be marked **applied in history only**,
   not executed again. The baseline preflight found all 14 expected public
   tables, all 109 declared columns, all 14 functions, all 16 triggers, all 51
-  policies, all 14 indexes, and RLS enabled on all 14 tables. It also found
-  all 36 reserved artist slugs, the three expected public storage buckets and
-  both storage policies, plus the profile/account-deletion helpers. The
+  policies, all 14 indexes, and RLS enabled on all 14 tables. The 109
+  expected column names were checked against `information_schema.columns`,
+  and the source bodies of all 14 expected public functions were compared
+  with PostgreSQL `md5(prosrc)`; every function body matched exactly. It also
+  found all 36 reserved artist slugs, the three expected public storage
+  buckets and both storage policies, plus no blank profile public IDs. The
   separate RPC-hardening preflight confirmed that anonymous callers cannot
   execute the like or moderation RPCs while authenticated callers can.
 
