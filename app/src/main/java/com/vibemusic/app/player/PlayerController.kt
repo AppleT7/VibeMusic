@@ -56,9 +56,9 @@ class PlayerController(
     private val prefs: AppPreferences,
     private val onTrackStarted: (TrackEntity) -> Unit,
     private val onGenuinePlayQualified: (TrackEntity) -> Unit = {},
-    private val onPlaybackConfirmed: (TrackEntity) -> Unit = {},
     private val onTrackSessionFinished: (track: TrackEntity, listenedMs: Long, completed: Boolean) -> Unit = { _, _, _ -> },
-    private val onNeedFallbackTrack: (current: TrackEntity?, forward: Boolean) -> Unit = { _, _ -> }
+    private val onNeedFallbackTrack: (current: TrackEntity?, forward: Boolean) -> Unit = { _, _ -> },
+    private val onPlaybackConfirmed: (TrackEntity) -> Unit = {}
 ) {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
