@@ -22,6 +22,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Sync release version across platforms
+        run: python scripts/sync_release_version.py
+
       - name: Set up JDK
         uses: actions/setup-java@v6
         with:
@@ -47,6 +55,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Sync release version across platforms
+        run: python scripts/sync_release_version.py
 
       - name: Set up JDK
         uses: actions/setup-java@v6
@@ -74,6 +90,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Sync release version across platforms
+        run: python scripts/sync_release_version.py
+
       - name: Set up Node
         uses: actions/setup-node@v6
         with:
@@ -98,6 +122,7 @@ jobs:
           node --check web-pwa/config.example.js
           node --check web-pwa/sw.js
           node --test web-pwa/tests/*.test.cjs
+          python scripts/test_release_version_sync.py
           python3 -m py_compile scripts/test_library_sync_staging.py
           python3 scripts/check_library_sync_schema.py
           python3 scripts/check_android_library_migration.py
@@ -114,6 +139,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Sync release version across platforms
+        run: python scripts/sync_release_version.py
 
       - name: Install XcodeGen
         run: brew install xcodegen
