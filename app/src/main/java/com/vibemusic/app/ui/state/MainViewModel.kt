@@ -1020,7 +1020,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         val watchUrl = item.watchUrl.takeIf { it.startsWith("https://") }
                             ?: "https://www.youtube.com/watch?v=${Uri.encode(item.videoId)}"
                         runCatching {
-                            application.startActivity(
+                            getApplication<android.app.Application>().startActivity(
                                 Intent(Intent.ACTION_VIEW, Uri.parse(watchUrl))
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             )
