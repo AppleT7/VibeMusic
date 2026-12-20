@@ -80,7 +80,7 @@
         return;
       }
 
-      // Clear the shell cache before reloading. The active worker otherwise
+      // Stage the new shell before reloading. The active worker otherwise
       // serves cached JavaScript first and only downloads new files in the
       // background, which can make a version-only release appear stuck.
       const channel = new MessageChannel();
