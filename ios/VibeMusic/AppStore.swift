@@ -3,6 +3,8 @@ import Foundation
 import UIKit
 
 private struct LRCLibSearchResult: Decodable {
+    let trackName: String?
+    let artistName: String?
     let syncedLyrics: String?
     let plainLyrics: String?
 }
@@ -1039,8 +1041,21 @@ final class AppStore: ObservableObject {
                     throw URLError(.badServerResponse)
                 }
                 let results = try JSONDecoder().decode([LRCLibSearchResult].self, from: data)
-                let chosen = results.first(where: { !($0.syncedLyrics ?? "").isEmpty })
-                    ?? results.first(where: { !($0.plainLyrics ?? "").isEmpty })
+                let candidates = results.filter {
+                    !($0.syncedLyrics ?? "").isEmpty || !($0.plainLyrics ?? "").isEmpty
+                }
+                let normalizedTitle = title.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+                let normalizedArtist = artist.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+                let chosen = candidates.max { lhs, rhs in
+                    func score(_ item: LRCLibSearchResult) -> Int {
+                        let titleMatch = (item.trackName ?? "").lowercased()
+                            .trimmingCharacters(in: .whitespacesAndNewlines) == normalizedTitle
+                        let artistMatch = (item.artistName ?? "").lowercased()
+                            .trimmingCharacters(in: .whitespacesAndNewlines) == normalizedArtist
+                        return (titleMatch ? 2 : 0) + (artistMatch ? 2 : 0) + ((item.syncedLyrics?.isEmpty == false) ? 1 : 0)
+                    }
+                    return score(lhs) < score(rhs)
+                }
                 guard let raw = chosen?.syncedLyrics ?? chosen?.plainLyrics, !raw.isEmpty else {
                     throw LyricsLookupError.notFound
                 }
