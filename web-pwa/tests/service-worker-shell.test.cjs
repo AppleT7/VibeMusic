@@ -62,4 +62,3 @@ test('runtime asset lookups never read partial caches from another worker versio
   assert.match(serviceWorker, /caches\.open\(VERSION\)[\s\S]*?activeCache\.match\(/);
   assert.match(serviceWorker, /caches\.open\(VERSION \+ '-media'\)[\s\S]*?mediaCache\.match\(/);
 });
-});
