@@ -97,6 +97,11 @@ jobs:
           python3 scripts/check_staging_build_isolation.py
           python3 scripts/check_ios_equalizer_integration.py
           python3 scripts/check_community_play_rate_limit.py
+      - name: Smoke-test staging PostgREST community play rate limit
+        env:
+          SUPABASE_STAGING_URL: https://aoajubarqgzoyfnaavhf.supabase.co
+          SUPABASE_STAGING_ANON_KEY: ${{ secrets.SUPABASE_STAGING_ANON_KEY }}
+        run: python3 scripts/test_community_play_rate_limit_staging.py
           python3 scripts/check_desktop_backend_reset.py
           python3 scripts/check_desktop_community_diagnostics.py
           python3 scripts/check_desktop_eq_preset_parity.py
