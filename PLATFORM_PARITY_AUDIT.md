@@ -14,7 +14,7 @@ This section supersedes stale capability statements in the 2026-12-19 baseline b
 - **Provider identity safety:** only tracks with a validated stable provider identity are eligible for cloud sync. Local files, file paths, content URIs, audio bytes, direct/temporary playback URLs, chat-message IDs and positional IDs are excluded. Cloud-only metadata does not invent a playable local file.
 - **Local audio import:** Android scans device media; Desktop scans local folders; iOS imports local files into its app-managed storage; PWA stores imported audio in browser IndexedDB. Local files remain on their originating device and do not enter cloud library sync.
 - **Lyrics:** all four clients expose LRCLIB-backed lyrics in their player UI, with a not-found/error state.
-- **Sleep timer:** all four clients have a functional fixed-duration timer. It is not a substitute for OS-level background playback acceptance tests.
+- **Sleep timer:** all four clients support fixed durations and a separate “stop at the end of the current track” mode. Android, Desktop, iOS and PWA all stop on the natural track-ended event; manual Next remains a separate action. Background/lock-screen acceptance tests are still required.
 - **Google sign-in:** Android uses native Google Credential Manager as the preferred path and PKCE for its browser fallback. Desktop, iOS and PWA use PKCE authorization-code flows. The client implementations do not put access/refresh tokens in callback URLs.
 
 ### Platform-specific gaps that remain
