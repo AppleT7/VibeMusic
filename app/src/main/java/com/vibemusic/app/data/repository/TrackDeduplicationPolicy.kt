@@ -11,3 +11,13 @@ internal fun canFuzzyMergeByMetadata(
     existingSource: TrackSource,
     incomingSource: TrackSource
 ): Boolean = existingSource != TrackSource.SYNCED && incomingSource != TrackSource.SYNCED
+
+/**
+ * Deterministic survivor order for exact provider-ID and file-path duplicates.
+ * A cloud metadata-only row must never outrank playable media.
+ */
+internal fun deduplicationSourcePriority(source: TrackSource): Int = when (source) {
+    TrackSource.LOCAL -> 3
+    TrackSource.DOWNLOADED -> 2
+    TrackSource.SYNCED -> 1
+}
