@@ -574,10 +574,14 @@ fun NowPlayingBar(controller: AppController, pal: VibePalette) {
                     onClick = { controller.navigate("custom") }
                 )
                 ActionButton(
-                    text = if (controller.sleepTimerMinutes > 0) "Сон ${controller.sleepTimerMinutes}м" else "Сон",
+                    text = when {
+                        controller.sleepTimerStopAtEndOfTrack -> "До конца"
+                        controller.sleepTimerMinutes > 0 -> "Сон ${controller.sleepTimerMinutes}м"
+                        else -> "Сон"
+                    },
                     pal = pal,
                     modifier = Modifier.padding(start = 6.dp),
-                    primary = controller.sleepTimerMinutes > 0,
+                    primary = controller.sleepTimerMinutes > 0 || controller.sleepTimerStopAtEndOfTrack,
                     onClick = { controller.cycleSleepTimer() }
                 )
             }
