@@ -408,7 +408,7 @@
     const challenge = base64Url(new Uint8Array(digest));
     sessionStorage.setItem(GOOGLE_PKCE_VERIFIER_KEY, verifier);
 
-    const redirectTo = window.location.origin + window.location.pathname + window.location.search;
+    const redirectTo = window.location.origin + window.location.pathname;
     const authorize = new URL('/auth/v1/authorize', VM.config.supabaseUrl);
     authorize.searchParams.set('provider', 'google');
     authorize.searchParams.set('redirect_to', redirectTo);

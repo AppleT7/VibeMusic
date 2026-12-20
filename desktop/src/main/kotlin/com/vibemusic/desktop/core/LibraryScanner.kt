@@ -6,7 +6,7 @@ import java.io.File
 import java.security.MessageDigest
 
 object LibraryScanner {
-    private val extensions = setOf("mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "wma", "aiff", "aif")
+    private val extensions = setOf("mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "webm", "wma", "aiff", "aif")
 
     fun scan(folders: List<String>): List<LocalTrack> {
         val out = mutableListOf<LocalTrack>()

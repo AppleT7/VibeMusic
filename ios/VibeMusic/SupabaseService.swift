@@ -387,13 +387,12 @@ final class SupabaseService {
             .replacingOccurrences(of: "=", with: "")
         UserDefaults.standard.set(verifier, forKey: "vm.google.oauth.pkce.verifier")
 
-        var components = URLComponents(string: base + "/auth/v1/authorize")
+        // Start on the branded VibeMusic web bridge. Supabase redirects back to
+        // the canonical app origin, then the bridge opens vibemusic://auth/callback.
+        var components = URLComponents(string: "https://applet7.github.io/VibeMusic/")
         components?.queryItems = [
-            URLQueryItem(name: "provider", value: "google"),
-            URLQueryItem(name: "redirect_to", value: AppConfig.authCallback),
-            URLQueryItem(name: "code_challenge", value: challenge),
-            URLQueryItem(name: "code_challenge_method", value: "s256"),
-            URLQueryItem(name: "prompt", value: "select_account"),
+            URLQueryItem(name: "vm_ios_callback", value: AppConfig.authCallback),
+            URLQueryItem(name: "vm_ios_challenge", value: challenge),
         ]
         guard let url = components?.url else {
             UserDefaults.standard.removeObject(forKey: "vm.google.oauth.pkce.verifier")

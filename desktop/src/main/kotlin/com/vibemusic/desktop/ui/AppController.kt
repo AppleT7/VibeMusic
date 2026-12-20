@@ -40,6 +40,7 @@ import com.vibemusic.desktop.net.isTrustedGoogleOAuthCallback
 import com.vibemusic.desktop.net.newGoogleOAuthCallbackRoute
 import com.vibemusic.desktop.net.SupabaseClient
 import com.vibemusic.desktop.net.YtDlpService
+import com.vibemusic.desktop.net.RuntimeToolInstaller
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,6 +71,9 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.UUID
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import javax.imageio.ImageIO
 import java.util.concurrent.TimeUnit
 
 data class PlayItem(
@@ -270,6 +274,57 @@ class AppController {
         val folders = (settings.musicFolders + folder).distinct()
         updateSettings { it.copy(musicFolders = folders) }
         scanLibrary()
+    }
+
+    fun importAudioFiles(files: List<File>) {
+        val supported = setOf("mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "webm", "wma", "aiff", "aif")
+        val selected = files.filter { it.isFile && it.extension.lowercase() in supported }
+        if (selected.isEmpty()) {
+            notify("Выберите аудиофайлы: MP3, WAV, FLAC, M4A, AAC, OGG или OPUS.", true)
+            return
+        }
+        scope.launch {
+            busy = true
+            busyLabel = "Импортируем аудио…"
+            val imported = withContext(Dispatchers.IO) {
+                val dir = DesktopAppPaths.importDir
+                selected.mapNotNull { source ->
+                    runCatching {
+                        val canonicalSource = source.canonicalFile
+                        if (!canonicalSource.exists() || !canonicalSource.canRead()) {
+                            error("Файл недоступен: ${source.name}")
+                        }
+                        val directTarget = File(dir, canonicalSource.name)
+                        if (canonicalSource == directTarget.canonicalFile) {
+                            directTarget
+                        } else {
+                            var target = directTarget
+                            var suffix = 2
+                            while (target.exists()) {
+                                val stem = canonicalSource.nameWithoutExtension
+                                val ext = canonicalSource.extension
+                                target = File(dir, "$stem ($suffix)" + if (ext.isBlank()) "" else ".$ext")
+                                suffix++
+                            }
+                            canonicalSource.copyTo(target, overwrite = false)
+                            target
+                        }
+                    }.getOrNull()
+                }
+            }
+            if (imported.isNotEmpty()) {
+                updateSettings { current ->
+                    current.copy(musicFolders = (current.musicFolders + DesktopAppPaths.importDir.absolutePath).distinct())
+                }
+                val importedFolders = settings.musicFolders
+                library = withContext(Dispatchers.IO) { LibraryScanner.scan(importedFolders) }
+                notify("Импортировано аудиофайлов: ${imported.size}")
+            } else {
+                notify("Не удалось импортировать выбранные файлы", true)
+            }
+            busy = false
+            busyLabel = ""
+        }
     }
 
     fun scanLibrary(silent: Boolean = false) {
@@ -758,7 +813,7 @@ class AppController {
                 return@launch
             }
             notify("Скачиваю «${entry.title}»…")
-            ytdlp.downloadAudio(first.webpageUrl, File(settings.downloadDir), "mp3", "${entry.artist} - ${entry.title}")
+            ytdlp.downloadAudio(first.webpageUrl, File(settings.downloadDir), "best", "${entry.artist} - ${entry.title}")
                 .onSuccess { notify("Сохранено: ${it.name}"); scanLibrary() }
                 .onFailure { notify("Загрузка: ${it.message}", true) }
         }
@@ -998,7 +1053,7 @@ class AppController {
             input.delete()
             return@withContext output
         }
-        val ffmpeg = ytdlp.findFfmpeg() ?: error("ffmpeg не найден: нужен для воспроизведения этого формата")
+        val ffmpeg = ytdlp.findFfmpeg() ?: RuntimeToolInstaller.ensureFfmpeg()
         val process = ProcessBuilder(
             ffmpeg.absolutePath, "-y", "-i", input.absolutePath,
             "-vn", "-acodec", "libmp3lame", "-q:a", "4", output.absolutePath
@@ -1040,8 +1095,8 @@ class AppController {
             } else {
                 page
             }
-            // yt-dlp already produces a safe local MP3.
-            return ytdlp.downloadAudio(target, streamCacheDir, "mp3", "${item.artist} - ${item.title}").getOrThrow()
+            // Keep the provider audio format: this does not need an MP3 conversion tool.
+            return ytdlp.downloadAudio(target, streamCacheDir, "best", "${item.artist} - ${item.title}").getOrThrow()
         }
         error("Нет источника воспроизведения")
     }
@@ -1178,7 +1233,7 @@ class AppController {
         scope.launch {
             notify("Скачиваю «${track.title}»…")
             val dir = File(settings.downloadDir)
-            val format = "mp3"
+            val format = "best"
             ytdlp.downloadAudio(url, dir, format, "${track.artist} - ${track.title}")
                 .onSuccess { file ->
                     notify("Сохранено: ${file.name}")
@@ -1322,13 +1377,11 @@ class AppController {
         googleOAuthServer = server
         busy = true
         busyLabel = "Ожидаем подтверждение Google в браузере…"
-        val redirect = URLEncoder.encode(callbackRoute.redirectUri, "UTF-8")
-        val oauthUrl = "${cfg.url.trimEnd('/')}/auth/v1/authorize" +
-            "?provider=google&redirect_to=$redirect" +
-            "&code_challenge=$challenge&code_challenge_method=s256" +
-            "&prompt=select_account"
+        val browserStart = "https://applet7.github.io/VibeMusic/?vm_desktop_callback=" +
+            URLEncoder.encode(callbackRoute.redirectUri, "UTF-8") +
+            "&vm_desktop_challenge=" + URLEncoder.encode(challenge, "UTF-8")
         try {
-            Desktop.getDesktop().browse(URI(oauthUrl))
+            Desktop.getDesktop().browse(URI(browserStart))
             notify("Завершите вход через Google в браузере…")
         } catch (error: Exception) {
             server.stop(0)
@@ -1406,6 +1459,140 @@ class AppController {
         messages = emptyList()
         selectedPeer = null
         notify("Вы вышли из аккаунта")
+    }
+
+    fun refreshProfile(silent: Boolean = false) {
+        val starting = session ?: return
+        val cfg = prefs.supabaseConfig()
+        if (!cfg.isConfigured) return
+        scope.launch {
+            var active = starting
+            var profile = supabase.fetchProfileById(cfg.url, cfg.anonKey, active.accessToken, active.userId)
+            if (profile == null && active.refreshToken.isNotBlank()) {
+                supabase.refreshSession(cfg.url, cfg.anonKey, active.refreshToken).onSuccess { tokens ->
+                    active = active.copy(accessToken = tokens.first, refreshToken = tokens.second)
+                    if (session?.userId == active.userId) {
+                        session = active
+                        prefs.saveSession(active)
+                    }
+                }
+                profile = supabase.fetchProfileById(cfg.url, cfg.anonKey, active.accessToken, active.userId)
+            }
+            if (profile == null) {
+                if (!silent) notify("Не удалось обновить профиль. Проверьте интернет и повторите.", true)
+                return@launch
+            }
+            val remoteAvatar = profile["avatar_url"]?.jsonPrimitive?.contentOrNull
+                ?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+            val updated = active.copy(
+                publicId = profile["public_id"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { active.publicId },
+                username = profile["username"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { active.username },
+                displayName = profile["display_name"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { active.displayName },
+                bio = profile["bio"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                avatarUrl = remoteAvatar,
+                role = profile["role"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { active.role },
+                verifiedArtistName = profile["verified_artist_name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                shareListening = profile["share_listening"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()
+                    ?: active.shareListening
+            )
+            if (session?.userId == active.userId) {
+                session = updated
+                prefs.saveSession(updated)
+                if (!silent) notify("Профиль обновлён с сервера")
+            }
+        }
+    }
+
+    fun uploadAvatar(file: File) {
+        val starting = session ?: run {
+            notify("Сначала войдите в аккаунт", true)
+            return
+        }
+        if (!file.isFile || file.length() <= 0L) {
+            notify("Выберите корректное изображение", true)
+            return
+        }
+        if (file.length() > 20L * 1024L * 1024L) {
+            notify("Изображение слишком большое. Максимум 20 МБ.", true)
+            return
+        }
+        val cfg = prefs.supabaseConfig()
+        if (!cfg.isConfigured) {
+            notify("Подключение к аккаунту временно недоступно", true)
+            return
+        }
+        scope.launch {
+            busy = true
+            busyLabel = "Загружаем аватар…"
+            try {
+                val imageBytes = withContext(Dispatchers.IO) { encodeAvatarJpeg(file) }
+                var active = starting
+                // Refresh the access token before the Storage upload so a long-lived
+                // Desktop session does not fail merely because its JWT expired.
+                supabase.refreshSession(cfg.url, cfg.anonKey, active.refreshToken)
+                    .onSuccess { tokens ->
+                        active = active.copy(accessToken = tokens.first, refreshToken = tokens.second)
+                        if (session?.userId == active.userId) {
+                            session = active
+                            prefs.saveSession(active)
+                        }
+                    }
+                val objectPath = "${active.userId}/avatar_${System.currentTimeMillis()}.jpg"
+                val publicUrl = supabase.uploadStorageFile(
+                    url = cfg.url,
+                    key = cfg.anonKey,
+                    token = active.accessToken,
+                    bucket = "avatars",
+                    objectPath = objectPath,
+                    bytes = imageBytes,
+                    mimeType = "image/jpeg"
+                ).getOrThrow()
+                supabase.upsertProfile(
+                    url = cfg.url,
+                    key = cfg.anonKey,
+                    token = active.accessToken,
+                    userId = active.userId,
+                    username = active.username,
+                    displayName = active.displayName,
+                    bio = active.bio,
+                    avatarUrl = publicUrl,
+                    shareListening = active.shareListening
+                ).getOrThrow()
+                val updated = active.copy(avatarUrl = publicUrl)
+                if (session?.userId == active.userId) {
+                    session = updated
+                    prefs.saveSession(updated)
+                }
+                notify("Аватар обновлён и синхронизирован со всеми устройствами")
+            } catch (error: Throwable) {
+                notify(error.message ?: "Не удалось загрузить аватар", true)
+            } finally {
+                busy = false
+                busyLabel = ""
+            }
+        }
+    }
+
+    private fun encodeAvatarJpeg(file: File): ByteArray {
+        val source = ImageIO.read(file) ?: error("Не удалось прочитать изображение. Используйте PNG или JPG.")
+        val scale = minOf(1.0, 768.0 / maxOf(source.width, source.height).toDouble())
+        val width = (source.width * scale).toInt().coerceAtLeast(1)
+        val height = (source.height * scale).toInt().coerceAtLeast(1)
+        val resized = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
+        val graphics = resized.createGraphics()
+        try {
+            graphics.color = java.awt.Color(18, 18, 18)
+            graphics.fillRect(0, 0, width, height)
+            graphics.drawImage(source, 0, 0, width, height, null)
+        } finally {
+            graphics.dispose()
+            source.flush()
+        }
+        return ByteArrayOutputStream().use { output ->
+            check(ImageIO.write(resized, "jpg", output)) { "Не удалось подготовить изображение" }
+            resized.flush()
+            output.toByteArray()
+        }
     }
 
     fun updateProfile(displayName: String, bio: String, username: String, shareListening: Boolean) {

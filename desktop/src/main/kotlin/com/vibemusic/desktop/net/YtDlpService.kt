@@ -1,6 +1,7 @@
 package com.vibemusic.desktop.net
 
 import com.vibemusic.desktop.core.AppBuildInfo
+import com.vibemusic.desktop.core.DesktopAppPaths
 import com.vibemusic.desktop.core.OnlineTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -27,6 +28,7 @@ class YtDlpService {
                 add(File(it, exe))
             }
             add(File("resources/bin/$exe"))
+            add(File(DesktopAppPaths.toolsDir, "bin/$exe"))
             add(File("resources/$exe"))
             // Dev convenience: repo-level tools
             add(File("../tools/$exe"))
@@ -50,6 +52,7 @@ class YtDlpService {
                 add(File(it, exe))
             }
             add(File("resources/bin/$exe"))
+            add(File(DesktopAppPaths.toolsDir, "bin/$exe"))
         }
         candidates.firstOrNull { it.exists() }?.let { return it }
         System.getenv("PATH").orEmpty().split(File.pathSeparatorChar).forEach { dir ->
@@ -60,14 +63,14 @@ class YtDlpService {
     }
 
     fun toolsStatus(): String {
-        val yt = findYtDlp()?.let { "yt-dlp: ${it.name}" } ?: "yt-dlp: не найден"
-        val ff = findFfmpeg()?.let { "ffmpeg: ${it.name}" } ?: "ffmpeg: не найден"
+        val yt = findYtDlp()?.let { "yt-dlp: ${it.name}" } ?: "yt-dlp: установится автоматически при первом использовании"
+        val ff = findFfmpeg()?.let { "ffmpeg: ${it.name}" } ?: "ffmpeg: не нужен для исходных форматов; установится для MP3"
         return "$yt • $ff"
     }
 
     suspend fun search(query: String, limit: Int = 12): Result<List<OnlineTrack>> = withContext(Dispatchers.IO) {
         runCatching {
-            val tool = findYtDlp() ?: error("yt-dlp не найден. Установите yt-dlp или положите его в resources/bin")
+            val tool = findYtDlp() ?: RuntimeToolInstaller.ensureYtDlp()
             val args = listOf(
                 tool.absolutePath,
                 "ytsearch${limit.coerceIn(1, 25)}:${query.trim()}",
@@ -113,7 +116,7 @@ class YtDlpService {
 
     suspend fun resolveStreamUrl(webpageUrl: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val tool = findYtDlp() ?: error("yt-dlp не найден")
+            val tool = findYtDlp() ?: RuntimeToolInstaller.ensureYtDlp()
             val args = listOf(
                 tool.absolutePath,
                 "--no-warnings",
@@ -134,16 +137,16 @@ class YtDlpService {
     suspend fun downloadAudio(
         webpageUrl: String,
         outputDir: File,
-        format: String = "mp3",
+        format: String = "best",
         titleHint: String = ""
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val tool = findYtDlp() ?: error("yt-dlp не найден")
+            val tool = findYtDlp() ?: RuntimeToolInstaller.ensureYtDlp()
             outputDir.mkdirs()
-            val ffmpeg = findFfmpeg()
-            if (format == "mp3" && ffmpeg == null) {
-                error("Для конвертации в MP3 нужен ffmpeg. Установите ffmpeg или выберите формат m4a")
-            }
+            val requestedFormat = format.trim().lowercase()
+            val convertFormat = requestedFormat in setOf("mp3", "m4a", "aac", "wav", "flac", "opus")
+            // Original source audio does not require FFmpeg; install it only for conversion.
+            val ffmpeg = if (convertFormat) findFfmpeg() ?: RuntimeToolInstaller.ensureFfmpeg() else null
             val safeHint = titleHint.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(60).ifBlank { "track" }
             val template = File(outputDir, "$safeHint [%(id)s].%(ext)s").absolutePath
             val args = buildList {
@@ -154,9 +157,13 @@ class YtDlpService {
                 add("--retries"); add("2")
                 add("--fragment-retries"); add("2")
                 add("--extractor-retries"); add("1")
-                add("-x")
-                add("--audio-format"); add(format)
-                add("--audio-quality"); add("0")
+                if (convertFormat) {
+                    add("-x")
+                    add("--audio-format"); add(requestedFormat)
+                    add("--audio-quality"); add("0")
+                } else {
+                    add("-f"); add("bestaudio[ext=m4a]/bestaudio/best")
+                }
                 add("-o"); add(template)
                 add("--print"); add("after_move:filepath")
                 if (ffmpeg != null) {

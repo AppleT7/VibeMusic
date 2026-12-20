@@ -1,6 +1,7 @@
 package com.vibemusic.desktop.audio
 
 import com.vibemusic.desktop.core.AppBuildInfo
+import com.vibemusic.desktop.core.DesktopAppPaths
 import com.vibemusic.desktop.core.AudioState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,12 +44,46 @@ class DesktopAudioEngine {
     private var trackFinishedListener: (() -> Unit)? = null
     private var appliedForUri: String? = null
 
+    private data class PendingPlayback(
+        val uri: String,
+        val title: String,
+        val artist: String,
+        val artworkUrl: String?,
+        val durationHintMs: Long
+    )
+    private val pendingPlaybackLock = Any()
+    @Volatile private var initializationComplete = false
+    private var pendingPlayback: PendingPlayback? = null
+
     val isAvailable: Boolean get() = player != null
 
     init {
-        initVlc()
+        scope.launch {
+            if (isWindows() && findBundledVlcDir() == null) {
+                val systemVlcAvailable = runCatching { NativeDiscovery().discover() }.getOrDefault(false)
+                if (!systemVlcAvailable) {
+                    _state.update { it.copy(engine = "Подготавливаем аудиодвижок…", error = null) }
+                    val installError = runCatching { BundledVlcInstaller.ensureInstalled() }.exceptionOrNull()
+                    initVlc()
+                    if (player == null && installError != null) {
+                        _state.update {
+                            it.copy(
+                                engine = "VLC недоступен",
+                                error = "Не удалось автоматически подготовить аудиодвижок: ${installError.message ?: "ошибка загрузки"}"
+                            )
+                        }
+                    }
+                } else {
+                    initVlc()
+                }
+            } else {
+                initVlc()
+            }
+        }
         pollLoop()
     }
+
+    private fun isWindows(): Boolean = System.getProperty("os.name").lowercase().contains("win")
 
     private fun findBundledVlcDir(): File? {
         val candidates = buildList {
@@ -57,6 +92,7 @@ class DesktopAudioEngine {
                 add(File(res, "vlc/linux"))
                 add(File(res, "vlc"))
             }
+            add(File(DesktopAppPaths.toolsDir, "vlc/win64"))
             add(File("resources/vlc/win64"))
             add(File("resources/vlc/linux"))
         }
@@ -130,10 +166,21 @@ class DesktopAudioEngine {
                 }
             })
             p.audio().setVolume(volume)
-            _state.update { it.copy(engine = "VLC", volume = volume) }
+            _state.update { it.copy(engine = "VLC", volume = volume, error = null) }
+            val pending = synchronized(pendingPlaybackLock) {
+                initializationComplete = true
+                pendingPlayback.also { pendingPlayback = null }
+            }
+            if (pending != null) {
+                play(pending.uri, pending.title, pending.artist, pending.artworkUrl, pending.durationHintMs)
+            }
         }.onFailure {
             factory = null
             player = null
+            synchronized(pendingPlaybackLock) {
+                initializationComplete = true
+                pendingPlayback = null
+            }
             _state.update {
                 it.copy(
                     engine = "VLC не найден",
@@ -148,13 +195,38 @@ class DesktopAudioEngine {
     }
 
     fun play(uri: String, title: String, artist: String, artworkUrl: String? = null, durationHintMs: Long = 0L) {
-        val p = player
-        if (p == null) {
-            _state.update { it.copy(error = "Аудиодвижок VLC недоступен", isPlaying = false) }
-            return
-        }
+        var p = player
         val mrl = if (uri.startsWith("http://") || uri.startsWith("https://") || uri.startsWith("file:")) uri
         else File(uri).absolutePath
+        if (p == null) {
+            val queued = synchronized(pendingPlaybackLock) {
+                if (player == null && !initializationComplete) {
+                    pendingPlayback = PendingPlayback(mrl, title, artist, artworkUrl, durationHintMs)
+                    true
+                } else false
+            }
+            if (queued) {
+                _state.update {
+                    it.copy(
+                        currentUri = mrl,
+                        currentTitle = title,
+                        currentArtist = artist,
+                        currentArtwork = artworkUrl,
+                        isPlaying = false,
+                        positionMs = 0L,
+                        durationMs = durationHintMs,
+                        engine = "Подготавливаем аудиодвижок…",
+                        error = null
+                    )
+                }
+                return
+            }
+            p = player
+            if (p == null) {
+                _state.update { it.copy(error = "Аудиодвижок VLC недоступен", isPlaying = false) }
+                return
+            }
+        }
         _state.update {
             it.copy(
                 currentUri = mrl,

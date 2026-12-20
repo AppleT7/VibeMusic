@@ -381,6 +381,31 @@ class SupabaseClient {
             }.getOrNull()
         }
 
+    suspend fun uploadStorageFile(
+        url: String,
+        key: String,
+        token: String,
+        bucket: String,
+        objectPath: String,
+        bytes: ByteArray,
+        mimeType: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(bytes.isNotEmpty()) { "Файл изображения пустой" }
+            require(bytes.size <= 12 * 1024 * 1024) { "Размер аватара не должен превышать 12 МБ" }
+            val safePath = objectPath.trimStart('/').split('/').joinToString("/") { enc(it) }
+            val request = Request.Builder()
+                .url("${base(url)}/storage/v1/object/$bucket/$safePath")
+                .auth(key, token)
+                .header("x-upsert", "true")
+                .header("Cache-Control", "3600")
+                .post(bytes.toRequestBody(mimeType.toMediaType()))
+                .build()
+            execute(request)
+            "${base(url)}/storage/v1/object/public/$bucket/$safePath"
+        }
+    }
+
     suspend fun upsertProfile(
         url: String,
         key: String,
