@@ -9,11 +9,14 @@ import sys
 import urllib.error
 import urllib.request
 
-STAGING_URL = os.environ.get(
-    "SUPABASE_STAGING_URL",
-    "https://aoajubarqgzoyfnaavhf.supabase.co",
+SUPABASE_URL = os.environ.get(
+    "SUPABASE_URL",
+    os.environ.get("SUPABASE_STAGING_URL", "https://aoajubarqgzoyfnaavhf.supabase.co"),
 ).strip().rstrip("/")
-ANON_KEY = os.environ.get("SUPABASE_STAGING_ANON_KEY", "").strip()
+ANON_KEY = os.environ.get(
+    "SUPABASE_ANON_KEY",
+    os.environ.get("SUPABASE_STAGING_ANON_KEY", ""),
+).strip()
 NONEXISTENT_TRACK_ID = "00000000-0000-0000-0000-000000000000"
 
 
@@ -33,9 +36,9 @@ def is_rate_limit_response(error: urllib.error.HTTPError) -> bool:
 
 def main() -> int:
     if not ANON_KEY:
-        raise SystemExit("SUPABASE_STAGING_ANON_KEY is required for the protected staging HTTP smoke test")
+        raise SystemExit("Set SUPABASE_ANON_KEY (or SUPABASE_STAGING_ANON_KEY) for the HTTP smoke test")
 
-    url = f"{STAGING_URL}/rest/v1/rpc/increment_community_track_play"
+    url = f"{SUPABASE_URL}/rest/v1/rpc/increment_community_track_play"
     payload = json.dumps({"p_track_id": NONEXISTENT_TRACK_ID}).encode("utf-8")
     headers = {
         "apikey": ANON_KEY,
