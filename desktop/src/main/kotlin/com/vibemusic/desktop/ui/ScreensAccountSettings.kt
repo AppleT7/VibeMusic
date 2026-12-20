@@ -224,6 +224,16 @@ private fun SignedInAccount(c: AppController, pal: VibePalette) {
     var shareListening by remember(session.userId) { mutableStateOf(session.shareListening) }
     var confirmDelete by remember { mutableStateOf(false) }
 
+    LaunchedEffect(session.userId) {
+        c.refreshProfile(silent = true)
+    }
+    LaunchedEffect(session.username, session.displayName, session.bio, session.shareListening) {
+        username = session.username
+        displayName = session.displayName
+        bio = session.bio
+        shareListening = session.shareListening
+    }
+
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -231,7 +241,13 @@ private fun SignedInAccount(c: AppController, pal: VibePalette) {
         GlassCard(pal, Modifier.width(720.dp), pal.cardRadius.dp) {
             Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Artwork(session.avatarUrl, 78.dp, pal = pal, cornerRadius = 39.dp)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Artwork(session.avatarUrl, 78.dp, pal = pal, cornerRadius = 39.dp)
+                        ActionButton("Изменить фото", pal) {
+                            chooseFileDialog("Выберите аватар VibeMusic", listOf("png", "jpg", "jpeg", "bmp", "gif"))
+                                ?.let { c.uploadAvatar(it) }
+                        }
+                    }
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Text(session.displayName, color = pal.textColor, fontSize = 22.sp, fontWeight = FontWeight.Black)
@@ -253,9 +269,12 @@ private fun SignedInAccount(c: AppController, pal: VibePalette) {
                             Text("Подтверждённый псевдоним: ${session.verifiedArtistName}", color = pal.accentColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
-                    ActionButton("Копировать ID", pal) {
-                        copyText(session.publicId)
-                        c.notify("ID скопирован: ${session.publicId}")
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ActionButton("Копировать ID", pal) {
+                            copyText(session.publicId)
+                            c.notify("ID скопирован: ${session.publicId}")
+                        }
+                        ActionButton("Обновить профиль", pal) { c.refreshProfile() }
                     }
                 }
                 Text(
