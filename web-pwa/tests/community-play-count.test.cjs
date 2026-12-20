@@ -22,7 +22,9 @@ test('community plays are sent only after the browser reports actual playback', 
   assert.match(app, /track\.provider !== 'community'/);
   assert.match(app, /lastRecordedPlayAttempt/);
   assert.match(app, /attempt === lastRecordedPlayAttempt/);
-  assert.match(app, /lastRecordedPlayAttempt = attempt;[\\s\\S]*?VM\\.collection\\.recordPlay\\(track\\)/);
+  const attemptGate = app.indexOf("if (!track || attempt <= 0 || attempt === lastRecordedPlayAttempt) return;");
+  const historyWrite = app.indexOf("VM.collection.recordPlay(track);", attemptGate);
+  assert.ok(attemptGate >= 0 && historyWrite > attemptGate, 'play history must be deduplicated before it is written');
 });
 
 test('the public RPC receives only a validated provider UUID and never blocks playback', () => {
