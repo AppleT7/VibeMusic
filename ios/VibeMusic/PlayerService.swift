@@ -23,6 +23,13 @@ final class PlayerService: NSObject, ObservableObject {
     @Published var currentTime: Double = 0
     @Published var duration: Double = 0
     @Published var speed: Double = 1
+    @Published var equalizerEnabled: Bool
+    @Published var equalizerBands: [Float]
+    @Published var equalizerMessage: String? = nil
+
+    private var activeEqualizerState: VMAudioEQTapState?
+    private let equalizerEnabledKey = "vibemusic.ios.equalizer.enabled"
+    private let equalizerBandsKey = "vibemusic.ios.equalizer.bands"
 
     /// Called when the active track changes (used for now-playing sync with Supabase).
     var onTrackChanged: ((VMTrack?) -> Void)?
@@ -36,6 +43,9 @@ final class PlayerService: NSObject, ObservableObject {
     private var artworkTrackId: String = ""
 
     override init() {
+        equalizerEnabled = UserDefaults.standard.bool(forKey: equalizerEnabledKey)
+        let storedBands = (UserDefaults.standard.array(forKey: equalizerBandsKey) as? [NSNumber])?.map(\.floatValue) ?? Array(repeating: 0, count: 10)
+        equalizerBands = VMAudioEQTapState.normalized(storedBands)
         super.init()
         configureAudioSession()
         configureRemoteCommands()
@@ -129,6 +139,8 @@ final class PlayerService: NSObject, ObservableObject {
             player.pause()
             player.replaceCurrentItem(with: nil)
             current = nil
+            activeEqualizerState = nil
+            equalizerMessage = nil
             isLoading = false
             isPlaying = false
             currentTime = 0
@@ -158,7 +170,22 @@ final class PlayerService: NSObject, ObservableObject {
                 queue[target].streamUrl = urlString
             }
             current?.streamUrl = urlString
-            let item = AVPlayerItem(url: url)
+            let asset = AVURLAsset(url: url)
+            let item = AVPlayerItem(asset: asset)
+            let eqState = VMAudioEQTapState(gains: equalizerBands, enabled: equalizerEnabled)
+            do {
+                let equalizer = try await VMAudioEqualizer.makeAudioMix(for: asset, url: url, state: eqState)
+                // Track selection may change while AVFoundation loads its audio tracks.
+                guard let selected = current, selected.id == track.id else { return }
+                item.audioMix = equalizer.mix
+                activeEqualizerState = equalizer.mix == nil ? nil : eqState
+                equalizerMessage = equalizer.message
+            } catch {
+                // EQ failure must never prevent ordinary playback.
+                activeEqualizerState = nil
+                equalizerMessage = "Эквалайзер недоступен для этого аудио."
+            }
+            guard let selected = current, selected.id == track.id else { return }
             player.replaceCurrentItem(with: item)
             player.defaultRate = Float(speed)
             isLoading = false
@@ -175,6 +202,31 @@ final class PlayerService: NSObject, ObservableObject {
             isPlaying = false
             updateNowPlayingInfo()
         }
+    }
+
+    func setEqualizerEnabled(_ enabled: Bool) {
+        equalizerEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: equalizerEnabledKey)
+        activeEqualizerState?.update(gains: equalizerBands, enabled: enabled)
+    }
+
+    func setEqualizerBand(_ value: Float, at index: Int) {
+        guard (0..<10).contains(index) else { return }
+        var updated = equalizerBands
+        updated[index] = min(12, max(-12, value.isFinite ? value : 0))
+        equalizerBands = updated
+        UserDefaults.standard.set(updated.map { NSNumber(value: $0) }, forKey: equalizerBandsKey)
+        activeEqualizerState?.update(gains: updated, enabled: equalizerEnabled)
+    }
+
+    func applyEqualizerPreset(_ preset: VMEQPreset) {
+        equalizerBands = preset.gains
+        UserDefaults.standard.set(equalizerBands.map { NSNumber(value: $0) }, forKey: equalizerBandsKey)
+        activeEqualizerState?.update(gains: equalizerBands, enabled: equalizerEnabled)
+    }
+
+    func resetEqualizer() {
+        applyEqualizerPreset(.flat)
     }
 
     func togglePlay() {
