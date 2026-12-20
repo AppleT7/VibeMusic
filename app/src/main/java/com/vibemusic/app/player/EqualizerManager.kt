@@ -340,6 +340,47 @@ object EqualizerManager {
     }
 
     @Synchronized
+    fun applySharedEqPreset(preset: SharedEqPreset) {
+        val eq = equalizer ?: return
+        runCatching {
+            if (!eq.enabled) {
+                desiredEnabled = true
+                eq.enabled = true
+            }
+
+            val range = eq.bandLevelRange
+            val frequenciesHz = (0 until eq.numberOfBands).map { index ->
+                eq.getCenterFreq(index.toShort()).toDouble() / 1000.0
+            }
+            val levels = SharedEqPresets.mapToFrequencies(preset, frequenciesHz)
+            desiredBands.clear()
+            for (index in 0 until eq.numberOfBands) {
+                val bandIndex = index.toShort()
+                val level = levels[index].coerceIn(range[0], range[1])
+                desiredBands[bandIndex] = level
+                eq.setBandLevel(bandIndex, level)
+            }
+
+            // Shared sound profiles include their own bass shape; keep Android's
+            // optional Bass Boost and Virtualizer effects from double-applying it.
+            desiredBassBoost = 0
+            desiredVirtualizer = 0
+            bassBoost?.let { effect ->
+                effect.enabled = false
+                if (effect.strengthSupported) effect.setStrength(0)
+            }
+            virtualizer?.let { effect ->
+                effect.enabled = false
+                if (effect.strengthSupported) effect.setStrength(0)
+            }
+
+            currentDspPresetName = preset.name
+            refreshState(eq, presetOverride = -1)
+            persistGlobalToPrefs()
+        }
+    }
+
+    @Synchronized
     fun applyPreset(presetIndex: Int) {
         val eq = equalizer ?: return
         runCatching {
