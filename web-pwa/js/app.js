@@ -1184,8 +1184,8 @@
   function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return;
     const doRegister = () => {
-      navigator.serviceWorker.register('./sw.js').then(() => {
-        // registration success; next render shows active state
+      navigator.serviceWorker.register('./sw.js').then((registration) => {
+        if (typeof VM.attachUpdateNotice === 'function') VM.attachUpdateNotice(registration);
       }).catch(() => {});
     };
     if (document.readyState === 'complete') doRegister();
