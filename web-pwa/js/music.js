@@ -550,70 +550,63 @@
   VM.initPlayer = () => {
     if (initDone) return;
     initDone = true;
-    const a = VM.getAudio();
-    a.volume = player.volume;
-    a.addEventListener('timeupdate', () => {
-      updateProgressDom();
-      const now = Date.now();
-      if (now - lastPosUpdate > 900) { lastPosUpdate = now; setMediaPosition(); }
-    });
-    a.addEventListener('loadedmetadata', () => { updateProgressDom(); setMediaPosition(); });
-    a.addEventListener('durationchange', () => updateProgressDom());
-    a.addEventListener('play', () => {
-      if (typeof VM.onTrackPlay === 'function' && player.current) VM.onTrackPlay(player.current);
-      player.playing = true;
-      updateMediaSession();
-      emit();
-    });
-    a.addEventListener('pause', () => {
-      player.playing = false;
-      updateMediaSession();
-      setMediaPosition();
-      emit();
-    });
-    a.addEventListener('ended', () => {
-      // This is the natural media-ended event only; manual Next never enters this branch.
-      if (VM.state.sleepMinutes === -1) {
-        VM.state.sleepMinutes = 0;
-        VM.state.sleepTimeout = null;
-        player.playing = false;
-        updateMediaSession();
-        VM.toast('Таймер сна: остановлено в конце трека');
-        emit();
-        return;
-      }
-      if (player.repeat === 'one') {
-        try { a.currentTime = 0; a.play(); } catch (_) {}
-        return;
-      }
-      if (!player.queue.length) return;
-      if (player.repeat === 'off' && !player.shuffle && player.index >= player.queue.length - 1) {
-        player.playing = false;
-        updateMediaSession();
-        emit();
-        return;
-      }
-      playIndex(pickNextIndex(1));
-    });
-    a.addEventListener('error', () => {
-      if (!a.src) return;
-      player.playing = false;
-      updateMediaSession();
-      VM.toast('Не удалось воспроизвести аудио (источник недоступен)', true);
-      emit();
+    audioEl = document.getElementById('audio');
+    localAudioEl = document.getElementById('audio-local');
+    activeAudioEl = audioEl;
+    [audioEl, localAudioEl].filter(Boolean).forEach((a) => {
+      a.volume = player.volume;
+      a.addEventListener('timeupdate', () => {
+        if (a !== VM.getAudio()) return;
+        updateProgressDom();
+        const now = Date.now();
+        if (now - lastPosUpdate > 900) { lastPosUpdate = now; setMediaPosition(); }
+      });
+      a.addEventListener('loadedmetadata', () => { if (a === VM.getAudio()) { updateProgressDom(); setMediaPosition(); } });
+      a.addEventListener('durationchange', () => { if (a === VM.getAudio()) updateProgressDom(); });
+      a.addEventListener('play', () => {
+        if (a !== VM.getAudio()) return;
+        if (typeof VM.onTrackPlay === 'function' && player.current) VM.onTrackPlay(player.current);
+        player.playing = true; updateMediaSession(); emit();
+      });
+      a.addEventListener('pause', () => {
+        if (a !== VM.getAudio()) return;
+        player.playing = false; updateMediaSession(); setMediaPosition(); emit();
+      });
+      a.addEventListener('ended', () => {
+        if (a !== VM.getAudio()) return;
+        // Natural end only; manual Next remains a separate action.
+        if (VM.state.sleepMinutes === -1) {
+          VM.state.sleepMinutes = 0; VM.state.sleepTimeout = null; player.playing = false;
+          updateMediaSession(); VM.toast('Таймер сна: остановлено в конце трека'); emit(); return;
+        }
+        if (player.repeat === 'one') {
+          try { a.currentTime = 0; a.play(); } catch (_) {}
+          return;
+        }
+        if (!player.queue.length) return;
+        if (player.repeat === 'off' && !player.shuffle && player.index >= player.queue.length - 1) {
+          player.playing = false; updateMediaSession(); emit(); return;
+        }
+        playIndex(pickNextIndex(1));
+      });
+      a.addEventListener('error', () => {
+        if (a !== VM.getAudio() || !a.src) return;
+        player.playing = false; updateMediaSession();
+        VM.toast('Не удалось воспроизвести аудио (источник недоступен)', true); emit();
+      });
     });
 
     if ('mediaSession' in navigator) {
       const ms = navigator.mediaSession;
       const handlers = {
-        play: () => { a.play().catch(() => {}); },
-        pause: () => { a.pause(); },
-        stop: () => { a.pause(); try { a.currentTime = 0; } catch (_) {} },
+        play: () => { VM.getAudio().play().catch(() => {}); },
+        pause: () => { VM.getAudio().pause(); },
+        stop: () => { const current = VM.getAudio(); current.pause(); try { current.currentTime = 0; } catch (_) {} },
         previoustrack: () => VM.prev(),
         nexttrack: () => VM.next(),
         seekbackward: (d) => VM.seekBy(-((d && d.seekOffset) || 10)),
         seekforward: (d) => VM.seekBy((d && d.seekOffset) || 10),
-        seekto: (d) => { if (d && typeof d.seekTime === 'number') { try { a.currentTime = d.seekTime; } catch (_) {} } },
+        seekto: (d) => { if (d && typeof d.seekTime === 'number') { try { VM.getAudio().currentTime = d.seekTime; } catch (_) {} } },
       };
       for (const [name, fn] of Object.entries(handlers)) {
         try { ms.setActionHandler(name, fn); } catch (_) {}
