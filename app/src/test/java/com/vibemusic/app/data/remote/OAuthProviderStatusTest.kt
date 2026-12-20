@@ -51,4 +51,31 @@ class OAuthProviderStatusTest {
             interpretOAuthProviderStatus(429, null, " ")
         )
     }
+    @Test
+    fun unknownHostErrorExplainsThatSupabaseAddressCouldNotBeResolved() {
+        val message = formatOAuthProviderProbeError("Google", java.net.UnknownHostException("raw host"))
+        assertEquals(
+            "Не удалось проверить Google OAuth в Supabase: не удалось найти сервер Supabase. Проверьте интернет и сохранённый адрес сервера.",
+            message
+        )
+    }
+
+    @Test
+    fun timeoutErrorSuggestsRetryingTheConnection() {
+        val message = formatOAuthProviderProbeError("Apple", java.net.SocketTimeoutException("timeout"))
+        assertEquals(
+            "Не удалось проверить Apple OAuth в Supabase: сервер Supabase не ответил вовремя. Проверьте подключение и повторите попытку.",
+            message
+        )
+    }
+
+    @Test
+    fun otherProviderErrorsKeepTheirUsefulDetail() {
+        val message = formatOAuthProviderProbeError("Google", IllegalStateException("Invalid API key"))
+        assertEquals(
+            "Не удалось проверить Google OAuth в Supabase: Invalid API key",
+            message
+        )
+    }
+
 }
