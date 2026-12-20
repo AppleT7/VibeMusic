@@ -31,6 +31,7 @@ fun main() = application {
             runCatching { Runtime.getRuntime().addShutdownHook(shutdownHook) }
             onDispose {
                 runCatching { Runtime.getRuntime().removeShutdownHook(shutdownHook) }
+                controller.stopGoogleOAuthServer()
                 controller.cleanupStreamCache()
                 controller.audio.release()
             }
