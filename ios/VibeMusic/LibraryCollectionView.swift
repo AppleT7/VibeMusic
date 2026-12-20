@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct LibraryCollectionView: View {
     @EnvironmentObject private var store: AppStore
@@ -7,6 +8,7 @@ struct LibraryCollectionView: View {
     @State private var showCreatePlaylist = false
     @State private var showDeletePlaylist = false
     @State private var pendingDeletePlaylistID: String?
+    @State private var showImportLocalAudio = false
 
     var body: some View {
         ScrollView {
@@ -44,12 +46,14 @@ struct LibraryCollectionView: View {
                     Text("Избранное").tag(0)
                     Text("Плейлисты").tag(1)
                     Text("История").tag(2)
+                    Text("Файлы").tag(3)
                 }
                 .pickerStyle(.segmented)
                 Group {
                     if selectedTab == 0 { favoritesContent }
                     else if selectedTab == 1 { playlistsContent }
-                    else { historyContent }
+                    else if selectedTab == 2 { historyContent }
+                    else { localAudioContent }
                 }
                 Text("Локальная коллекция продолжает работать офлайн. Синхронизация вручную передаёт только треки с проверенным ID провайдера; аудиофайлы и временные ссылки не загружаются.")
                     .font(.system(size: 11)).foregroundColor(store.theme.mutedColor)
@@ -75,6 +79,90 @@ struct LibraryCollectionView: View {
                 pendingDeletePlaylistID = nil
             }
             Button("Отмена", role: .cancel) { pendingDeletePlaylistID = nil }
+        }
+        .fileImporter(
+            isPresented: $showImportLocalAudio,
+            allowedContentTypes: [.audio],
+            allowsMultipleSelection: true
+        ) { result in
+            switch result {
+            case .success(let urls):
+                Task { await store.importLocalAudioFiles(urls) }
+            case .failure(let error):
+                store.showToast("Не удалось открыть файлы: \(error.localizedDescription)", isError: true)
+            }
+        }
+    }
+
+    private var localAudioContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Файлы на устройстве")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(store.theme.textColor)
+                    Text("\(store.localAudioTracks.count) файлов")
+                        .font(.system(size: 11))
+                        .foregroundColor(store.theme.mutedColor)
+                }
+                Spacer()
+                Button {
+                    showImportLocalAudio = true
+                } label: {
+                    Label("Импортировать", systemImage: "plus")
+                        .font(.system(size: 12, weight: .bold))
+                }
+                .buttonStyle(.bordered)
+                .tint(store.theme.accentColor)
+            }
+
+            if store.localAudioTracks.isEmpty {
+                emptyState(
+                    icon: "folder.badge.plus",
+                    message: "Добавьте MP3, M4A, AAC, WAV, AIFF или CAF. Файлы будут скопированы в хранилище VibeMusic и останутся доступными офлайн."
+                )
+                Button {
+                    showImportLocalAudio = true
+                } label: {
+                    Label("Выбрать аудиофайлы", systemImage: "folder")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(.black)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .background(store.theme.accentColor)
+                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            } else {
+                if store.localAudioTracks.count > 1 {
+                    Button {
+                        store.playTracks(store.localAudioTracks)
+                    } label: {
+                        Label("Слушать все файлы", systemImage: "play.fill")
+                            .font(.system(size: 12, weight: .bold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(store.theme.accentColor)
+                }
+                ForEach(store.localAudioTracks, id: \.id) { track in
+                    trackRow(
+                        track,
+                        detail: "Только на этом устройстве",
+                        onPlay: {
+                            if let index = store.localAudioTracks.firstIndex(where: { $0.id == track.id }) {
+                                store.playTracks(store.localAudioTracks, at: index)
+                            }
+                        },
+                        onRemove: { store.removeLocalAudioFile(id: track.id) }
+                    )
+                }
+            }
+
+            Text("Локальные файлы не отправляются в аккаунт или облачную синхронизацию. Они хранятся отдельно от избранного и плейлистов.")
+                .font(.system(size: 11))
+                .foregroundColor(store.theme.mutedColor)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
