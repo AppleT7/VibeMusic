@@ -116,6 +116,14 @@
 
   // ---------- Player state & queue ----------
   const EQ_FREQUENCIES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+  const EQ_PRESETS = {
+    flat: { title: 'Ровный', gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    bass: { title: 'Бас', gains: [5, 4, 3, 1, 0, 0, 0, 0, 1, 1] },
+    bassCut: { title: 'Меньше баса', gains: [-5, -4, -3, -1, 0, 0, 0, 0, 0, 0] },
+    vocal: { title: 'Вокал', gains: [-2, -1, 0, 2, 4, 4, 2, 0, -1, -2] },
+    rock: { title: 'Рок', gains: [4, 3, -1, -3, -1, 2, 4, 4, 2, 2] },
+    treble: { title: 'Высокие', gains: [-1, -1, -1, 0, 0, 1, 2, 3, 4, 5] },
+  };
   const EQ_STORAGE_KEY = 'vibemusic.pwa.eq.v1';
   const player = (VM.player = {
     queue: [], index: -1, current: null, playing: false, shuffle: false, repeat: 'all',
@@ -201,8 +209,20 @@
     if (eqFilters[i]) eqFilters[i].gain.value = player.eqEnabled ? player.eqBands[i] : 0;
     persistEq();
   };
-  VM.resetEq = () => { player.eqBands = Array(10).fill(0); applyEqFilters(); persistEq(); emit(); };
+  VM.applyEqPreset = (name) => {
+    const preset = EQ_PRESETS[name];
+    if (!preset) return null;
+    player.eqBands = preset.gains.slice();
+    applyEqFilters();
+    persistEq();
+    emit();
+    return preset.title;
+  };
+  VM.resetEq = () => { VM.applyEqPreset('flat'); };
   VM.eqFrequencies = EQ_FREQUENCIES.slice();
+  VM.eqPresets = Object.entries(EQ_PRESETS).map(([key, preset]) => ({
+    key, title: preset.title, gains: preset.gains.slice(),
+  }));
 
   function emit() { if (typeof VM.onPlayerChange === 'function') VM.onPlayerChange(); }
   function emitProgress() { if (typeof VM.onTimeUpdate === 'function') VM.onTimeUpdate(); }
