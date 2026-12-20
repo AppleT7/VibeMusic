@@ -20,8 +20,9 @@ test('community plays are sent only after the browser reports actual playback', 
   assert.match(music, /player\.activeTrackId === player\.current\.id/);
   assert.match(app, /VM\.onTrackPlay = \(track\) =>/);
   assert.match(app, /track\.provider !== 'community'/);
-  assert.match(app, /lastCommunityCountedPlayAttempt/);
-  assert.match(app, /attempt === lastCommunityCountedPlayAttempt/);
+  assert.match(app, /lastRecordedPlayAttempt/);
+  assert.match(app, /attempt === lastRecordedPlayAttempt/);
+  assert.match(app, /lastRecordedPlayAttempt = attempt;[\\s\\S]*?VM\\.collection\\.recordPlay\\(track\\)/);
 });
 
 test('the public RPC receives only a validated provider UUID and never blocks playback', () => {
