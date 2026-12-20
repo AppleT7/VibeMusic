@@ -11,7 +11,7 @@ const app = fs.readFileSync(path.join(pwaRoot, 'js', 'app.js'), 'utf8');
 test('PWA exposes Google OAuth in the account form and routes the click', () => {
   assert.match(modals, /data-action="google-sign-in"/);
   assert.match(app, /case 'google-sign-in'/);
-  assert.match(app, /VM\.startGoogleOAuth\(\)/);
+  assert.match(app, /VM\.startGoogleOAuth\(\)\.catch/);
 });
 
 test('PWA Google OAuth uses PKCE and a same-origin callback', () => {
