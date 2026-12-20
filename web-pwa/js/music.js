@@ -134,6 +134,7 @@
   let audioEl = null;
   let localAudioEl = null;
   let activeAudioEl = null;
+  let activeAudioTrack = null;
   let eqContext = null;
   let eqSource = null;
   let eqFilters = [];
@@ -359,6 +360,7 @@
         if (eqSource) applyEqFilters();
       }
       a.volume = player.volume; a.muted = player.muted; a.playbackRate = player.speed;
+      activeAudioTrack = track;
       a.src = url;
       a.load();
       player.playing = true;
@@ -433,6 +435,7 @@
       try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (_) {}
       if (audio === localAudioEl) activeAudioEl = audioEl || (audioEl = document.getElementById('audio'));
       player.current = null;
+      activeAudioTrack = null;
       player.playing = false;
       player.loading = false;
       player.currentTime = 0;
@@ -460,12 +463,15 @@
 
   async function playActiveAudio() {
     const a = VM.getAudio();
-    if (!a) return;
+    const track = player.current;
+    // The selected track can change before its URL is ready. Never restart an
+    // older source just because the audio element is shared by the new track.
+    if (!a || !track || activeAudioTrack !== track) return;
     if (a === localAudioEl && eqContext && eqContext.state === 'suspended') {
       try { await eqContext.resume(); } catch (_) {}
     }
-    // Do not resume/play an element that was replaced during the async resume.
-    if (VM.getAudio() !== a || !player.current) return;
+    // Re-check both source ownership and selection after the asynchronous resume.
+    if (VM.getAudio() !== a || player.current !== track || activeAudioTrack !== track) return;
     try { await a.play(); } catch (_) { VM.toast('Ошибка воспроизведения', true); }
   }
 
