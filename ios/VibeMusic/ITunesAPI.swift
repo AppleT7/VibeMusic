@@ -3,6 +3,7 @@ import Foundation
 /// iTunes Search / RSS charts (CORS-friendly public endpoints used by all VibeMusic clients).
 enum ITunesAPI {
     static let regions: [(label: String, code: String)] = [
+        ("Мир + РФ", "us"),
         ("Мир", "us"),
         ("РФ", "ru"),
         ("США", "us"),
