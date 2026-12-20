@@ -190,7 +190,7 @@ final class PlayerService: NSObject, ObservableObject {
                 // Track selection or EQ controls may change while AVFoundation
                 // loads the asset. Discard stale selections and apply the
                 // latest user settings to every newly-created tap before attach.
-                guard let selected = current, selected.id == track.id else { return }
+                guard let selected = current, selected.id == track.id, playbackAttempt == thisAttempt else { return }
                 equalizer.states.forEach {
                     $0.update(gains: equalizerBands, enabled: equalizerEnabled)
                 }
@@ -200,11 +200,11 @@ final class PlayerService: NSObject, ObservableObject {
             } catch {
                 // EQ failure must never prevent ordinary playback. Ignore a
                 // failure that belongs to a track the user has already replaced.
-                guard let selected = current, selected.id == track.id else { return }
+                guard let selected = current, selected.id == track.id, playbackAttempt == thisAttempt else { return }
                 activeEqualizerStates = []
                 equalizerMessage = "Эквалайзер недоступен для этого аудио."
             }
-            guard let selected = current, selected.id == track.id else { return }
+            guard let selected = current, selected.id == track.id, playbackAttempt == thisAttempt else { return }
             player.replaceCurrentItem(with: item)
             player.defaultRate = Float(speed)
             isLoading = false
