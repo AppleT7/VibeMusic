@@ -40,6 +40,7 @@ import com.vibemusic.desktop.net.isTrustedGoogleOAuthCallback
 import com.vibemusic.desktop.net.newGoogleOAuthCallbackRoute
 import com.vibemusic.desktop.net.SupabaseClient
 import com.vibemusic.desktop.net.YtDlpService
+import com.vibemusic.desktop.net.RuntimeToolInstaller
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1052,7 +1053,7 @@ class AppController {
             input.delete()
             return@withContext output
         }
-        val ffmpeg = ytdlp.findFfmpeg() ?: error("ffmpeg не найден: нужен для воспроизведения этого формата")
+        val ffmpeg = ytdlp.findFfmpeg() ?: RuntimeToolInstaller.ensureFfmpeg()
         val process = ProcessBuilder(
             ffmpeg.absolutePath, "-y", "-i", input.absolutePath,
             "-vn", "-acodec", "libmp3lame", "-q:a", "4", output.absolutePath
