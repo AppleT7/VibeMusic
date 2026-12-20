@@ -2005,6 +2005,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun cancelGoogleOAuthAttempt() {
+        socialRepository.cancelGoogleOAuthAttempt()
+    }
+
     fun signOutAccount() {
         viewModelScope.launch {
             socialRepository.signOut()
