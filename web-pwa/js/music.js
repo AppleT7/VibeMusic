@@ -627,7 +627,10 @@
           updateMediaSession(); VM.toast('Таймер сна: остановлено в конце трека'); emit(); return;
         }
         if (player.repeat === 'one') {
-          try { a.currentTime = 0; a.play(); } catch (_) {}
+          try { a.currentTime = 0; } catch (_) {}
+          // Reuse the resume-safe path so a suspended local EQ context cannot
+          // silence repeat-one playback after the app returns from background.
+          playActiveAudio();
           return;
         }
         if (!player.queue.length) return;
