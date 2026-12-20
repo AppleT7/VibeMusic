@@ -37,6 +37,9 @@
     const validProviderId = providerPatterns[provider] && providerPatterns[provider].test(rawProviderTrackId);
     return {
       id,
+      localFileId: /^[0-9a-f]{32}$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanText(track.localFileId, 64))
+        ? cleanText(track.localFileId, 64).toLowerCase()
+        : '',
       provider: validProviderId ? provider : '',
       providerTrackId: validProviderId
         ? (provider === 'community' ? rawProviderTrackId.toLowerCase() : rawProviderTrackId)
@@ -250,6 +253,34 @@
       return true;
     }
 
+    function removeLocalTrackReferences(trackId, localFileId) {
+      const id = cleanText(trackId, 300);
+      const localId = cleanText(localFileId, 64).toLowerCase();
+      if (!id || !localId) return false;
+
+      const matches = (track) => track &&
+        (track.id === id || (track.localFileId || '').toLowerCase() === localId);
+      const oldFavorites = data.favorites.length;
+      data.favorites = data.favorites.filter((track) => !matches(track));
+      let changed = data.favorites.length !== oldFavorites;
+
+      for (const playlist of data.playlists) {
+        const oldCount = playlist.tracks.length;
+        playlist.tracks = playlist.tracks.filter((track) => !matches(track));
+        if (playlist.tracks.length !== oldCount) {
+          playlist.updatedAt = Date.now();
+          changed = true;
+        }
+      }
+
+      const oldHistory = data.history.length;
+      data.history = data.history.filter((event) => !matches(event));
+      changed = changed || data.history.length !== oldHistory;
+
+      // No sync mutations are emitted: local audio never has a provider identity.
+      return changed ? persist() : false;
+    }
+
     function clearHistory() {
       if (!data.history.length) return false;
       const mutations = data.history.map((event) => ({
@@ -328,7 +359,7 @@
     return {
       getData, getFavorites, getPlaylists, getHistory, getLegacyFavoriteCount, isFavorite,
       toggleFavorite, createPlaylist, renamePlaylist, deletePlaylist, addToPlaylist, removeFromPlaylist,
-      recordPlay, clearHistory, snapshotTrack, subscribeMutations,
+      recordPlay, clearHistory, snapshotTrack, removeLocalTrackReferences, subscribeMutations,
       applyRemoteFavorite, applyRemotePlaylist, applyRemotePlaylistItem, applyRemoteHistory
     };
   }
