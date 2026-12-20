@@ -10,6 +10,7 @@ const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const music = fs.readFileSync(path.join(root, 'js/music.js'), 'utf8');
 const views = fs.readFileSync(path.join(root, 'js/views.js'), 'utf8');
 const app = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+const nativeEq = fs.readFileSync(path.resolve(root, '../ios/VibeMusic/VMAudioEqualizer.swift'), 'utf8');
 
 test('PWA equalizer is isolated to the local-file audio element', () => {
   assert.match(html, /<audio id="audio"[^>]*><\/audio>/);
@@ -53,6 +54,15 @@ test('PWA equalizer presets match the native iOS preset curves', () => {
     "treble: { title: 'Высокие', gains: [-1, -1, -1, 0, 0, 1, 2, 3, 4, 5] }",
   ];
   for (const curve of sharedPresetCurves) assert.ok(music.includes(curve), curve);
+  const nativePresetCurves = [
+    "case .flat: return Array(repeating: 0, count: 10)",
+    "case .bass: return [5, 4, 3, 1, 0, 0, 0, 0, 1, 1]",
+    "case .bassCut: return [-5, -4, -3, -1, 0, 0, 0, 0, 0, 0]",
+    "case .vocal: return [-2, -1, 0, 2, 4, 4, 2, 0, -1, -2]",
+    "case .rock: return [4, 3, -1, -3, -1, 2, 4, 4, 2, 2]",
+    "case .treble: return [-1, -1, -1, 0, 0, 1, 2, 3, 4, 5]",
+  ];
+  for (const curve of nativePresetCurves) assert.ok(nativeEq.includes(curve), curve);
   assert.match(music, /VM\.applyEqPreset = \(name\) =>/);
   assert.match(views, /data-action="player-eq-preset"/);
   assert.match(app, /case 'player-eq-preset'/);
