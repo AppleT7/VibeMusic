@@ -101,6 +101,8 @@
         <button type="button" class="${!isReg ? 'active' : ''}" data-action="auth-tab" data-tab="login">Вход</button>
         <button type="button" class="${isReg ? 'active' : ''}" data-action="auth-tab" data-tab="register">Регистрация</button>
       </div>
+      <button class="btn block" type="button" data-action="google-sign-in" style="margin-top:12px">Продолжить с Google</button>
+      <p class="note" style="margin-top:6px">Либо используйте вход по email и паролю.</p>
       <form class="stack" data-form="${isReg ? 'register' : 'login'}" style="margin-top:12px">
         <div class="field"><label>Email</label>
           <input class="input" name="email" type="email" autocomplete="email" required placeholder="you@example.com"></div>
