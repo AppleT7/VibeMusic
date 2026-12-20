@@ -17,7 +17,7 @@ TRUSTED_IP_SQL = (ROOT / "supabase/migrations/20261220140213_community_play_rate
     encoding="utf-8"
 )
 # Ignore explanatory SQL comments when checking which request headers executable code reads.
-TRUSTED_IP_EXECUTABLE = "\\n".join(
+TRUSTED_IP_EXECUTABLE = "\n".join(
     line for line in TRUSTED_IP_SQL.splitlines()
     if not line.lstrip().startswith("--")
 ).lower()
