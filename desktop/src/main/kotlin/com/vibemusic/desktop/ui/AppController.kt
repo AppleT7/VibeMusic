@@ -1406,6 +1406,11 @@ class AppController {
     }
 
     fun downloadOnline(track: OnlineTrack) {
+        if (track.provider == "youtube" || track.provider == "youtube_music" ||
+            track.source.startsWith("YouTube", ignoreCase = true)) {
+            notify("YouTube не разрешает стороннее скачивание аудио. Откройте трек в YouTube и используйте официальные возможности офлайн-доступа.", true)
+            return
+        }
         if (track.provider == "soundcloud") {
             val permitted = track.downloadUrl?.takeIf { track.canDownload && it.startsWith("https://") }
             if (permitted == null) {
