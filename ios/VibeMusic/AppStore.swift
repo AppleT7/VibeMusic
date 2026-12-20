@@ -2,6 +2,15 @@ import Combine
 import Foundation
 import UIKit
 
+private struct LRCLibSearchResult: Decodable {
+    let syncedLyrics: String?
+    let plainLyrics: String?
+}
+
+private enum LyricsLookupError: Error {
+    case notFound
+}
+
 struct VMToast: Identifiable, Equatable {
     let id = UUID()
     let message: String
@@ -32,6 +41,14 @@ final class AppStore: ObservableObject {
     @Published var theme: VMTheme = VMTheme.fromPreset("VIBEMUSIC")
     @Published var favorites: Set<String> = []
     @Published var toast: VMToast? = nil
+
+    // Cross-platform lyrics viewer backed by LRCLIB.
+    @Published var showLyrics: Bool = false
+    @Published var lyricsLoading: Bool = false
+    @Published var lyricsText: String = ""
+    @Published var lyricsError: String? = nil
+    @Published var lyricsTrackTitle: String = ""
+    @Published var lyricsTrackArtist: String = ""
 
     // Device-local collection. These records are never uploaded to the account.
     @Published var favoriteTracks: [VMTrack] = []
@@ -973,7 +990,7 @@ final class AppStore: ObservableObject {
     func dockAction(_ key: String, onShare: () -> Void) {
         switch key {
         case "LYRICS":
-            showToast("Текст песни для «\(player.current?.title ?? "трека")» пока недоступен")
+            openLyrics()
         case "SPEED":
             player.cycleSpeed()
             showToast("Скорость: \(vmSpeedText(player.speed))")
@@ -987,6 +1004,56 @@ final class AppStore: ObservableObject {
             onShare()
         default:
             break
+        }
+    }
+
+    func openLyrics() {
+        guard let track = player.current else {
+            showToast("Сначала выберите трек", isError: true)
+            return
+        }
+        lyricsTrackTitle = track.title
+        lyricsTrackArtist = track.artist
+        lyricsText = ""
+        lyricsError = nil
+        lyricsLoading = true
+        showLyrics = true
+
+        let title = track.title
+        let artist = track.artist
+        Task {
+            defer { lyricsLoading = false }
+            do {
+                var components = URLComponents(string: "https://lrclib.net/api/search")
+                components?.queryItems = [
+                    URLQueryItem(name: "q", value: "\(artist) \(title)")
+                ]
+                guard let url = components?.url else {
+                    throw URLError(.badURL)
+                }
+                var request = URLRequest(url: url)
+                request.setValue("VibeMusic/1.0", forHTTPHeaderField: "User-Agent")
+                request.timeoutInterval = 15
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                    throw URLError(.badServerResponse)
+                }
+                let results = try JSONDecoder().decode([LRCLibSearchResult].self, from: data)
+                let chosen = results.first(where: { !($0.syncedLyrics ?? "").isEmpty })
+                    ?? results.first(where: { !($0.plainLyrics ?? "").isEmpty })
+                guard let raw = chosen?.syncedLyrics ?? chosen?.plainLyrics, !raw.isEmpty else {
+                    throw LyricsLookupError.notFound
+                }
+                lyricsText = raw.replacingOccurrences(
+                    of: "\\[\\d{1,2}:\\d{2}(?:\\.\\d{1,3})?\\]",
+                    with: "",
+                    options: .regularExpression
+                ).trimmingCharacters(in: .whitespacesAndNewlines)
+            } catch LyricsLookupError.notFound {
+                lyricsError = "Текст песни не найден"
+            } catch {
+                lyricsError = "Не удалось загрузить текст. Проверьте подключение к интернету."
+            }
         }
     }
 
