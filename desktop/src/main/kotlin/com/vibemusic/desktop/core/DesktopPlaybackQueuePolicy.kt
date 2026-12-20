@@ -38,7 +38,10 @@ object DesktopPlaybackQueuePolicy {
         }
 
         if (current < queueSize - 1) return current + 1
-        return if (repeatMode == DesktopRepeatMode.ALL) 0 else null
+        return if (
+            repeatMode == DesktopRepeatMode.ALL ||
+            (manual && repeatMode == DesktopRepeatMode.ONE)
+        ) 0 else null
     }
 
     fun previousIndex(
