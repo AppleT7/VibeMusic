@@ -758,7 +758,7 @@ begin
 end;
 $$;
 
-revoke all on function public.set_community_track_like(uuid, boolean) from public;
+revoke all on function public.set_community_track_like(uuid, boolean) from public, anon;
 grant execute on function public.set_community_track_like(uuid, boolean) to authenticated;
 
 -- Moderation has a dedicated server-side entry point and checks the caller's
@@ -789,7 +789,7 @@ begin
 end;
 $$;
 
-revoke all on function public.moderate_community_track(uuid, boolean, text) from public;
+revoke all on function public.moderate_community_track(uuid, boolean, text) from public, anon;
 grant execute on function public.moderate_community_track(uuid, boolean, text) to authenticated;
 
 commit;
