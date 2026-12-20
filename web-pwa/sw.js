@@ -45,12 +45,32 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') self.skipWaiting();
   if (event.data === 'CACHE_VERSION') event.source && event.source.postMessage({ version: VERSION });
-  if (event.data === 'CLEAR_APP_CACHE') {
-    event.waitUntil(
-      caches.delete(VERSION).then(() => {
+  if (event.data === 'REFRESH_APP_CACHE') {
+    event.waitUntil((async () => {
+      // Download every shell asset into a temporary cache first. Do not touch
+      // the currently working offline shell unless the complete refresh passes.
+      const refreshCacheName = `${VERSION}-refresh-${Date.now()}`;
+      try {
+        const refreshCache = await caches.open(refreshCacheName);
+        await refreshCache.addAll(
+          SHELL_ASSETS.map((url) => new Request(url, { cache: 'reload' }))
+        );
+
+        const activeCache = await caches.open(VERSION);
+        const requests = await refreshCache.keys();
+        for (const request of requests) {
+          const response = await refreshCache.match(request);
+          if (response) await activeCache.put(request, response);
+        }
+
+        await caches.delete(refreshCacheName);
         event.ports && event.ports[0] && event.ports[0].postMessage({ ok: true });
-      })
-    );
+      } catch (error) {
+        await caches.delete(refreshCacheName).catch(() => {});
+        console.warn('[SW] app shell refresh failed; keeping previous cache', error);
+        event.ports && event.ports[0] && event.ports[0].postMessage({ ok: false });
+      }
+    })());
   }
 });
 
