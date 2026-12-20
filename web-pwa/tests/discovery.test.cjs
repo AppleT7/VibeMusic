@@ -61,6 +61,8 @@ test('PWA bulk playback includes unresolved SoundCloud results for lazy resoluti
 });
 
 test('SoundCloud resolver exposes only progressive streams to the HTML audio player', () => {
-  assert.match(edge, /t\?\.format\?\.protocol === "progressive"/);
-  assert.doesNotMatch(edge, /candidates = transcodings\.filter\([\s\S]{0,180}\.sort\(/);
+  const resolver = edge.match(/async function resolveSoundCloudTrack[\\s\\S]*?\\n}\\n/);
+  assert.ok(resolver, 'SoundCloud resolver function should exist');
+  assert.match(resolver[0], /t\\?\\.format\\?\\.protocol === "progressive"/);
+  assert.doesNotMatch(resolver[0], /candidates = transcodings\\.filter\\([\\s\\S]{0,180}\\.sort\\(/);
 });
