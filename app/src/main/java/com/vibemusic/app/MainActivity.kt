@@ -184,7 +184,7 @@ class MainActivity : ComponentActivity() {
             .putLong("download_id", downloadId)
             .putString("version", update.version)
             .putString("sha256", update.sha256)
-            .apply()
+            .commit()
     }
 
     private fun persistVerifiedInstallerUri(uri: Uri) {
@@ -194,7 +194,7 @@ class MainActivity : ComponentActivity() {
             .remove("version")
             .remove("sha256")
             .putString("install_uri", uri.toString())
-            .apply()
+            .commit()
     }
 
     private fun clearPendingUpdate() {
@@ -202,7 +202,7 @@ class MainActivity : ComponentActivity() {
         pendingUpdateInfo = null
         pendingInstallUri = null
         requiresInstallPermission = false
-        updateState.edit().clear().apply()
+        updateState.edit().clear().commit()
     }
 
     private fun canInstallPackages(): Boolean =
