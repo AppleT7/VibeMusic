@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 
-VERSION_RE = re.compile(r"^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$")
+VERSION_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 
 
 def parse_version(raw: str) -> tuple[str, int]:
@@ -59,44 +59,44 @@ def sync_versions(root: Path) -> tuple[str, int]:
 
     replace_once(
         root / "app/build.gradle.kts",
-        r'^(\\s*versionCode\\s*=\\s*)\\d+\\s*$',
-        rf"\\g<1>{version_code}",
+        r'^(\s*versionCode\s*=\s*)\d+\s*$',
+        rf"\g<1>{version_code}",
         "Android versionCode",
     )
     replace_once(
         root / "app/build.gradle.kts",
-        r'^(\\s*versionName\\s*=\\s*)"[^"]+"\\s*$',
-        rf'\\g<1>"{version}"',
+        r'^(\s*versionName\s*=\s*)"[^"]+"\s*$',
+        rf'\g<1>"{version}"',
         "Android versionName",
     )
     replace_once(
         root / "desktop/build.gradle.kts",
-        r'^version\\s*=\\s*"[^"]+"\\s*$',
+        r'^version\s*=\s*"[^"]+"\s*$',
         f'version = "{version}"',
         "Desktop project version",
     )
     replace_once(
         root / "desktop/build.gradle.kts",
-        r'^val appVersion\\s*=\\s*"[^"]+"\\s*$',
+        r'^val appVersion\s*=\s*"[^"]+"\s*$',
         f'val appVersion = "{version}"',
         "Desktop packaged app version",
     )
     replace_once(
         root / "ios/project.yml",
-        r'^(\\s*MARKETING_VERSION:\\s*)"[^"]+"\\s*$',
-        rf'\\g<1>"{version}"',
+        r'^(\s*MARKETING_VERSION:\s*)"[^"]+"\s*$',
+        rf'\g<1>"{version}"',
         "iOS marketing version",
     )
     replace_once(
         root / "ios/project.yml",
-        r'^(\\s*CURRENT_PROJECT_VERSION:\\s*)"[^"]+"\\s*$',
-        rf'\\g<1>"{version_code}"',
+        r'^(\s*CURRENT_PROJECT_VERSION:\s*)"[^"]+"\s*$',
+        rf'\g<1>"{version_code}"',
         "iOS build number",
     )
     replace_once(
         root / "web-pwa/js/util.js",
-        r"^(\\s*VM\\.APP_VERSION\\s*=\\s*)'[^']+';\\s*$",
-        rf"\\g<1>'{version}';",
+        r"^(\s*VM\.APP_VERSION\s*=\s*)'[^']+';\s*$",
+        rf"\g<1>'{version}';",
         "PWA app version",
     )
 
