@@ -99,7 +99,7 @@ struct VMAudioEqualizerSheet: View {
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
 
-                    Text("Для обычных файлов эквалайзер работает через AVPlayer audio tap. На iOS до 27 HLS-потоки не поддерживают этот способ обработки.")
+                    Text("Эквалайзер работает с аудиодорожками обычных файлов через AVPlayer audio tap. HLS-потоки пока воспроизводятся без обработки.")
                         .font(.system(size: 11))
                         .foregroundColor(store.theme.mutedColor)
                         .fixedSize(horizontal: false, vertical: true)
