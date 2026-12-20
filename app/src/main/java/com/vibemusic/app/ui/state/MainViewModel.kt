@@ -2,6 +2,7 @@ package com.vibemusic.app.ui.state
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.Intent
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
@@ -1015,7 +1016,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 .onFailure {
-                    _messages.tryEmit("Не удалось запустить поток для «${item.title}».")
+                    if (item.provider == "youtube" || item.provider == "youtube_music") {
+                        val watchUrl = item.watchUrl.takeIf { it.startsWith("https://") }
+                            ?: "https://www.youtube.com/watch?v=${Uri.encode(item.videoId)}"
+                        runCatching {
+                            application.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(watchUrl))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }.onSuccess {
+                            _messages.tryEmit("Открываю официальный плеер YouTube: ${item.title}")
+                        }.onFailure {
+                            _messages.tryEmit("Не удалось открыть YouTube для «${item.title}».")
+                        }
+                    } else {
+                        _messages.tryEmit("Не удалось запустить поток для «${item.title}». Источник не предоставил доступный аудиопоток.")
+                    }
                 }
         }
     }
