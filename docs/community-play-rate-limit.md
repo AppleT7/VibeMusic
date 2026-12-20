@@ -119,56 +119,41 @@ execution-time records reverted, mark their five repository versions applied,
 and mark the two already-present schema migrations applied without rerunning
 their SQL.
 
-From the repository root, first link the CLI to the exact production project.
-The current Supabase CLI documentation requires a linked project for
-`migration repair`; keep the production credentials in environment
-variables or a local shell session, never commit them:
+From the repository root, set the CLI access token, database password,
+and production public anon key in your shell. Do not write these credentials
+to the repository:
 
 ```sh
 export SUPABASE_ACCESS_TOKEN='...'
 export SUPABASE_DB_PASSWORD='...'
-supabase link --project-ref vzipjvkubxqrnwjslaux
-supabase migration list
+export SUPABASE_URL='https://vzipjvkubxqrnwjslaux.supabase.co'
+export SUPABASE_ANON_KEY='...'
 ```
 
-The migration repair commands below change only
-`supabase_migrations.schema_migrations`. They do not execute or revert
-application SQL:
+A guarded helper is included so the history repair and schema deployment
+cannot be accidentally combined into one blind push. It checks the CLI
+version/help, links only the fixed production project, parses the local and
+remote migration lists, verifies the exact reviewed version sets, and
+requires two separate confirmations for the six-migration push:
 
 ```sh
-set -e
-supabase migration repair 20261219220753 20261219220811 20261219220841 20261219220845 20261219222005 --status reverted
-supabase migration repair 20261219200300 20261219200444 20261219200516 20261219203457 20261219235909 20261220000142 20261220010000 --status applied
-supabase migration list
+# Read-only; no migration history or schema changes.
+python3 scripts/deploy_community_play_rate_limit_production.py --preflight
+
+# History-only operation. This does not execute application schema SQL.
+python3 scripts/deploy_community_play_rate_limit_production.py --repair-history --confirm-production-ref vzipjvkubxqrnwjslaux
+
+# Apply only after the history-only operation succeeded.
+# The helper shows db push --dry-run, checks that only the six rate-limit
+# files are pending, and asks for APPLY-vzipjvkubxqrnwjslaux interactively.
+python3 scripts/deploy_community_play_rate_limit_production.py --apply-rate-limits --confirm-production-ref vzipjvkubxqrnwjslaux
 ```
 
-Stop if the five old execution-time versions are not gone, or if all seven
-repository versions are not shown as applied. Do not retry blindly.
-
-Only after that history check, inspect the pending plan:
-
-```sh
-supabase db push --dry-run
-```
-
-The plan must contain **only** these six rate-limit migrations and nothing
-else:
-
-1. `20261220135131_community_play_rate_limit.sql`
-2. `20261220135422_community_play_rate_limit_rls.sql`
-3. `20261220135554_community_play_rate_limit_private_hook.sql`
-4. `20261220140213_community_play_rate_limit_trusted_ip_header.sql`
-5. `20261220223628_community_play_rate_limit_pgrst_error_fields.sql`
-6. `20261220223947_community_play_rate_limit_pt429_status.sql`
-
-If the dry-run includes either the baseline or any unrelated migration, stop
-and do not run `db push`. When the plan is exactly those six files, apply
-them with the normal migration workflow:
-
-```sh
-supabase db push
-supabase migration list
-```
+The helper deliberately stops if the remote migration set differs from the
+reviewed preflight state, if the local migration files are unexpected, if
+the dry-run plan is not exactly the six rate-limit migrations, or if the
+post-push migration list is not fully aligned. If a command fails, inspect
+`supabase migration list` before retrying; do not rerun blindly.
 
 Then use the Supabase SQL Editor or the connected database tool to execute
 `supabase/tests/community_play_rate_limit.sql` as one transaction. It ends
