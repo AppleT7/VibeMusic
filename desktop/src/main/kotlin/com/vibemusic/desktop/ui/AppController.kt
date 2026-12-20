@@ -170,6 +170,7 @@ class AppController {
 
     private var toastJob: Job? = null
     private var messagesJob: Job? = null
+    private var updateCheckJob: Job? = null
     private var prepareJob: Job? = null
     private var preloadJob: Job? = null
     private var currentPreparedFile: File? = null
@@ -204,6 +205,14 @@ class AppController {
 
     init {
         checkForUpdates()
+        // Check occasionally while the desktop player remains open. A six-hour
+        // interval avoids hammering the public GitHub release API.
+        updateCheckJob = scope.launch {
+            while (true) {
+                delay(6L * 60L * 60L * 1000L)
+                checkForUpdates()
+            }
+        }
         audio.setVolume(settings.volume)
         audio.setEqualizer(settings.eqBands, 0f, settings.eqEnabled)
         audio.setOnTrackFinished {
