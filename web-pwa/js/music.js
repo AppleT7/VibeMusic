@@ -176,6 +176,7 @@
   const EQ_STORAGE_KEY = 'vibemusic.pwa.eq.v1';
   const player = (VM.player = {
     queue: [], index: -1, current: null, playing: false, shuffle: false, repeat: 'all',
+    playAttempt: 0, selectionAttempt: 0, activeTrackId: null,
     loading: false, volume: 0.95, muted: false, speed: 1,
     lyricsOpen: false, lyricsLoading: false, lyricsText: '', lyricsError: '', lyricsTrackId: '',
     eqOpen: false, eqEnabled: false, eqBands: Array(10).fill(0),
@@ -403,6 +404,8 @@
 
   async function playIndex(index, updateMedia = true) {
     if (index < 0 || index >= player.queue.length) return;
+    const selectionAttempt = ++player.selectionAttempt;
+    const previousAudio = VM.getAudio();
     player.index = index;
     const track = player.queue[index];
     if (player.current !== track) {
@@ -419,16 +422,22 @@
     try {
       url = await VM.resolveStream(track);
     } catch (e) {
+      if (player.selectionAttempt !== selectionAttempt) return;
       player.loading = false;
       player.playing = false;
+      player.activeTrackId = null;
+      activeAudioTrack = null;
+      try { previousAudio.pause(); } catch (_) {}
       VM.toast(e.message || 'Не удалось найти аудио', true);
       updateMediaSession();
       emit();
       return;
     }
-    if (player.current !== track) return; // superseded by another selection
+    if (player.current !== track || player.selectionAttempt !== selectionAttempt) return; // superseded by another selection
     player.loading = false;
     const a = selectAudioElement(url);
+    const playAttempt = ++player.playAttempt;
+    player.activeTrackId = track.id;
     try {
       if (a === localAudioEl) {
         if (player.eqEnabled && !ensureLocalEqGraph()) player.eqEnabled = false;
@@ -437,7 +446,7 @@
         // on every local playback to avoid silence after background suspension.
         if (eqContext && eqContext.state === 'suspended') { try { await eqContext.resume(); } catch (_) {} }
         // A newer selection may have started while resume() was pending.
-        if (player.current !== track || VM.getAudio() !== a) return;
+        if (player.current !== track || player.selectionAttempt !== selectionAttempt || VM.getAudio() !== a) return;
         if (eqSource) applyEqFilters();
       }
       a.volume = player.volume; a.muted = player.muted; a.playbackRate = player.speed;
@@ -450,6 +459,7 @@
       emit();
       await a.play();
     } catch (e) {
+      if (player.playAttempt !== playAttempt) return;
       player.playing = false;
       updateMediaSession();
       VM.toast('Не удалось воспроизвести: ' + (e && e.message ? e.message : 'ошибка аудио'), true);
@@ -673,8 +683,14 @@
       a.addEventListener('durationchange', () => { if (a === VM.getAudio()) updateProgressDom(); });
       a.addEventListener('play', () => {
         if (a !== VM.getAudio()) return;
-        if (typeof VM.onTrackPlay === 'function' && player.current) VM.onTrackPlay(player.current);
         player.playing = true; updateMediaSession(); emit();
+      });
+      a.addEventListener('playing', () => {
+        if (a !== VM.getAudio()) return;
+        if (typeof VM.onTrackPlay === 'function' && player.current &&
+            player.activeTrackId === player.current.id && activeAudioTrack === player.current) {
+          VM.onTrackPlay(player.current);
+        }
       });
       a.addEventListener('pause', () => {
         if (a !== VM.getAudio()) return;
