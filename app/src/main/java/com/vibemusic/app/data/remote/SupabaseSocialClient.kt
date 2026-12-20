@@ -173,8 +173,6 @@ class SupabaseSocialClient {
         }.onFailure { error ->
             if (error is CancellationException) throw error
         }
-            }
-        }
     }
 
     suspend fun resendConfirmationEmail(
