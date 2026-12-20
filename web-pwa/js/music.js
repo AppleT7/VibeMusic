@@ -118,6 +118,7 @@
   const player = (VM.player = {
     queue: [], index: -1, current: null, playing: false, shuffle: false, repeat: 'all',
     playAttempt: 0,
+    selectionAttempt: 0, activeTrackId: null,
     loading: false, volume: 0.95, muted: false, speed: 1,
     lyricsOpen: false, lyricsLoading: false, lyricsText: '', lyricsError: '', lyricsTrackId: '',
   });
@@ -247,7 +248,7 @@
   async function playIndex(index, updateMedia = true) {
     if (index < 0 || index >= player.queue.length) return;
     const a = VM.getAudio();
-    const playAttempt = ++player.playAttempt;
+    const selectionAttempt = ++player.selectionAttempt;
     player.index = index;
     const track = player.queue[index];
     if (player.current !== track) {
@@ -264,15 +265,20 @@
     try {
       url = await VM.resolveStream(track);
     } catch (e) {
+      if (player.selectionAttempt !== selectionAttempt) return;
       player.loading = false;
       player.playing = false;
+      player.activeTrackId = null;
+      a.pause();
       VM.toast(e.message || 'Не удалось найти аудио', true);
       updateMediaSession();
       emit();
       return;
     }
-    if (player.current !== track || player.playAttempt !== playAttempt) return; // superseded by another selection or retry
+    if (player.current !== track || player.selectionAttempt !== selectionAttempt) return; // superseded by another selection
     player.loading = false;
+    const playAttempt = ++player.playAttempt;
+    player.activeTrackId = track.id;
     try {
       a.src = url;
       a.load();
@@ -282,7 +288,9 @@
       emit();
       await a.play();
     } catch (e) {
+      if (player.playAttempt !== playAttempt) return;
       player.playing = false;
+      player.activeTrackId = null;
       updateMediaSession();
       VM.toast('Не удалось воспроизвести: ' + (e && e.message ? e.message : 'ошибка аудио'), true);
       emit();
@@ -489,10 +497,18 @@
     a.addEventListener('loadedmetadata', () => { updateProgressDom(); setMediaPosition(); });
     a.addEventListener('durationchange', () => updateProgressDom());
     a.addEventListener('play', () => {
-      if (typeof VM.onTrackPlay === 'function' && player.current) VM.onTrackPlay(player.current);
       player.playing = true;
       updateMediaSession();
       emit();
+    });
+    a.addEventListener('playing', () => {
+      // "playing" is emitted after the browser has actually started/resumed audio,
+      // not merely after a play request while the source is still buffering.
+      if (typeof VM.onTrackPlay === 'function' &&
+          player.current &&
+          player.activeTrackId === player.current.id) {
+        VM.onTrackPlay(player.current);
+      }
     });
     a.addEventListener('pause', () => {
       player.playing = false;
