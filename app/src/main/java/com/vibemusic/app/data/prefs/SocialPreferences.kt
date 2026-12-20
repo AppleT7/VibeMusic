@@ -96,6 +96,39 @@ class SocialPreferences(context: Context) {
         _state.value = loadState()
     }
 
+    /**
+     * Persists the PKCE verifier only while the external browser is open.
+     * It is single-use and expires after ten minutes.
+     */
+    fun saveGoogleOAuthVerifier(verifier: String) {
+        require(verifier.matches(Regex("^[A-Za-z0-9_-]{43,128}$"))) {
+            "Некорректный Google OAuth verifier"
+        }
+        prefs.edit()
+            .putString(KEY_GOOGLE_PKCE_VERIFIER, verifier)
+            .putLong(KEY_GOOGLE_PKCE_CREATED_AT, System.currentTimeMillis())
+            .apply()
+    }
+
+    fun consumeGoogleOAuthVerifier(nowMillis: Long = System.currentTimeMillis()): String? {
+        val verifier = prefs.getString(KEY_GOOGLE_PKCE_VERIFIER, null)
+        val createdAt = prefs.getLong(KEY_GOOGLE_PKCE_CREATED_AT, 0L)
+        clearGoogleOAuthVerifier()
+        if (verifier.isNullOrBlank() ||
+            !verifier.matches(Regex("^[A-Za-z0-9_-]{43,128}$")) ||
+            createdAt <= 0L ||
+            nowMillis - createdAt !in 0L..GOOGLE_PKCE_MAX_AGE_MS
+        ) return null
+        return verifier
+    }
+
+    fun clearGoogleOAuthVerifier() {
+        prefs.edit()
+            .remove(KEY_GOOGLE_PKCE_VERIFIER)
+            .remove(KEY_GOOGLE_PKCE_CREATED_AT)
+            .apply()
+    }
+
     fun saveCloudSession(
         userId: String,
         publicId: String,
@@ -154,6 +187,7 @@ class SocialPreferences(context: Context) {
     }
 
     fun signOut() {
+        clearGoogleOAuthVerifier()
         prefs.edit()
             .remove(KEY_USER_ID)
             .remove(KEY_PUBLIC_ID)
@@ -229,6 +263,9 @@ class SocialPreferences(context: Context) {
         private const val KEY_REFRESH_TOKEN = "refresh_token"
         private const val KEY_SHARE_STATUS = "share_status"
         private const val KEY_IS_CLOUD = "is_cloud"
+        private const val KEY_GOOGLE_PKCE_VERIFIER = "google_pkce_verifier"
+        private const val KEY_GOOGLE_PKCE_CREATED_AT = "google_pkce_created_at"
+        private const val GOOGLE_PKCE_MAX_AGE_MS = 10 * 60 * 1000L
 
         fun generateLocalPublicId(seed: String): String {
             val num = (seed.hashCode().toLong() and 0x7fffffffL) % 900000L + 100000L
