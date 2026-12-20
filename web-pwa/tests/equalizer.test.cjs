@@ -25,3 +25,7 @@ test('streaming sources cannot enable the PWA Web Audio equalizer', () => {
   assert.match(views, /Потоковые источники не пропускаются через Web Audio из-за ограничений CORS/);
   assert.match(views, /data-eq-enabled/);
 });
+test('an existing local AudioContext resumes even when EQ is disabled', () => {
+  assert.match(music, /if \(a === localAudioEl\) \{[\s\S]*?if \(eqContext && eqContext\.state === 'suspended'\)[\s\S]*?eqContext\.resume\(\)/);
+  assert.doesNotMatch(music, /if \(a === localAudioEl && player\.eqEnabled\)/);
+});
