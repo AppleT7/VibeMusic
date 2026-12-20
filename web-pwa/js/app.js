@@ -816,6 +816,7 @@
         const track = state.localAudioFiles.find((item) => item.localFileId === id);
         if (!track) break;
         VM.removeLocalTrackFromPlayer(track.id);
+        VM.collection.removeLocalTrackReferences(track.id, id);
         await VM.localMedia.removeFile(id);
         state.localAudioFiles = state.localAudioFiles.filter((item) => item.localFileId !== id);
         render();
@@ -830,6 +831,12 @@
           const playlist = VM.collection.getPlaylists().find((item) => item.id === el.dataset.playlistId);
           list = playlist ? playlist.tracks : [];
         }
+        // Restore durable IndexedDB audio URLs for favorite/playlist/history snapshots.
+        list = list.map((item) => {
+          if (!item || !item.localFileId) return item;
+          const localTrack = state.localAudioFiles.find((local) => local.localFileId === item.localFileId);
+          return localTrack ? Object.assign({}, item, localTrack) : null;
+        }).filter(Boolean);
         const index = Math.max(0, parseInt(el.dataset.index || '0', 10) || 0);
         if (list.length) VM.playQueue(list, Math.min(index, list.length - 1));
         else VM.toast('В этом списке пока нет треков', true);

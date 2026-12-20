@@ -36,6 +36,24 @@ test('PWA local files can be played and deleted without leaving a stale audio so
   assert.match(music, /audio\.removeAttribute\('src'\)/);
 });
 
+test('local audio identity survives collection snapshots without persisting blob URLs', () => {
+  const collectionSource = read('web-pwa/js/collection.js');
+  assert.match(collectionSource, /localFileId:/);
+  assert.match(collectionSource, /removeLocalTrackReferences/);
+  assert.match(localMedia, /id: 'local-file:' \+ record\.id/);
+  assert.match(localMedia, /localFileId: record\.id/);
+  assert.match(collectionSource, /streamUrl: safeUrl\(track\.streamUrl, 4096\)/);
+});
+
+test('local audio collection references are restored from IndexedDB and never queued for cloud sync', () => {
+  assert.match(app, /local\.localFileId === item\.localFileId/);
+  assert.match(app, /VM\.collection\.removeLocalTrackReferences\(track\.id, id\)/);
+  const sync = read('web-pwa/js/collection-sync.js');
+  assert.match(sync, /mutation\.track\.localFileId/);
+  assert.match(sync, /mutation\.item\.localFileId/);
+  assert.match(sync, /mutation\.event\.localFileId/);
+});
+
 test('PWA loads local media module before the player and caches it offline', () => {
   const localScript = html.indexOf('./js/local-media.js');
   const playerScript = html.indexOf('./js/music.js');
@@ -43,3 +61,17 @@ test('PWA loads local media module before the player and caches it offline', () 
   assert.match(serviceWorker, /vibemusic-pwa-v1\.3\.2/);
   assert.match(serviceWorker, /'\.\/js\/local-media\.js'/);
 });
+test('local audio IDs survive favorites and playlist snapshots without blob URLs', () => {
+  const collectionSource = read('web-pwa/js/collection.js');
+  const appSource = read('web-pwa/js/app.js');
+  const syncSource = read('web-pwa/js/collection-sync.js');
+  assert.match(collectionSource, /localFileId:/);
+  assert.match(collectionSource, /removeLocalTrackReferences/);
+  assert.match(collectionSource, /return changed \? persist\(\) : false/);
+  assert.match(appSource, /local\.localFileId === item\.localFileId/);
+  assert.match(appSource, /VM\.collection\.removeLocalTrackReferences\(track\.id, id\)/);
+  assert.match(syncSource, /mutation\.track\.localFileId/);
+  assert.match(syncSource, /mutation\.item\.localFileId/);
+  assert.match(syncSource, /mutation\.event\.localFileId/);
+});
+

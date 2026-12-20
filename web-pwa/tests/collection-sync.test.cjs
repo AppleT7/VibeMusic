@@ -415,3 +415,49 @@ test('first account sync bootstraps the existing offline library exactly once', 
   assert.equal(f.collection.getPlaylists()[0].tracks[0].syncId, membershipId);
   assert.equal(f.collection.getHistory()[0].eventId, historyId);
 });
+
+test('device-local audio can be favorited and added to playlists without entering cloud sync', async () => {
+  const f = fixture();
+  const localFileId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const localTrack = {
+    id: 'local-file:' + localFileId,
+    localFileId,
+    title: 'Offline song',
+    artist: 'Device artist',
+    source: 'Файл на устройстве',
+    provider: '',
+    providerTrackId: '',
+    streamUrl: 'blob:https://vibemusic.test/private-audio'
+  };
+
+  assert.equal(f.collection.toggleFavorite(localTrack), true);
+  assert.equal(f.sync.getSummary().pending, 0);
+  assert.equal(f.collection.getFavorites()[0].localFileId, localFileId);
+  assert.equal(f.collection.getFavorites()[0].streamUrl, '');
+
+  const playlist = f.collection.createPlaylist('Local audio');
+  assert.ok(playlist && playlist.id);
+  const playlistId = playlist.id;
+  const pendingAfterPlaylistCreate = f.sync.getSummary().pending;
+  assert.equal(pendingAfterPlaylistCreate, 1);
+  assert.equal(f.collection.addToPlaylist(playlistId, localTrack), true);
+  assert.equal(f.sync.getSummary().pending, pendingAfterPlaylistCreate);
+  assert.equal(f.collection.getPlaylists()[0].tracks[0].localFileId, localFileId);
+
+  f.collection.recordPlay(localTrack, Date.now());
+  assert.equal(f.sync.getSummary().pending, pendingAfterPlaylistCreate);
+  assert.equal(f.collection.getHistory()[0].localFileId, localFileId);
+
+  assert.equal(f.collection.removeLocalTrackReferences(localTrack.id, localFileId), true);
+  assert.equal(f.collection.getFavorites().length, 0);
+  assert.equal(f.collection.getPlaylists()[0].tracks.length, 0);
+  assert.equal(f.collection.getHistory().length, 0);
+  assert.equal(f.sync.getSummary().pending, pendingAfterPlaylistCreate);
+
+  await f.sync.syncOnce();
+  assert.equal(f.mock.tables.user_library_tracks.length, 0);
+  assert.equal(f.mock.tables.user_library_favorites.length, 0);
+  assert.equal(f.mock.tables.user_library_playlist_items.length, 0);
+  assert.equal(f.mock.tables.user_library_history.length, 0);
+  assert.equal(f.mock.tables.user_library_playlists.length, 1);
+});
