@@ -87,25 +87,18 @@ struct RootView: View {
         .animation(.easeInOut(duration: 0.2), value: store.toast)
         .onOpenURL { url in
             guard url.scheme == "vibemusic", url.host == "auth", url.path == "/callback" else { return }
-            let fragment = url.fragment ?? ""
-            let callbackParams = URLComponents(string: "https://callback.invalid/?\(fragment)")?.queryItems ?? []
+            let callbackParams = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let values = Dictionary(callbackParams.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { first, _ in first })
             if let error = values["error_description"] ?? values["error"] {
                 store.failGoogleOAuth(error)
                 return
             }
-            guard let accessToken = values["access_token"], !accessToken.isEmpty,
-                  let refreshToken = values["refresh_token"], !refreshToken.isEmpty else {
-                store.failGoogleOAuth("Google не вернул токены авторизации. Попробуйте ещё раз.")
+            guard let code = values["code"], !code.isEmpty else {
+                store.failGoogleOAuth("Google не вернул код авторизации. Попробуйте ещё раз.")
                 return
             }
-            let expiresIn = Int(values["expires_in"] ?? "") ?? 3600
             Task {
-                await store.completeGoogleOAuth(
-                    accessToken: accessToken,
-                    refreshToken: refreshToken,
-                    expiresIn: expiresIn
-                )
+                await store.completeGoogleOAuth(code: code)
             }
         }
         .sheet(isPresented: Binding(
