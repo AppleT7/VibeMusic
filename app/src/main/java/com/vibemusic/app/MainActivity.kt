@@ -7,6 +7,8 @@ import android.content.IntentFilter
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -170,6 +172,9 @@ class MainActivity : ComponentActivity() {
     }
     private var pendingUpdateDownloadId: Long = -1L
     private var pendingUpdateInfo: AppUpdateInfo? = null
+    private var pendingInstallUri: Uri? = null
+    var requiresInstallPermission by mutableStateOf(false)
+        private set
     private var updateReceiverRegistered = false
     private var updateVerificationRunning = false
 
@@ -181,10 +186,83 @@ class MainActivity : ComponentActivity() {
             .apply()
     }
 
+    private fun persistVerifiedInstallerUri(uri: Uri) {
+        pendingInstallUri = uri
+        updateState.edit()
+            .remove("download_id")
+            .remove("version")
+            .remove("sha256")
+            .putString("install_uri", uri.toString())
+            .apply()
+    }
+
     private fun clearPendingUpdate() {
         pendingUpdateDownloadId = -1L
         pendingUpdateInfo = null
+        pendingInstallUri = null
+        requiresInstallPermission = false
         updateState.edit().clear().apply()
+    }
+
+    private fun canInstallPackages(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
+
+    private fun launchPendingPackageInstaller() {
+        val uri = pendingInstallUri
+            ?: updateState.getString("install_uri", null)?.let(Uri::parse)
+            ?: return
+        pendingInstallUri = uri
+
+        if (!canInstallPackages()) {
+            requiresInstallPermission = true
+            return
+        }
+
+        val installIntent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, AppUpdateManager.APK_MIME_TYPE)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        runCatching { startActivity(installIntent) }
+            .onSuccess { clearPendingUpdate() }
+            .onFailure {
+                requiresInstallPermission = true
+                activityVm.showMessage("Android не смог открыть установщик. Проверьте разрешение на установку приложений.")
+            }
+    }
+
+    fun openInstallPermissionSettings() {
+        if (canInstallPackages()) {
+            launchPendingPackageInstaller()
+            return
+        }
+
+        requiresInstallPermission = true
+        val settingsIntent = Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:$packageName")
+        )
+        runCatching { startActivity(settingsIntent) }
+            .onFailure {
+                activityVm.showMessage("Откройте настройки Android → Специальный доступ → Установка неизвестных приложений → VibeMusic.")
+            }
+    }
+
+    fun dismissInstallPermissionPrompt() {
+        requiresInstallPermission = false
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val restoredUri = updateState.getString("install_uri", null)?.let(Uri::parse)
+        if (restoredUri != null) {
+            pendingInstallUri = restoredUri
+            if (canInstallPackages()) {
+                launchPendingPackageInstaller()
+            } else {
+                requiresInstallPermission = true
+            }
+        }
     }
 
     /**
@@ -193,6 +271,14 @@ class MainActivity : ComponentActivity() {
      * can resume verification and open the installer instead of losing the update.
      */
     private fun restorePendingUpdateDownload() {
+        val savedInstallerUri = updateState.getString("install_uri", null)
+        if (!savedInstallerUri.isNullOrBlank()) {
+            pendingInstallUri = runCatching { Uri.parse(savedInstallerUri) }.getOrNull()
+            requiresInstallPermission = pendingInstallUri != null && !canInstallPackages()
+            if (pendingInstallUri == null) clearPendingUpdate()
+            return
+        }
+
         val downloadId = updateState.getLong("download_id", -1L)
         val version = updateState.getString("version", null).orEmpty()
         val sha256 = updateState.getString("sha256", null).orEmpty().lowercase()
@@ -260,16 +346,16 @@ class MainActivity : ComponentActivity() {
                 // and wait for ACTION_DOWNLOAD_COMPLETE.
                 if (apkUri == null) return@onSuccess
 
-                val installIntent = Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(apkUri, AppUpdateManager.APK_MIME_TYPE)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-
-                runCatching { startActivity(installIntent) }
-                    .onSuccess { clearPendingUpdate() }
-                    .onFailure {
-                        activityVm.showMessage("Android не смог открыть установщик обновления. Откройте приложение ещё раз, чтобы повторить.")
-                    }
+                // Save the verified URI before navigating to system settings.
+                // This survives process recreation while the user enables installs.
+                persistVerifiedInstallerUri(apkUri)
+                if (canInstallPackages()) {
+                    launchPendingPackageInstaller()
+                } else {
+                    requiresInstallPermission = true
+                    activityVm.showMessage("Разрешите VibeMusic устанавливать обновления в настройках Android.")
+                    openInstallPermissionSettings()
+                }
             }.onFailure {
                 clearPendingUpdate()
                 activityVm.showMessage(it.message ?: "Не удалось проверить обновление.")
@@ -1857,6 +1943,31 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                 },
                 dismissButton = {
                     TextButton(onClick = { availableUpdate = null }) {
+                        Text("Позже", color = SpotifyTextSecondary)
+                    }
+                }
+            )
+        }
+
+        val updateHostActivity = context as? MainActivity
+        if (updateHostActivity?.requiresInstallPermission == true) {
+            AlertDialog(
+                onDismissRequest = { updateHostActivity.dismissInstallPermissionPrompt() },
+                containerColor = Color(0xFF282828),
+                title = { Text("Разрешите установку обновления", color = Color.White) },
+                text = {
+                    Text(
+                        "Android защищает устройство и просит отдельно разрешить VibeMusic устанавливать APK. Готовый файл уже скачан и проверен — повторно загружать его не придётся.",
+                        color = SpotifyTextSecondary
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { updateHostActivity.openInstallPermissionSettings() }) {
+                        Text("Открыть настройки", color = SpotifyGreen)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { updateHostActivity.dismissInstallPermissionPrompt() }) {
                         Text("Позже", color = SpotifyTextSecondary)
                     }
                 }
