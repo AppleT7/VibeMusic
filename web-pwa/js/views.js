@@ -808,6 +808,15 @@
         <span class="badge">CUSTOM_HUD</span>
       </div>
       <div class="hud-layer">${pieces.join('')}</div>
+      ${p.lyricsOpen ? `<section class="lyrics-panel lyrics-hud">
+        <div class="row wrap" style="justify-content:space-between;align-items:center">
+          <strong>Текст песни</strong>
+          <button class="link-btn" type="button" data-action="player-lyrics">Закрыть</button>
+        </div>
+        ${p.lyricsLoading ? '<p class="note">Загружаем текст…</p>' : ''}
+        ${p.lyricsError ? `<p class="note error-text">${esc(p.lyricsError)}</p>` : ''}
+        ${p.lyricsText ? `<pre class="lyrics-text">${esc(p.lyricsText)}</pre>` : ''}
+      </section>` : ''}
     </div>`;
   }
 
