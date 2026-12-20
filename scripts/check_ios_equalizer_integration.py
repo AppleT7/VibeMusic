@@ -23,12 +23,14 @@ require("private struct VMBiquad" in eq and "mutating func process" in eq,
         "a real biquad DSP stage must process samples")
 require("MTAudioProcessingTapCreate(" in eq and "MTAudioProcessingTapGetSourceAudio(" in eq,
         "the audio tap must retrieve and process decoded samples")
-require("MTAudioProcessingTapCreateWithPreferredFormat(" in eq,
-        "the iOS 27 HLS route must use the preferred-format tap API")
-require("AVAudioMixInputParametersTrackID.mixID.rawValue" in eq,
-        "HLS processing must attach to the whole item mix")
-require("#available(iOS 27.0, *)" in eq,
-        "HLS tap use must be availability-gated")
+require("MTAudioProcessingTapCreate(" in eq,
+        "file audio must use the stable AVFoundation tap API")
+require("if url.pathExtension.lowercased() == \"m3u8\"" in eq
+        and "Эквалайзер для HLS-потоков пока недоступен" in eq,
+        "HLS must remain on the safe unprocessed playback path")
+require("MTAudioProcessingTapCreateWithPreferredFormat" not in eq
+        and "AVAudioMixInputParametersTrackID" not in eq,
+        "the build must not reference APIs absent from the current Xcode SDK")
 require("VMAudioEQTapState.normalized" in service,
         "stored gains must be normalized before configuring the player")
 require("item.audioMix = equalizer.mix" in service,
