@@ -19,7 +19,6 @@ struct PlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var shareTrack: VMTrack? = nil
     @State private var showQueue = false
-    
 
     private var playing: Bool { store.player.isPlaying && !store.player.isLoading }
 
