@@ -771,13 +771,33 @@ class AppController {
             title = entry.title, artist = entry.artist,
             artworkUrl = entry.artworkUrl,
             streamUrl = preview,
-            webpageUrl = if (preview == null) "ytsearch1:${entry.artist} ${entry.title}" else null,
+            webpageUrl = if (preview == null) "ytsearch1:${entry.artist} ${entry.title}" else entry.webpageUrl,
             source = "Чарт ${entry.region}",
             durationMs = 30000L,
             provider = entry.provider,
             providerTrackId = entry.providerTrackId
         )
         playQueue(listOf(item), 0)
+    }
+
+    fun openSource(track: OnlineTrack) {
+        val raw = track.webpageUrl
+        if (raw.isNullOrBlank() || !(raw.startsWith("https://") || raw.startsWith("http://"))) {
+            notify("Ссылка источника недоступна", true)
+            return
+        }
+        runCatching { Desktop.getDesktop().browse(URI(raw)) }
+            .onFailure { notify("Не удалось открыть источник: ${it.message}", true) }
+    }
+
+    fun openChartSource(entry: ChartEntry) {
+        val raw = entry.webpageUrl
+        if (raw.isNullOrBlank() || !(raw.startsWith("https://") || raw.startsWith("http://"))) {
+            notify("У этого рейтинга нет внешней ссылки", true)
+            return
+        }
+        runCatching { Desktop.getDesktop().browse(URI(raw)) }
+            .onFailure { notify("Не удалось открыть источник: ${it.message}", true) }
     }
 
     fun playOnline(track: OnlineTrack) {
