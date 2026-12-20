@@ -4,9 +4,53 @@ Audit baseline: 2026-12-19
 Repository: [AppleT7/VibeMusic](https://github.com/AppleT7/VibeMusic)  
 Branch: `parity/audit-baseline`
 
+## Current main status — 2026-12-20
+
+This section supersedes stale capability statements in the 2026-12-19 baseline below. It reflects the current `main` branch after PRs #7, #11, #12 and #13, source inspection, the latest cross-platform CI run, and read-only inspection of the production Supabase project.
+
+### Features now available across all four clients
+
+- **Account-scoped library sync:** Android, Desktop, PWA and iOS each have a manual push/pull/apply flow for favourites, user playlists, playlist membership/order and listening-history events. The sync button is visible in each local-collection screen. Mutations queue locally and the user starts sync explicitly; background/automatic sync is not enabled.
+- **Provider identity safety:** only tracks with a validated stable provider identity are eligible for cloud sync. Local files, file paths, content URIs, audio bytes, direct/temporary playback URLs, chat-message IDs and positional IDs are excluded. Cloud-only metadata does not invent a playable local file.
+- **Local audio import:** Android scans device media; Desktop scans local folders; iOS imports local files into its app-managed storage; PWA stores imported audio in browser IndexedDB. Local files remain on their originating device and do not enter cloud library sync.
+- **Lyrics:** all four clients expose LRCLIB-backed lyrics in their player UI, with a not-found/error state.
+- **Sleep timer:** all four clients support fixed durations and a separate “stop at the end of the current track” mode. Android, Desktop, iOS and PWA all stop on the natural track-ended event; manual Next remains a separate action. Background/lock-screen acceptance tests are still required.
+- **Google sign-in:** Android uses native Google Credential Manager as the preferred path and PKCE for its browser fallback. Desktop, iOS and PWA use PKCE authorization-code flows. The client implementations do not put access/refresh tokens in callback URLs.
+
+### Platform-specific gaps that remain
+
+| Capability | Android | Desktop | PWA | iOS |
+|---|---|---|---|---|
+| 10-band equalizer | Present | Present | Not implemented | Not implemented |
+| Online download/offline pack manager | Present | Partial | No provider-download manager; imported files are offline | No provider-download manager; imported files are offline |
+| Local file discovery | MediaStore | Folder scanner | User-selected files | User-selected files |
+| Ambient mixer, car mode, Wi-Fi transfer, Vibe Jam, ringtone trimming, duplicate cleanup | Present | Not implemented | Not implemented | Not implemented |
+
+The equalizer is intentionally not represented by placeholder controls on PWA/iOS. Any future DSP implementation must preserve normal playback for cross-origin/streamed audio and be tested against background playback before release.
+
+### Production Supabase verification
+
+Read-only queries against production project `vzipjvkubxqrnwjslaux` confirmed:
+
+- All seven `user_library_*` tables exist and have row-level security enabled.
+- There are 17 library RLS policies and 10 distinct library triggers.
+- The seven library tables currently contain zero rows. The schema is deployed, but no production library snapshots have been pushed by users yet.
+- The sync schema has no local-file path, content-URI, audio payload, stream URL or file-hash columns. The only URL-shaped field found in those tables is `artwork_url`.
+- `community_tracks` UPDATE is restricted to the uploader or a moderator/admin; API table-level grants do not grant broad UPDATE to `anon` or `authenticated`. Ordinary content-column updates are additionally owner-scoped by RLS.
+- `community_track_likes` exposes only each authenticated user's own rows; inserts/deletes are performed through the authenticated SECURITY DEFINER RPC.
+- One residual abuse-resistance item remains: `increment_community_track_play(uuid)` is executable by `anon` and `authenticated` and increments approved-track play counts. The function has no per-user or per-IP rate limit. Public listening may need anonymous counting, so this should be addressed with a deliberate rate-limiting design rather than by casually revoking anonymous access.
+
+### Verification status and release caveats
+
+- The cross-platform CI run on merge commit `2023b98fe93383639efec161c528dd408356f89f` completed successfully for Android, Desktop, PWA and iOS.
+- The Android browser OAuth PKCE tests cover S256 verifier/challenge generation, fresh verifier uniqueness, exact callback routing and the absence of the verifier from the authorization URL. Native Credential Manager sign-in remains unchanged.
+- The source-level and CI gates do **not** substitute for running the staging workflow with its two dedicated test accounts and testing two physical devices. The staging test procedure is documented in `docs/staging-library-sync-setup.md`; device-to-device offline replay, tombstone propagation, account switching and conflict recovery still need acceptance testing.
+- Google OAuth still depends on the external Google Web OAuth client credentials and the production Supabase provider/redirect allowlist being configured correctly. A successful build only proves the client code compiles; it does not prove a live Google login.
+- PWA, Desktop and iOS cloud sync is manual, as is Android sync. No automatic background sync is claimed.
+
 ## Scope and limits
 
-This began as a source-level audit of `main`; the comparison below distinguishes that baseline from improvements currently prepared on `parity/audit-baseline`. It does not claim that features were exercised on physical devices. Builds and manual runtime checks are recorded separately. Android remains the reference implementation and was only changed for the verified community-write security defect.
+The comparison below preserves the historical 2026-12-19 baseline. For the current merged state, use the dated addendum above. Historical "branch only" notes are intentionally retained as provenance and must not be read as a statement that those features are still branch-only. This remains a source/CI audit, not a claim that all flows were exercised on physical devices.
 
 ## Android reference capabilities found in source
 
