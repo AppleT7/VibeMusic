@@ -1,0 +1,27 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const root = path.resolve(__dirname, '..');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const music = fs.readFileSync(path.join(root, 'js/music.js'), 'utf8');
+const views = fs.readFileSync(path.join(root, 'js/views.js'), 'utf8');
+
+test('PWA equalizer is isolated to the local-file audio element', () => {
+  assert.match(html, /<audio id="audio"[^>]*><\/audio>/);
+  assert.match(html, /<audio id="audio-local"[^>]*><\/audio>/);
+  assert.match(music, /const EQ_FREQUENCIES = \[31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000\]/);
+  assert.match(music, /function isLocalAudioUrl\(url\) \{ return String\(url \|\| ''\)\.startsWith\('blob:'\); \}/);
+  assert.match(music, /isLocalAudioUrl\(url\)[\s\S]*?document\.getElementById\('audio-local'\)[\s\S]*?:[\s\S]*?document\.getElementById\('audio'\)/);
+  assert.match(music, /createMediaElementSource\(localAudioEl\)/);
+  assert.doesNotMatch(music, /createMediaElementSource\(audioEl\)/);
+});
+
+test('streaming sources cannot enable the PWA Web Audio equalizer', () => {
+  assert.match(music, /enabled && !isLocalAudioUrl\(player\.current && player\.current\.streamUrl\)/);
+  assert.match(views, /Потоковые источники не пропускаются через Web Audio из-за ограничений CORS/);
+  assert.match(views, /data-eq-enabled/);
+});
