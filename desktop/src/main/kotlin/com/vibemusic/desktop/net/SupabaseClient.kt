@@ -77,6 +77,9 @@ class SupabaseClient {
             msg.contains("rate limit", true) || code == 429 -> "Слишком много писем. Проверьте «Спам» или повторите позже."
             msg.contains("already registered", true) -> "Этот email уже зарегистрирован"
             msg.contains("duplicate key", true) -> "Такое имя пользователя уже занято"
+            msg.contains("schema cache", true) &&
+                (msg.contains("community_tracks", true) || msg.contains("comunity_tracks", true)) ->
+                "Supabase не видит таблицу общего чарта в API-схеме выбранного проекта. Проверьте адрес сервера и применена ли на этом проекте базовая миграция VibeMusic. Не создавайте таблицу вручную."
             else -> msg
         }
     }

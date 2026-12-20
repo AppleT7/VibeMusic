@@ -4,6 +4,7 @@ import com.vibemusic.app.data.local.ChatMessageEntity
 import com.vibemusic.app.data.local.CommunityTrackEntity
 import com.vibemusic.app.data.local.FriendEntity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -118,25 +119,60 @@ class SupabaseSocialClient {
     }
 
     suspend fun isGoogleProviderEnabled(url: String, anonKey: String): Boolean =
-        isOAuthProviderEnabled(url, anonKey, "google")
+        checkOAuthProvider(url, anonKey, "google").getOrDefault(false)
 
     suspend fun isAppleProviderEnabled(url: String, anonKey: String): Boolean =
-        isOAuthProviderEnabled(url, anonKey, "apple")
+        checkOAuthProvider(url, anonKey, "apple").getOrDefault(false)
 
-    private suspend fun isOAuthProviderEnabled(url: String, anonKey: String, provider: String): Boolean = withContext(Dispatchers.IO) {
+    /**
+     * Checks provider configuration without treating network/HTTP/JSON errors
+     * as "provider disabled". Callers that need to diagnose sign-in must use
+     * this Result-returning method rather than the legacy Boolean helpers.
+     */
+    suspend fun checkOAuthProvider(
+        url: String,
+        anonKey: String,
+        provider: String
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
         runCatching {
+            require(provider.matches(Regex("^[a-z][a-z0-9_]{1,31}$"))) {
+                "Некорректное имя OAuth-провайдера"
+            }
             val base = baseUrl(url)
+            require(base.startsWith("https://") || base.startsWith("http://")) {
+                "Адрес Supabase не настроен"
+            }
+            require(anonKey.isNotBlank()) { "Ключ Supabase не настроен" }
+
             val req = Request.Builder()
                 .url("$base/auth/v1/settings")
                 .apply(authHeaders(anonKey))
                 .get()
                 .build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use false
-                val obj = JSONObject(resp.body?.string().orEmpty())
-                obj.optJSONObject("external")?.optBoolean(provider, false) ?: false
+                val body = resp.body?.string().orEmpty()
+                val providerEnabled = if (resp.isSuccessful) {
+                    runCatching {
+                        val external = JSONObject(body).optJSONObject("external")
+                        external?.opt(provider) as? Boolean
+                    }.getOrNull()
+                } else {
+                    null
+                }
+                when (
+                    val status = interpretOAuthProviderStatus(
+                        httpCode = resp.code,
+                        providerEnabled = providerEnabled,
+                        responseError = if (resp.isSuccessful) null else extractError(body, resp.code)
+                    )
+                ) {
+                    is OAuthProviderStatusResult.Available -> status.enabled
+                    is OAuthProviderStatusResult.Failed -> error(status.reason)
+                }
             }
-        }.getOrDefault(false)
+        }.onFailure { error ->
+            if (error is CancellationException) throw error
+        }
     }
 
     suspend fun resendConfirmationEmail(

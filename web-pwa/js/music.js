@@ -115,19 +115,115 @@
   };
 
   // ---------- Player state & queue ----------
+  const EQ_FREQUENCIES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+  const EQ_PRESETS = {
+    flat: { title: 'Ровный', gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    bass: { title: 'Бас', gains: [5, 4, 3, 1, 0, 0, 0, 0, 1, 1] },
+    bassCut: { title: 'Меньше баса', gains: [-5, -4, -3, -1, 0, 0, 0, 0, 0, 0] },
+    vocal: { title: 'Вокал', gains: [-2, -1, 0, 2, 4, 4, 2, 0, -1, -2] },
+    rock: { title: 'Рок', gains: [4, 3, -1, -3, -1, 2, 4, 4, 2, 2] },
+    treble: { title: 'Высокие', gains: [-1, -1, -1, 0, 0, 1, 2, 3, 4, 5] },
+  };
+  const EQ_STORAGE_KEY = 'vibemusic.pwa.eq.v1';
   const player = (VM.player = {
     queue: [], index: -1, current: null, playing: false, shuffle: false, repeat: 'all',
-    playAttempt: 0,
-    selectionAttempt: 0, activeTrackId: null,
+    playAttempt: 0, selectionAttempt: 0, activeTrackId: null,
     loading: false, volume: 0.95, muted: false, speed: 1,
     lyricsOpen: false, lyricsLoading: false, lyricsText: '', lyricsError: '', lyricsTrackId: '',
+    eqOpen: false, eqEnabled: false, eqBands: Array(10).fill(0),
   });
+  try {
+    const savedEq = JSON.parse(localStorage.getItem(EQ_STORAGE_KEY) || 'null');
+    if (savedEq && Array.isArray(savedEq.bands) && savedEq.bands.length === 10) {
+      player.eqBands = savedEq.bands.map((v) => VM.clamp(Number(v) || 0, -12, 12));
+      player.eqEnabled = savedEq.enabled === true;
+    }
+  } catch (_) {}
   const resolveCache = new Map();
   let audioEl = null;
+  let localAudioEl = null;
+  let activeAudioEl = null;
+  let activeAudioTrack = null;
+  let eqContext = null;
+  let eqSource = null;
+  let eqFilters = [];
+  let eqFailed = false;
   let lastPosUpdate = 0;
   let initDone = false;
 
-  VM.getAudio = () => audioEl || (audioEl = document.getElementById('audio'));
+  VM.getAudio = () => activeAudioEl || (audioEl || (audioEl = document.getElementById('audio')));
+
+  function isLocalAudioUrl(url) { return String(url || '').startsWith('blob:'); }
+  function selectAudioElement(url) {
+    const next = isLocalAudioUrl(url)
+      ? (localAudioEl || (localAudioEl = document.getElementById('audio-local')))
+      : (audioEl || (audioEl = document.getElementById('audio')));
+    const previous = VM.getAudio();
+    if (previous !== next) { try { previous.pause(); } catch (_) {} activeAudioEl = next; }
+    return next;
+  }
+  function persistEq() {
+    try { localStorage.setItem(EQ_STORAGE_KEY, JSON.stringify({ enabled: player.eqEnabled, bands: player.eqBands })); } catch (_) {}
+  }
+  function applyEqFilters() {
+    eqFilters.forEach((filter, index) => { filter.gain.value = player.eqEnabled ? player.eqBands[index] : 0; });
+  }
+  function ensureLocalEqGraph() {
+    if (eqSource) return true;
+    if (eqFailed) return false;
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return false;
+    try {
+      localAudioEl = localAudioEl || document.getElementById('audio-local');
+      eqContext = new AudioContextClass();
+      eqSource = eqContext.createMediaElementSource(localAudioEl);
+      let previous = eqSource;
+      eqFilters = EQ_FREQUENCIES.map((frequency) => {
+        const filter = eqContext.createBiquadFilter();
+        filter.type = 'peaking'; filter.frequency.value = frequency; filter.Q.value = 1; filter.gain.value = 0;
+        previous.connect(filter); previous = filter; return filter;
+      });
+      previous.connect(eqContext.destination); applyEqFilters(); return true;
+    } catch (_) {
+      // If graph construction fails after creating the source node, reconnect it
+      // directly so the local file remains audible without EQ.
+      try { if (eqSource && eqContext) { eqSource.disconnect(); eqSource.connect(eqContext.destination); } } catch (_) {}
+      eqFailed = true; eqFilters = []; return false;
+    }
+  }
+  VM.toggleEqualizer = () => { player.eqOpen = !player.eqOpen; emit(); };
+  VM.setEqEnabled = async (enabled) => {
+    if (enabled && !isLocalAudioUrl(player.current && player.current.streamUrl)) {
+      player.eqEnabled = false; persistEq(); emit();
+      VM.toast('В PWA эквалайзер работает с импортированными локальными файлами. Потоковые источники ограничены CORS браузера.', true); return;
+    }
+    if (enabled && !ensureLocalEqGraph()) {
+      player.eqEnabled = false; persistEq(); emit(); VM.toast('Браузер не поддерживает Web Audio эквалайзер.', true); return;
+    }
+    player.eqEnabled = !!enabled;
+    if (eqContext && eqContext.state === 'suspended') { try { await eqContext.resume(); } catch (_) {} }
+    applyEqFilters(); persistEq(); emit();
+  };
+  VM.setEqBand = (index, value) => {
+    const i = Number(index); if (!Number.isInteger(i) || i < 0 || i >= 10) return;
+    player.eqBands[i] = VM.clamp(Number(value) || 0, -12, 12);
+    if (eqFilters[i]) eqFilters[i].gain.value = player.eqEnabled ? player.eqBands[i] : 0;
+    persistEq();
+  };
+  VM.applyEqPreset = (name) => {
+    const preset = EQ_PRESETS[name];
+    if (!preset) return null;
+    player.eqBands = preset.gains.slice();
+    applyEqFilters();
+    persistEq();
+    emit();
+    return preset.title;
+  };
+  VM.resetEq = () => { VM.applyEqPreset('flat'); };
+  VM.eqFrequencies = EQ_FREQUENCIES.slice();
+  VM.eqPresets = Object.entries(EQ_PRESETS).map(([key, preset]) => ({
+    key, title: preset.title, gains: preset.gains.slice(),
+  }));
 
   function emit() { if (typeof VM.onPlayerChange === 'function') VM.onPlayerChange(); }
   function emitProgress() { if (typeof VM.onTimeUpdate === 'function') VM.onTimeUpdate(); }
@@ -247,8 +343,8 @@
 
   async function playIndex(index, updateMedia = true) {
     if (index < 0 || index >= player.queue.length) return;
-    const a = VM.getAudio();
     const selectionAttempt = ++player.selectionAttempt;
+    const previousAudio = VM.getAudio();
     player.index = index;
     const track = player.queue[index];
     if (player.current !== track) {
@@ -269,7 +365,8 @@
       player.loading = false;
       player.playing = false;
       player.activeTrackId = null;
-      a.pause();
+      activeAudioTrack = null;
+      try { previousAudio.pause(); } catch (_) {}
       VM.toast(e.message || 'Не удалось найти аудио', true);
       updateMediaSession();
       emit();
@@ -277,9 +374,22 @@
     }
     if (player.current !== track || player.selectionAttempt !== selectionAttempt) return; // superseded by another selection
     player.loading = false;
+    const a = selectAudioElement(url);
     const playAttempt = ++player.playAttempt;
     player.activeTrackId = track.id;
     try {
+      if (a === localAudioEl) {
+        if (player.eqEnabled && !ensureLocalEqGraph()) player.eqEnabled = false;
+        // Once a MediaElementSource is created, the element remains routed
+        // through its AudioContext even with flat EQ gains. Resume that graph
+        // on every local playback to avoid silence after background suspension.
+        if (eqContext && eqContext.state === 'suspended') { try { await eqContext.resume(); } catch (_) {} }
+        // A newer selection may have started while resume() was pending.
+        if (player.current !== track || player.selectionAttempt !== selectionAttempt || VM.getAudio() !== a) return;
+        if (eqSource) applyEqFilters();
+      }
+      a.volume = player.volume; a.muted = player.muted; a.playbackRate = player.speed;
+      activeAudioTrack = track;
       a.src = url;
       a.load();
       player.playing = true;
@@ -289,8 +399,6 @@
       await a.play();
     } catch (e) {
       if (player.playAttempt !== playAttempt) return;
-      // Keep activeTrackId so a user-initiated retry after an autoplay-policy
-      // rejection can still be counted when the browser later emits "playing".
       player.playing = false;
       updateMediaSession();
       VM.toast('Не удалось воспроизвести: ' + (e && e.message ? e.message : 'ошибка аудио'), true);
@@ -354,12 +462,10 @@
     const wasCurrent = !!(player.current && player.current.id === trackId);
     if (wasCurrent) {
       const audio = VM.getAudio();
-      try {
-        audio.pause();
-        audio.removeAttribute('src');
-        audio.load();
-      } catch (_) {}
+      try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (_) {}
+      if (audio === localAudioEl) activeAudioEl = audioEl || (audioEl = document.getElementById('audio'));
       player.current = null;
+      activeAudioTrack = null;
       player.playing = false;
       player.loading = false;
       player.currentTime = 0;
@@ -385,6 +491,20 @@
 
   VM.playSingle = (track) => VM.playQueue([track], 0);
 
+  async function playActiveAudio() {
+    const a = VM.getAudio();
+    const track = player.current;
+    // The selected track can change before its URL is ready. Never restart an
+    // older source just because the audio element is shared by the new track.
+    if (!a || !track || activeAudioTrack !== track) return;
+    if (a === localAudioEl && eqContext && eqContext.state === 'suspended') {
+      try { await eqContext.resume(); } catch (_) {}
+    }
+    // Re-check both source ownership and selection after the asynchronous resume.
+    if (VM.getAudio() !== a || player.current !== track || activeAudioTrack !== track) return;
+    try { await a.play(); } catch (_) { VM.toast('Ошибка воспроизведения', true); }
+  }
+
   VM.togglePlay = async () => {
     const a = VM.getAudio();
     if (!player.current) {
@@ -392,9 +512,7 @@
       return;
     }
     if (!a.src) { playIndex(Math.max(0, player.index)); return; }
-    try {
-      if (a.paused) { await a.play(); } else { a.pause(); }
-    } catch (e) { VM.toast('Ошибка воспроизведения', true); }
+    if (a.paused) { await playActiveAudio(); } else { a.pause(); }
   };
 
   VM.next = () => {
@@ -448,8 +566,9 @@
     player.volume = VM.clamp(Number(v) || 0, 0, 1);
     player.muted = player.volume === 0;
     const a = VM.getAudio();
-    a.volume = player.volume;
-    a.muted = player.muted;
+    a.volume = player.volume; a.muted = player.muted;
+    const other = a === localAudioEl ? audioEl : localAudioEl;
+    if (other) { other.volume = player.volume; other.muted = player.muted; }
   };
 
   VM.shareTrackPayload = () => {
@@ -488,78 +607,72 @@
   VM.initPlayer = () => {
     if (initDone) return;
     initDone = true;
-    const a = VM.getAudio();
-    a.volume = player.volume;
-    a.addEventListener('timeupdate', () => {
-      updateProgressDom();
-      const now = Date.now();
-      if (now - lastPosUpdate > 900) { lastPosUpdate = now; setMediaPosition(); }
-    });
-    a.addEventListener('loadedmetadata', () => { updateProgressDom(); setMediaPosition(); });
-    a.addEventListener('durationchange', () => updateProgressDom());
-    a.addEventListener('play', () => {
-      player.playing = true;
-      updateMediaSession();
-      emit();
-    });
-    a.addEventListener('playing', () => {
-      // "playing" is emitted after the browser has actually started/resumed audio,
-      // not merely after a play request while the source is still buffering.
-      if (typeof VM.onTrackPlay === 'function' &&
-          player.current &&
-          player.activeTrackId === player.current.id) {
-        VM.onTrackPlay(player.current);
-      }
-    });
-    a.addEventListener('pause', () => {
-      player.playing = false;
-      updateMediaSession();
-      setMediaPosition();
-      emit();
-    });
-    a.addEventListener('ended', () => {
-      // This is the natural media-ended event only; manual Next never enters this branch.
-      if (VM.state.sleepMinutes === -1) {
-        VM.state.sleepMinutes = 0;
-        VM.state.sleepTimeout = null;
-        player.playing = false;
-        updateMediaSession();
-        VM.toast('Таймер сна: остановлено в конце трека');
-        emit();
-        return;
-      }
-      if (player.repeat === 'one') {
-        try { a.currentTime = 0; a.play(); } catch (_) {}
-        return;
-      }
-      if (!player.queue.length) return;
-      if (player.repeat === 'off' && !player.shuffle && player.index >= player.queue.length - 1) {
-        player.playing = false;
-        updateMediaSession();
-        emit();
-        return;
-      }
-      playIndex(pickNextIndex(1));
-    });
-    a.addEventListener('error', () => {
-      if (!a.src) return;
-      player.playing = false;
-      updateMediaSession();
-      VM.toast('Не удалось воспроизвести аудио (источник недоступен)', true);
-      emit();
+    audioEl = document.getElementById('audio');
+    localAudioEl = document.getElementById('audio-local');
+    activeAudioEl = audioEl;
+    [audioEl, localAudioEl].filter(Boolean).forEach((a) => {
+      a.volume = player.volume;
+      a.addEventListener('timeupdate', () => {
+        if (a !== VM.getAudio()) return;
+        updateProgressDom();
+        const now = Date.now();
+        if (now - lastPosUpdate > 900) { lastPosUpdate = now; setMediaPosition(); }
+      });
+      a.addEventListener('loadedmetadata', () => { if (a === VM.getAudio()) { updateProgressDom(); setMediaPosition(); } });
+      a.addEventListener('durationchange', () => { if (a === VM.getAudio()) updateProgressDom(); });
+      a.addEventListener('play', () => {
+        if (a !== VM.getAudio()) return;
+        player.playing = true; updateMediaSession(); emit();
+      });
+      a.addEventListener('playing', () => {
+        if (a !== VM.getAudio()) return;
+        if (typeof VM.onTrackPlay === 'function' && player.current &&
+            player.activeTrackId === player.current.id && activeAudioTrack === player.current) {
+          VM.onTrackPlay(player.current);
+        }
+      });
+      a.addEventListener('pause', () => {
+        if (a !== VM.getAudio()) return;
+        player.playing = false; updateMediaSession(); setMediaPosition(); emit();
+      });
+      a.addEventListener('ended', () => {
+        if (a !== VM.getAudio()) return;
+        // Natural end only; manual Next remains a separate action.
+        if (VM.state.sleepMinutes === -1) {
+          VM.state.sleepMinutes = 0; VM.state.sleepTimeout = null; player.playing = false;
+          updateMediaSession(); VM.toast('Таймер сна: остановлено в конце трека'); emit(); return;
+        }
+        if (player.repeat === 'one') {
+          try { a.currentTime = 0; } catch (_) {}
+          // Reuse the resume-safe path so a suspended local EQ context cannot
+          // silence repeat-one playback after the app returns from background.
+          playActiveAudio();
+          return;
+        }
+        if (!player.queue.length) return;
+        if (player.repeat === 'off' && !player.shuffle && player.index >= player.queue.length - 1) {
+          player.playing = false; updateMediaSession(); emit(); return;
+        }
+        playIndex(pickNextIndex(1));
+      });
+      a.addEventListener('error', () => {
+        if (a !== VM.getAudio() || !a.src) return;
+        player.playing = false; updateMediaSession();
+        VM.toast('Не удалось воспроизвести аудио (источник недоступен)', true); emit();
+      });
     });
 
     if ('mediaSession' in navigator) {
       const ms = navigator.mediaSession;
       const handlers = {
-        play: () => { a.play().catch(() => {}); },
-        pause: () => { a.pause(); },
-        stop: () => { a.pause(); try { a.currentTime = 0; } catch (_) {} },
+        play: () => { playActiveAudio(); },
+        pause: () => { VM.getAudio().pause(); },
+        stop: () => { const current = VM.getAudio(); current.pause(); try { current.currentTime = 0; } catch (_) {} },
         previoustrack: () => VM.prev(),
         nexttrack: () => VM.next(),
         seekbackward: (d) => VM.seekBy(-((d && d.seekOffset) || 10)),
         seekforward: (d) => VM.seekBy((d && d.seekOffset) || 10),
-        seekto: (d) => { if (d && typeof d.seekTime === 'number') { try { a.currentTime = d.seekTime; } catch (_) {} } },
+        seekto: (d) => { if (d && typeof d.seekTime === 'number') { try { VM.getAudio().currentTime = d.seekTime; } catch (_) {} } },
       };
       for (const [name, fn] of Object.entries(handlers)) {
         try { ms.setActionHandler(name, fn); } catch (_) {}

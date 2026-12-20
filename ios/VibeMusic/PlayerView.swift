@@ -44,6 +44,9 @@ struct PlayerView: View {
         .sheet(item: $shareTrack) { track in
             ShareTrackSheet(track: track).environmentObject(store)
         }
+        .sheet(isPresented: $store.showEqualizer) {
+            VMAudioEqualizerSheet().environmentObject(store)
+        }
         .sheet(isPresented: $store.showLyrics) {
             NavigationStack {
                 Group {
@@ -142,6 +145,19 @@ struct PlayerView: View {
             .frame(maxWidth: 190)
 
             Spacer()
+
+            Button {
+                store.showEqualizer = true
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(store.theme.textColor)
+                    .frame(width: 40, height: 40)
+                    .background(store.theme.cardColor.opacity(0.8))
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(store.player.current == nil)
 
             Button {
                 if let cur = store.player.current { shareTrack = cur }
@@ -711,7 +727,7 @@ struct DockActionsRow: View {
             VStack(spacing: 4) {
                 Image(systemName: meta.icon)
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(key == "SPEED" || key == "LYRICS" ? store.theme.accentColor : store.theme.textColor)
+                    .foregroundColor(key == "SPEED" || key == "LYRICS" || (key == "EQUALIZER" && store.player.equalizerEnabled) ? store.theme.accentColor : store.theme.textColor)
                 Text(store.sleepTimerStopAtEndOfTrack
                      ? "До конца"
                      : (key == "SLEEP" && store.sleepTimerMinutes > 0
@@ -846,7 +862,7 @@ struct HudCanvasView: View {
                     }
                 }
                 hudElement("EQ_BTN", in: geo.size) {
-                    hudCircle(icon: "slider.vertical.3", active: false) {
+                    hudCircle(icon: "slider.vertical.3", active: store.player.equalizerEnabled) {
                         store.dockAction("EQUALIZER", onShare: onShare)
                     }
                 }
