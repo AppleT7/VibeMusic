@@ -26,7 +26,7 @@ def is_rate_limit_response(error: urllib.error.HTTPError) -> bool:
     return (
         error.code == 429
         and isinstance(payload, dict)
-        and payload.get("code") == "PGRST"
+        and payload.get("code") == "PT429"
         and str(payload.get("message", "")).startswith("Too many community play-count requests")
     )
 
