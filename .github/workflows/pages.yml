@@ -46,6 +46,11 @@ jobs:
           import json, os, pathlib
           url = (os.environ.get("SUPABASE_URL") or "").strip().rstrip("/")
           key = (os.environ.get("SUPABASE_ANON_KEY") or "").strip()
+          version = pathlib.Path("release-version.txt").read_text(encoding="utf-8").strip().removeprefix("v")
+          pathlib.Path("_site/version.json").write_text(
+              json.dumps({"version": version}, ensure_ascii=False) + "\\n",
+              encoding="utf-8",
+          )
           cfg = {
               "supabaseUrl": url or "https://YOUR_PROJECT.supabase.co",
               "supabaseAnonKey": key or "YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY",
