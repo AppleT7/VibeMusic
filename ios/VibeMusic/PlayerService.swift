@@ -27,6 +27,11 @@ final class PlayerService: NSObject, ObservableObject {
     /// Called when the active track changes (used for now-playing sync with Supabase).
     var onTrackChanged: ((VMTrack?) -> Void)?
     var onPlaybackStarted: ((VMTrack) -> Void)?
+    /// Fires once after AVPlayer confirms actual playback for each newly selected queue item.
+    var onGenuinePlaybackStarted: ((VMTrack) -> Void)?
+
+    private var playbackAttempt: Int = 0
+    private var countedPlaybackAttempt: Int = -1
     /// Returns true when the current track must stop instead of advancing the queue.
     var onStopAtEndOfTrack: (() -> Bool)?
 
@@ -160,6 +165,8 @@ final class PlayerService: NSObject, ObservableObject {
             current?.streamUrl = urlString
             let item = AVPlayerItem(url: url)
             player.replaceCurrentItem(with: item)
+            playbackAttempt += 1
+            countedPlaybackAttempt = -1
             player.defaultRate = Float(speed)
             isLoading = false
             if autoplay {
@@ -308,7 +315,17 @@ final class PlayerService: NSObject, ObservableObject {
             duration = itemDuration
         }
         let actuallyPlaying = player.timeControlStatus == .playing
-        if actuallyPlaying != isPlaying { isPlaying = actuallyPlaying }
+        if actuallyPlaying {
+            isPlaying = true
+            if countedPlaybackAttempt != playbackAttempt, let current {
+                // Count only after AVPlayer reports .playing. A pause/resume or repeat-one
+                // remains in the same attempt and cannot increment the community counter again.
+                countedPlaybackAttempt = playbackAttempt
+                onGenuinePlaybackStarted?(current)
+            }
+        } else {
+            isPlaying = false
+        }
         updateNowPlayingInfo()
     }
 
