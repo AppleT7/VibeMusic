@@ -17,6 +17,51 @@
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
+  <script>
+    // Desktop Google OAuth returns through the branded VibeMusic site first.
+    // Forward only to the exact one-time loopback callback created by Desktop.
+    (() => {
+      const params = new URLSearchParams(window.location.search);
+      const rawTarget = params.get("vm_desktop_callback");
+      if (!rawTarget) return;
+      let target;
+      try { target = new URL(rawTarget); } catch (_) { target = null; }
+      const trusted = target &&
+        target.protocol === "http:" &&
+        target.hostname === "127.0.0.1" &&
+        target.port === "43821" &&
+        /^\/auth\/callback\/[A-Za-z0-9_-]{28,40}$/.test(target.pathname);
+      const code = params.get("code") || "";
+      const error = params.get("error_description") || params.get("error") || "";
+      document.documentElement.lang = "ru";
+      document.title = "VibeMusic — вход";
+      const main = document.createElement("main");
+      main.setAttribute("style", "min-height:100vh;display:grid;place-items:center;background:#101114;color:#f5f5f5;font:16px system-ui;padding:24px;box-sizing:border-box");
+      const card = document.createElement("section");
+      card.setAttribute("style", "width:min(440px,100%);text-align:center;background:#1b1d22;border:1px solid #343740;border-radius:22px;padding:34px 26px;box-sizing:border-box");
+      const brand = document.createElement("div");
+      brand.textContent = "VibeMusic";
+      brand.setAttribute("style", "font-size:30px;font-weight:800;letter-spacing:-1px");
+      const accent = document.createElement("div");
+      accent.setAttribute("style", "width:48px;height:4px;border-radius:4px;background:#1ed760;margin:18px auto");
+      const heading = document.createElement("h1");
+      heading.textContent = trusted && (code || error) ? "Возвращаемся в VibeMusic" : "Не удалось завершить вход";
+      heading.setAttribute("style", "font-size:21px;margin:0 0 10px");
+      const message = document.createElement("p");
+      message.textContent = trusted && (code || error)
+        ? "Вход через Google подтверждён. Переключаемся обратно в приложение."
+        : "Ссылка возврата недействительна. Вернитесь в VibeMusic и повторите вход.";
+      message.setAttribute("style", "color:#a7aab2;line-height:1.55;margin:0");
+      card.append(brand, accent, heading, message);
+      main.append(card);
+      document.body.replaceChildren(main);
+      try { window.history.replaceState(null, document.title, window.location.pathname); } catch (_) {}
+      if (!trusted || (!code && !error)) return;
+      if (code) target.searchParams.set("code", code);
+      if (error) target.searchParams.set("error_description", error);
+      window.setTimeout(() => window.location.replace(target.toString()), 450);
+    })();
+  </script>
   <div id="app" class="app-shell">
     <header id="topbar" class="topbar"></header>
     <main id="view" class="view" aria-live="polite"></main>
