@@ -255,6 +255,36 @@ async function searchSoundCloud(query: string): Promise<any[]> {
   }
   return out;
 }
+async function resolveSoundCloudTrack(trackId: string): Promise<any> {
+  if (!/^\\d{1,20}$/.test(trackId)) throw new Error("Некорректный ID SoundCloud");
+  const clientId = await getSoundCloudClientId();
+  const item = await getJson("https://api-v2.soundcloud.com/tracks/" + encodeURIComponent(trackId) + "?client_id=" + encodeURIComponent(clientId), { "User-Agent": "Mozilla/5.0" });
+  const titleRaw = clean(item?.title, 220);
+  const artist = clean(item?.user?.username, 180) || "SoundCloud";
+  if (!titleRaw) throw new Error("SoundCloud не вернул название трека");
+  const prefix = artist.toLocaleLowerCase("ru") + " - ";
+  const title = titleRaw.toLocaleLowerCase("ru").startsWith(prefix) ? titleRaw.slice(prefix.length).trim() : titleRaw;
+  const durationMs = Number(item?.duration || 0);
+  const fullDurationMs = Number(item?.full_duration || durationMs);
+  if (String(item?.policy || "").toUpperCase() === "SNIP" || String(item?.monetization_model || "").toUpperCase() === "SUB_HIGH_TIER" || (durationMs > 0 && fullDurationMs > durationMs + 15000)) throw new Error("SoundCloud предоставляет только ограниченный фрагмент этого трека");
+  const transcodings = Array.isArray(item?.media?.transcodings) ? item.media.transcodings : [];
+  const candidates = transcodings.filter((t: any) => !t?.snipped && t?.url && !String(t.url).includes("/preview/"))
+    .sort((a: any, b: any) => (a?.format?.protocol === "progressive" ? 0 : 1) - (b?.format?.protocol === "progressive" ? 0 : 1)).slice(0, 4);
+  const resolved = await Promise.all(candidates.map(async (tr: any) => {
+    try {
+      const endpoint = String(tr.url) + (String(tr.url).includes("?") ? "&" : "?") + "client_id=" + encodeURIComponent(clientId);
+      const data = await getJson(endpoint, { "User-Agent": "Mozilla/5.0" }, 5000);
+      const url = clean(data?.url, 2000);
+      return /^https:/i.test(url) ? url : "";
+    } catch { return ""; }
+  }));
+  const streamUrl = resolved.find(Boolean) || "";
+  if (!streamUrl) throw new Error("SoundCloud не предоставил доступный поток для этого трека");
+  const rawDownloadUrl = clean(item?.download_url, 2000);
+  const canDownload = item?.downloadable === true && /^https:/i.test(rawDownloadUrl);
+  const downloadUrl = canDownload ? rawDownloadUrl + (rawDownloadUrl.includes("?") ? "&" : "?") + "client_id=" + encodeURIComponent(clientId) : "";
+  return { streamUrl, title, artist, durationMs, canDownload, downloadUrl, webpageUrl: clean(item?.permalink_url, 1500), artworkUrl: clean(item?.artwork_url || item?.user?.avatar_url, 1200).replace("-large.", "-t500x500.") };
+}
 function score(item: any, query: string): number {
   const q = norm(query);
   const title = norm(item.title), artist = norm(item.artist);
@@ -460,6 +490,13 @@ Deno.serve(async (req: Request) => {
       const provider = clean(body?.provider || "all", 32);
       const result = await searchAll(query, provider);
       return json({ ...result, query });
+    }
+    if (action === "resolve") {
+      const provider = clean(body?.provider, 32);
+      const trackId = clean(body?.trackId, 32);
+      if (provider !== "soundcloud") return json({ error: "Для этого источника нет прямого потока." }, 400);
+      if (!trackId) return json({ error: "Не указан ID трека." }, 400);
+      return json(await resolveSoundCloudTrack(trackId));
     }
     if (action === "charts") {
       const region = clean(body?.region || "Мир", 32);
