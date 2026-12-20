@@ -9,9 +9,17 @@ test('PWA app version matches the single release-version source', () => {
   const root = path.resolve(__dirname, '../..');
   const releaseVersion = fs.readFileSync(path.join(root, 'release-version.txt'), 'utf8').trim();
   const source = fs.readFileSync(path.join(root, 'web-pwa/js/util.js'), 'utf8');
-  const match = source.match(/VM\\.APP_VERSION = '([^']+)'/);
+  const marker = "VM.APP_VERSION = '";
+  const start = source.indexOf(marker);
 
-  assert.ok(match, 'PWA must expose its app version');
-  assert.match(releaseVersion, /^\\d+\\.\\d+\\.\\d+$/);
-  assert.equal(match[1], releaseVersion);
+  assert.notEqual(start, -1, 'PWA must expose its app version');
+  const versionStart = start + marker.length;
+  const versionEnd = source.indexOf("'", versionStart);
+  assert.notEqual(versionEnd, -1, 'PWA version must be quoted');
+  const pwaVersion = source.slice(versionStart, versionEnd);
+
+  const versionParts = releaseVersion.split('.');
+  assert.equal(versionParts.length, 3, 'release version must use MAJOR.MINOR.PATCH');
+  assert.ok(versionParts.every(part => /^\\d+$/.test(part)), 'release version parts must be numeric');
+  assert.equal(pwaVersion, releaseVersion);
 });
