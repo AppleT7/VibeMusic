@@ -111,7 +111,7 @@ class MusicDiscoveryClient {
         if (!config.anonKey.startsWith("sb_publishable_")) {
             builder.header("Authorization", "Bearer " + config.anonKey.trim())
         }
-        http.newCall(builder.build()).execute().use { response ->
+        return http.newCall(builder.build()).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 val message = runCatching {
