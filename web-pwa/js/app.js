@@ -1107,7 +1107,28 @@
   function init() {
     VM.applyTheme(state.theme);
     VM.initPlayer();
-    VM.onTrackPlay = (track) => { VM.collection.recordPlay(track); };
+    let lastCommunityCountedPlayAttempt = -1;
+    VM.onTrackPlay = (track) => {
+      VM.collection.recordPlay(track);
+      if (!track || track.provider !== 'community') return;
+      const trackId = String(track.providerTrackId || '').toLowerCase();
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(trackId)) return;
+      const attempt = Number(VM.player && VM.player.playAttempt) || 0;
+      if (attempt <= 0 || attempt === lastCommunityCountedPlayAttempt) return;
+      // The audio element's play event fires only when playback starts. Repeated
+      // play events from pause/resume share the same playAttempt and are ignored.
+      lastCommunityCountedPlayAttempt = attempt;
+      VM.api('/rest/v1/rpc/increment_community_track_play', {
+        method: 'POST',
+        auth: false,
+        body: { p_track_id: trackId },
+      }).then(() => {
+        const communityTrack = state.community.items.find((item) => String(item.id).toLowerCase() === trackId);
+        if (communityTrack) communityTrack.plays = Math.max(0, Number(communityTrack.plays) || 0) + 1;
+      }).catch(() => {
+        // Public play analytics must never interrupt audio playback.
+      });
+    };
     VM.onPlayerChange = () => { render(); };
     bindEvents();
     registerServiceWorker();
