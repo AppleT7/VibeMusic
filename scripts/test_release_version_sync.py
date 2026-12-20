@@ -27,6 +27,7 @@ class ReleaseVersionSyncTests(unittest.TestCase):
             (root / "app").mkdir()
             (root / "desktop").mkdir()
             (root / "ios").mkdir()
+            (root / "ios/VibeMusic").mkdir()
             (root / "web-pwa/js").mkdir(parents=True)
 
             (root / "release-version.txt").write_text("1.2.2\n", encoding="utf-8")
@@ -41,6 +42,10 @@ class ReleaseVersionSyncTests(unittest.TestCase):
             (root / "ios/project.yml").write_text(
                 '    MARKETING_VERSION: "1.2.1"\n'
                 '    CURRENT_PROJECT_VERSION: "4"\n',
+                encoding="utf-8",
+            )
+            (root / "ios/VibeMusic/AppConfig.swift").write_text(
+                'enum AppConfig {\n    static let appVersion = "1.2.1"\n}\n',
                 encoding="utf-8",
             )
             (root / "web-pwa/js/util.js").write_text(
@@ -58,6 +63,7 @@ class ReleaseVersionSyncTests(unittest.TestCase):
             self.assertIn('val appVersion = "1.2.2"', (root / "desktop/build.gradle.kts").read_text())
             self.assertIn('MARKETING_VERSION: "1.2.2"', (root / "ios/project.yml").read_text())
             self.assertIn('CURRENT_PROJECT_VERSION: "1002002"', (root / "ios/project.yml").read_text())
+            self.assertIn('static let appVersion = "1.2.2"', (root / "ios/VibeMusic/AppConfig.swift").read_text())
             self.assertIn("VM.APP_VERSION = '1.2.2';", (root / "web-pwa/js/util.js").read_text())
 
 
