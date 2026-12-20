@@ -3,7 +3,11 @@
   'use strict';
   const api = factory();
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  if (root && root.VM) root.VM.createCollectionStore = api.createCollectionStore;
+  if (root && root.VM) {
+    root.VM.createCollectionStore = api.createCollectionStore;
+    // app.js calls this during startup; expose it in the browser as well as CommonJS.
+    root.VM.migrateLegacyFavorites = api.migrateLegacyFavorites;
+  }
 })(typeof window !== 'undefined' ? window : globalThis, function collectionStoreFactory() {
   'use strict';
 
