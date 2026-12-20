@@ -60,7 +60,7 @@ require("alter role authenticator" in HOOK_SQL
         and "pgrst.db_pre_request = 'private.community_play_rate_limit_pre_request'" in HOOK_SQL
         and "notify pgrst, 'reload config'" in HOOK_SQL,
         "PostgREST must load the private pre-request hook")
-require("drop function public.community_play_rate_limit_pre_request()" in HOOK_SQL,
+require("drop function if exists public.community_play_rate_limit_pre_request()" in HOOK_SQL,
         "the internal hook must not remain exposed as a public RPC")
 require("delete from private.community_play_rate_limits" in HOOK_SQL
         and "updated_at < v_now - interval '24 hours'" in HOOK_SQL,
