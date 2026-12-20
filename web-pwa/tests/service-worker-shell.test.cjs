@@ -42,6 +42,6 @@ test('service worker cache version changes when its shell is updated', () => {
   assert.equal(version[1], 'vibemusic-pwa-v1.3.3');
 });
 test('Supabase deployment config is network-first with cached offline fallback', () => {
-  assert.match(serviceWorker, /sameOrigin && \/\(\^\|\\\\\/\)config\\\\\.js\$\//);
+  assert.ok(serviceWorker.includes("if (sameOrigin && url.pathname.endsWith('/config.js'))"));
   assert.match(serviceWorker, /fetch\(req, \{ cache: 'no-store' \}\)[\s\S]*?\.catch\(\(\) => caches\.match\(req\)\)/);
 });
