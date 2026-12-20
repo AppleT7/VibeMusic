@@ -118,6 +118,7 @@
   const player = (VM.player = {
     queue: [], index: -1, current: null, playing: false, shuffle: false, repeat: 'all',
     loading: false, volume: 0.95, muted: false, speed: 1,
+    lyricsOpen: false, lyricsLoading: false, lyricsText: '', lyricsError: '', lyricsTrackId: '',
   });
   const resolveCache = new Map();
   let audioEl = null;
@@ -247,6 +248,13 @@
     const a = VM.getAudio();
     player.index = index;
     const track = player.queue[index];
+    if (player.current !== track) {
+      player.lyricsOpen = false;
+      player.lyricsLoading = false;
+      player.lyricsText = '';
+      player.lyricsError = '';
+      player.lyricsTrackId = '';
+    }
     player.current = track;
     player.loading = true;
     emit();
@@ -278,6 +286,56 @@
       emit();
     }
   }
+
+  VM.toggleLyrics = async () => {
+    const track = player.current;
+    if (!track) { VM.toast('Сначала выберите трек', true); return; }
+    if (player.lyricsOpen) {
+      player.lyricsOpen = false;
+      emit();
+      return;
+    }
+    player.lyricsOpen = true;
+    emit();
+    if (player.lyricsTrackId === track.id && (player.lyricsText || player.lyricsError)) return;
+
+    player.lyricsTrackId = track.id;
+    player.lyricsText = '';
+    player.lyricsError = '';
+    player.lyricsLoading = true;
+    emit();
+    try {
+      const query = encodeURIComponent((track.artist || '') + ' ' + (track.title || ''));
+      const results = await fetchJson('https://lrclib.net/api/search?q=' + query, 15000);
+      if (player.current !== track) return;
+      const normalize = (value) => String(value || '').toLowerCase()
+        .replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^a-zа-я0-9 ]/gi, '').trim();
+      const wantedTitle = normalize(track.title);
+      const wantedArtist = normalize(track.artist);
+      const ranked = (Array.isArray(results) ? results : [])
+        .filter((row) => row && (row.syncedLyrics || row.plainLyrics))
+        .sort((a, b) => {
+          const score = (row) => (normalize(row.trackName) === wantedTitle ? 2 : 0)
+            + (normalize(row.artistName) === wantedArtist ? 2 : 0)
+            + (row.syncedLyrics ? 1 : 0);
+          return score(b) - score(a);
+        });
+      const result = ranked[0];
+      const raw = result && (result.syncedLyrics || result.plainLyrics);
+      if (!raw) throw new Error('Текст песни не найден');
+      player.lyricsText = String(raw).split(/\r?\n/).map((line) => line
+        .replace(/^\[(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/, '')
+        .trim()).filter(Boolean).join('\n');
+    } catch (error) {
+      player.lyricsError = error && error.message === 'Текст песни не найден'
+        ? error.message : 'Не удалось загрузить текст. Проверьте подключение к интернету.';
+    } finally {
+      if (player.current === track) {
+        player.lyricsLoading = false;
+        emit();
+      }
+    }
+  };
 
   VM.playQueue = (tracks, index = 0) => {
     const list = (tracks || []).filter(Boolean);

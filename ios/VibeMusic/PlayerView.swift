@@ -44,6 +44,51 @@ struct PlayerView: View {
         .sheet(item: $shareTrack) { track in
             ShareTrackSheet(track: track).environmentObject(store)
         }
+        .sheet(isPresented: $store.showLyrics) {
+            NavigationStack {
+                Group {
+                    if store.lyricsLoading {
+                        ProgressView("Загружаем текст…")
+                            .tint(store.theme.accentColor)
+                    } else if let error = store.lyricsError {
+                        VStack(spacing: 10) {
+                            Image(systemName: "quote.bubble")
+                                .font(.system(size: 34, weight: .light))
+                                .foregroundColor(store.theme.accentColor)
+                            Text("Текст недоступен")
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundColor(store.theme.textColor)
+                            Text(error)
+                                .font(.system(size: 13))
+                                .foregroundColor(store.theme.mutedColor)
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(24)
+                    } else {
+                        ScrollView {
+                            Text(store.lyricsText)
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundColor(store.theme.textColor)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                                .padding(18)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(store.theme.bgColor)
+                .navigationTitle(store.lyricsTrackTitle)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button("Готово") { store.showLyrics = false }
+                            .foregroundColor(store.theme.accentColor)
+                    }
+                }
+            }
+            .preferredColorScheme(.dark)
+            .presentationDetents([.medium, .large])
+        }
     }
 
     private var background: some View {
@@ -667,7 +712,9 @@ struct DockActionsRow: View {
                 Image(systemName: meta.icon)
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(key == "SPEED" || key == "LYRICS" ? store.theme.accentColor : store.theme.textColor)
-                Text(meta.label)
+                Text(key == "SLEEP" && store.sleepTimerMinutes > 0
+                     ? "Сон \(store.sleepTimerMinutes)м"
+                     : meta.label)
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(store.theme.mutedColor)
                     .lineLimit(1)
@@ -807,7 +854,7 @@ struct HudCanvasView: View {
                     }
                 }
                 hudElement("TIMER_BTN", in: geo.size) {
-                    hudCircle(icon: "timer", active: false) {
+                    hudCircle(icon: "timer", active: store.sleepTimerMinutes > 0) {
                         store.dockAction("SLEEP", onShare: onShare)
                     }
                 }

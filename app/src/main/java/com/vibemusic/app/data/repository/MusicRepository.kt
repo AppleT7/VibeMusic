@@ -236,9 +236,10 @@ class MusicRepository(
                 updated
             }
 
-            // Pass 2: Prefer keeping LOCAL tracks (so MediaStoreScanner never re-imports them!) and non-variation titles
+            // Pass 2: Keep real media ahead of cloud-only metadata. This also protects
+            // exact remote-ID duplicates, not just fuzzy title/artist matches.
             val sorted = cleanedAll.sortedWith(
-                compareByDescending<TrackEntity> { it.source == TrackSource.LOCAL }
+                compareByDescending<TrackEntity> { deduplicationSourcePriority(it.source) }
                     .thenByDescending { !TrackMetadataCleaner.hasVariationTag(it.title) }
                     .thenByDescending { !it.artworkUri.isNullOrBlank() }
                     .thenByDescending { it.isFavorite }
@@ -325,7 +326,12 @@ class MusicRepository(
 
                 var replaceGuessed = false
                 val dupIdx = existingList.indexOfFirst { existing ->
-                    if (artistsCompatible(existing.artist, track.artist)) {
+                    // A cloud-only metadata row is not a local audio file. Never let a
+                    // title/artist similarity merge it with a downloaded/local track:
+                    // mergeAndRemove() may delete the downloaded file that should win.
+                    if (!canFuzzyMergeByMetadata(existing.source, track.source)) {
+                        false
+                    } else if (artistsCompatible(existing.artist, track.artist)) {
                         true
                     } else if (existing.source == TrackSource.LOCAL &&
                         track.source == TrackSource.DOWNLOADED &&

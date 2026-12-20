@@ -279,6 +279,79 @@ class SupabaseClient {
         }
     }
 
+    suspend fun exchangeGoogleOAuthCode(
+        url: String,
+        key: String,
+        authCode: String,
+        codeVerifier: String
+    ): Result<AuthSession> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(authCode.isNotBlank()) { "Google не вернул код авторизации" }
+            require(codeVerifier.isNotBlank()) { "Потерян проверочный код OAuth. Запустите вход ещё раз." }
+            val payload = buildJsonObject {
+                put("auth_code", authCode)
+                put("code_verifier", codeVerifier)
+            }.toString()
+            val tokenRequest = Request.Builder()
+                .url("${base(url)}/auth/v1/token?grant_type=pkce")
+                .auth(key)
+                .post(payload.toRequestBody(jsonMedia))
+                .build()
+            val tokens = obj(execute(tokenRequest))
+            val accessToken = tokens.str("access_token")
+            val refreshToken = tokens.str("refresh_token")
+            require(accessToken.isNotBlank() && refreshToken.isNotBlank()) {
+                "Supabase не вернул сессию Google"
+            }
+
+            val user = tokens["user"]?.jsonObject ?: run {
+                val userRequest = Request.Builder()
+                    .url("${base(url)}/auth/v1/user")
+                    .auth(key, accessToken)
+                    .get()
+                    .build()
+                obj(execute(userRequest))
+            }
+            val uid = user.str("id")
+            require(uid.isNotBlank()) { "Не удалось подтвердить Google-аккаунт" }
+            val email = user.str("email")
+            val metadata = user["user_metadata"]?.jsonObject ?: JsonObject(emptyMap())
+            var profile = fetchProfileById(url, key, accessToken, uid)
+
+            if (profile == null) {
+                val fallbackUsername = email.substringBefore("@").ifBlank { "user_${uid.take(6)}" }
+                val username = metadata.str("username").ifBlank { fallbackUsername }
+                val displayName = metadata.str("display_name")
+                    .ifBlank { metadata.str("full_name").ifBlank { metadata.str("name").ifBlank { username } } }
+                upsertProfile(url, key, accessToken, uid, username, displayName, "", null, true).getOrThrow()
+                profile = fetchProfileById(url, key, accessToken, uid)
+            }
+
+            val fallbackUsername = email.substringBefore("@").ifBlank { "user_${uid.take(6)}" }
+            val username = profile?.str("username").orEmpty().ifBlank {
+                metadata.str("username").ifBlank { fallbackUsername }
+            }
+            AuthSession(
+                userId = uid,
+                publicId = profile?.str("public_id").orEmpty(),
+                email = email,
+                username = username,
+                displayName = profile?.str("display_name").orEmpty().ifBlank {
+                    metadata.str("display_name").ifBlank {
+                        metadata.str("full_name").ifBlank { metadata.str("name").ifBlank { username } }
+                    }
+                },
+                bio = profile?.str("bio").orEmpty(),
+                avatarUrl = profile?.str("avatar_url")?.takeIf { it.startsWith("http") },
+                role = profile?.str("role", "user") ?: "user",
+                verifiedArtistName = profile?.str("verified_artist_name").orEmpty(),
+                accessToken = accessToken,
+                refreshToken = refreshToken,
+                shareListening = profile?.bool("share_listening", true) ?: true
+            )
+        }
+    }
+
     suspend fun refreshSession(url: String, key: String, refreshToken: String): Result<Pair<String, String>> =
         withContext(Dispatchers.IO) {
             runCatching {

@@ -2,6 +2,17 @@ import Combine
 import Foundation
 import UIKit
 
+private struct LRCLibSearchResult: Decodable {
+    let trackName: String?
+    let artistName: String?
+    let syncedLyrics: String?
+    let plainLyrics: String?
+}
+
+private enum LyricsLookupError: Error {
+    case notFound
+}
+
 struct VMToast: Identifiable, Equatable {
     let id = UUID()
     let message: String
@@ -32,6 +43,19 @@ final class AppStore: ObservableObject {
     @Published var theme: VMTheme = VMTheme.fromPreset("VIBEMUSIC")
     @Published var favorites: Set<String> = []
     @Published var toast: VMToast? = nil
+
+    // Sleep timer is independent of the current track and can be changed or cancelled.
+    @Published var sleepTimerMinutes: Int = 0
+    @Published var sleepTimerRemainingSeconds: Int = 0
+    private var sleepTimerTask: Task<Void, Never>?
+
+    // Cross-platform lyrics viewer backed by LRCLIB.
+    @Published var showLyrics: Bool = false
+    @Published var lyricsLoading: Bool = false
+    @Published var lyricsText: String = ""
+    @Published var lyricsError: String? = nil
+    @Published var lyricsTrackTitle: String = ""
+    @Published var lyricsTrackArtist: String = ""
 
     // Device-local collection. These records are never uploaded to the account.
     @Published var favoriteTracks: [VMTrack] = []
@@ -364,6 +388,38 @@ final class AppStore: ObservableObject {
         authStep = nil
         authError = ""
     }
+
+    func googleOAuthURL() -> URL? {
+        do {
+            authError = ""
+            return try api.googleOAuthURL()
+        } catch {
+            authError = error.localizedDescription
+            showToast(error.localizedDescription, isError: true)
+            return nil
+        }
+    }
+
+    func failGoogleOAuth(_ message: String) {
+        let clean = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let readable = clean.isEmpty ? "Не удалось выполнить вход через Google" : clean
+        authError = readable
+        showToast(readable, isError: true)
+        if authStep == nil { authStep = .login }
+    }
+
+    func completeGoogleOAuth(code: String) async {
+        authBusy = true
+        authError = ""
+        defer { authBusy = false }
+        do {
+            profile = try await api.completeGoogleOAuth(code: code)
+            completeLogin()
+        } catch {
+            failGoogleOAuth(error.localizedDescription)
+        }
+    }
+
 
     func restoreAuth() async {
         guard api.isLoggedIn else {
@@ -941,7 +997,7 @@ final class AppStore: ObservableObject {
     func dockAction(_ key: String, onShare: () -> Void) {
         switch key {
         case "LYRICS":
-            showToast("Текст песни для «\(player.current?.title ?? "трека")» пока недоступен")
+            openLyrics()
         case "SPEED":
             player.cycleSpeed()
             showToast("Скорость: \(vmSpeedText(player.speed))")
@@ -950,12 +1006,120 @@ final class AppStore: ObservableObject {
         case "OUTPUT":
             showToast("Вывод звука: наушники / AirPlay через Пункт управления")
         case "SLEEP":
-            showToast("Таймер сна: запустите таймер в приложении «Часы»")
+            cycleSleepTimer()
         case "MORE":
             onShare()
         default:
             break
         }
+    }
+
+    func openLyrics() {
+        guard let track = player.current else {
+            showToast("Сначала выберите трек", isError: true)
+            return
+        }
+        lyricsTrackTitle = track.title
+        lyricsTrackArtist = track.artist
+        lyricsText = ""
+        lyricsError = nil
+        lyricsLoading = true
+        showLyrics = true
+
+        let title = track.title
+        let artist = track.artist
+        Task {
+            defer { lyricsLoading = false }
+            do {
+                var components = URLComponents(string: "https://lrclib.net/api/search")
+                components?.queryItems = [
+                    URLQueryItem(name: "q", value: "\(artist) \(title)")
+                ]
+                guard let url = components?.url else {
+                    throw URLError(.badURL)
+                }
+                var request = URLRequest(url: url)
+                request.setValue("VibeMusic/1.0", forHTTPHeaderField: "User-Agent")
+                request.timeoutInterval = 15
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                    throw URLError(.badServerResponse)
+                }
+                let results = try JSONDecoder().decode([LRCLibSearchResult].self, from: data)
+                let candidates = results.filter {
+                    !($0.syncedLyrics ?? "").isEmpty || !($0.plainLyrics ?? "").isEmpty
+                }
+                let normalizedTitle = title.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+                let normalizedArtist = artist.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+                let chosen = candidates.max { lhs, rhs in
+                    func score(_ item: LRCLibSearchResult) -> Int {
+                        let titleMatch = (item.trackName ?? "").lowercased()
+                            .trimmingCharacters(in: .whitespacesAndNewlines) == normalizedTitle
+                        let artistMatch = (item.artistName ?? "").lowercased()
+                            .trimmingCharacters(in: .whitespacesAndNewlines) == normalizedArtist
+                        return (titleMatch ? 2 : 0) + (artistMatch ? 2 : 0) + ((item.syncedLyrics?.isEmpty == false) ? 1 : 0)
+                    }
+                    return score(lhs) < score(rhs)
+                }
+                guard let raw = chosen?.syncedLyrics ?? chosen?.plainLyrics, !raw.isEmpty else {
+                    throw LyricsLookupError.notFound
+                }
+                lyricsText = raw.replacingOccurrences(
+                    of: "\\[\\d{1,2}:\\d{2}(?:\\.\\d{1,3})?\\]",
+                    with: "",
+                    options: .regularExpression
+                ).trimmingCharacters(in: .whitespacesAndNewlines)
+            } catch LyricsLookupError.notFound {
+                lyricsError = "Текст песни не найден"
+            } catch {
+                lyricsError = "Не удалось загрузить текст. Проверьте подключение к интернету."
+            }
+        }
+    }
+
+    func cycleSleepTimer() {
+        let presets = [0, 15, 30, 60]
+        let current = sleepTimerMinutes
+        let currentIndex = presets.firstIndex(of: current) ?? 0
+        let next = presets[(currentIndex + 1) % presets.count]
+
+        sleepTimerTask?.cancel()
+        sleepTimerTask = nil
+        sleepTimerRemainingSeconds = 0
+        sleepTimerMinutes = next
+
+        guard next > 0 else {
+            showToast("Таймер сна выключен")
+            return
+        }
+
+        let deadline = Date().addingTimeInterval(TimeInterval(next * 60))
+        sleepTimerRemainingSeconds = next * 60
+        showToast("Таймер сна: \(next) мин")
+
+        sleepTimerTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled {
+                let left = max(0, Int(ceil(deadline.timeIntervalSinceNow)))
+                self.sleepTimerRemainingSeconds = left
+                if left == 0 {
+                    self.player.pause()
+                    self.sleepTimerMinutes = 0
+                    self.sleepTimerRemainingSeconds = 0
+                    self.sleepTimerTask = nil
+                    self.showToast("Таймер сна: воспроизведение остановлено")
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
+    }
+
+    func cancelSleepTimer() {
+        sleepTimerTask?.cancel()
+        sleepTimerTask = nil
+        sleepTimerMinutes = 0
+        sleepTimerRemainingSeconds = 0
     }
 
     func resetTheme() {

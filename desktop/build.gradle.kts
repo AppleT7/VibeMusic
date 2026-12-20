@@ -101,7 +101,7 @@ compose.desktop {
             description = "VibeMusic — free music player with cloud accounts, charts, yt-dlp and HUD themes"
             copyright = "© 2026 VibeMusic"
             vendor = "VibeMusic"
-            modules("java.sql", "java.naming", "jdk.unsupported", "java.management", "java.instrument")
+            modules("java.sql", "java.naming", "jdk.unsupported", "java.management", "java.instrument", "jdk.httpserver")
 
             windows {
                 iconFile.set(project.file("src/main/resources/vibemusic.ico"))

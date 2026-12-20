@@ -101,6 +101,16 @@ struct AuthView: View {
             if store.authBusy { LoadingRow() }
 
             Button {
+                guard let url = store.googleOAuthURL() else { return }
+                UIApplication.shared.open(url)
+            } label: {
+                PrimaryButtonLabel(title: "Продолжить с Google", systemImage: "person.crop.circle.badge.checkmark")
+            }
+            .buttonStyle(.bordered)
+            .tint(store.theme.accentColor)
+            .disabled(store.authBusy)
+
+            Button {
                 store.showAuth(.register)
             } label: {
                 Text("Нет аккаунта? Зарегистрироваться")
@@ -135,6 +145,16 @@ struct AuthView: View {
             .disabled(store.authBusy)
 
             if store.authBusy { LoadingRow() }
+
+            Button {
+                guard let url = store.googleOAuthURL() else { return }
+                UIApplication.shared.open(url)
+            } label: {
+                PrimaryButtonLabel(title: "Продолжить с Google", systemImage: "person.crop.circle.badge.checkmark")
+            }
+            .buttonStyle(.bordered)
+            .tint(store.theme.accentColor)
+            .disabled(store.authBusy)
 
             Button {
                 store.showAuth(.login)
@@ -173,6 +193,16 @@ struct AuthView: View {
             .disabled(store.authBusy)
 
             if store.authBusy { LoadingRow() }
+
+            Button {
+                guard let url = store.googleOAuthURL() else { return }
+                UIApplication.shared.open(url)
+            } label: {
+                PrimaryButtonLabel(title: "Продолжить с Google", systemImage: "person.crop.circle.badge.checkmark")
+            }
+            .buttonStyle(.bordered)
+            .tint(store.theme.accentColor)
+            .disabled(store.authBusy)
 
             HStack {
                 Button {
