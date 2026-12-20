@@ -710,6 +710,28 @@
     return saved.favorites.map((track) => track.id).concat(saved.legacyFavoriteIds);
   }
 
+  function equalizerPanel(p) {
+    const frequencies = VM.eqFrequencies || [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+    const isLocal = !!(p.current && String(p.current.streamUrl || '').startsWith('blob:'));
+    const controls = frequencies.map((frequency, index) => {
+      const value = Number(p.eqBands[index]) || 0;
+      const label = frequency >= 1000 ? (frequency / 1000) + 'k' : String(frequency);
+      return '<label class="eq-band"><span>' + label + '</span>' +
+        '<input type="range" min="-12" max="12" step="1" value="' + value + '" data-eq-band="' + index + '" aria-label="Эквалайзер ' + frequency + ' Гц">' +
+        '<output data-eq-value="' + index + '">' + value + ' dB</output></label>';
+    }).join('');
+    return '<section class="lyrics-panel eq-panel">' +
+      '<div class="row wrap" style="justify-content:space-between;align-items:center"><strong>10-полосный эквалайзер</strong>' +
+      '<button class="link-btn" type="button" data-action="player-eq-reset">Сбросить</button></div>' +
+      '<label class="switch eq-enable"><input type="checkbox" data-eq-enabled ' +
+      (p.eqEnabled && isLocal ? 'checked' : '') + (isLocal ? '' : 'disabled') +
+      '><span>Включить обработку звука</span></label>' +
+      '<p class="note">' + (isLocal
+        ? 'Обработка Web Audio применяется к выбранному локальному файлу на этом устройстве.'
+        : 'Потоковые источники не пропускаются через Web Audio из-за ограничений CORS. Выберите импортированный локальный аудиофайл, чтобы применить эквалайзер.') +
+      '</p><div class="eq-bands">' + controls + '</div></section>';
+  }
+
   function playerStandard(cur) {
     const p = VM.player;
     const art = /^https?:/i.test(cur.artworkUrl || '')
@@ -745,8 +767,10 @@
             <button class="btn small" type="button" data-action="player-speed">${esc(String(p.speed))}×</button>
             <button class="btn small" type="button" data-action="player-timer">${VM.state.sleepMinutes === -1 ? 'До конца' : (VM.state.sleepMinutes ? 'Сон ' + VM.state.sleepMinutes + 'м' : 'Таймер сна')}</button>
             <button class="btn small" type="button" data-action="player-lyrics">${p.lyricsOpen ? 'Скрыть текст' : 'Текст песни'}</button>
+            <button class="btn small ${p.eqOpen ? 'primary' : ''}" type="button" data-action="player-eq">10-полосный EQ</button>
           </div>
         </div>
+        ${p.eqOpen ? equalizerPanel(p) : ''}
         ${p.lyricsOpen ? `<section class="lyrics-panel">
           <div class="row wrap" style="justify-content:space-between;align-items:center">
             <strong>Текст песни</strong>
@@ -797,7 +821,7 @@
     pieces.push(wrap('NEXT_BTN', `<button class="icon-btn hud-round" type="button" data-action="player-next" aria-label="Следующий">${icon('next')}</button>`));
     pieces.push(wrap('REPEAT_BTN', `<button class="icon-btn hud-round ${p.repeat !== 'off' ? 'accent' : ''}" type="button" data-action="player-repeat" aria-label="Повтор">${icon('repeat')}</button>`));
     pieces.push(wrap('LYRICS_PILL', `<button class="chip active" type="button" data-action="player-lyrics">${p.lyricsOpen ? 'Скрыть текст' : 'Текст песни'}</button>`));
-    pieces.push(wrap('EQ_BTN', `<button class="chip" type="button" data-action="player-toast" data-msg="10-полосный эквалайзер доступен в Android/Desktop версии">EQ</button>`));
+    pieces.push(wrap('EQ_BTN', `<button class="chip ${p.eqOpen ? 'active' : ''}" type="button" data-action="player-eq">EQ</button>`));
     pieces.push(wrap('SPEED_BTN', `<button class="chip active" type="button" data-action="player-speed">${esc(String(p.speed))}×</button>`));
     pieces.push(wrap('TIMER_BTN', `<button class="chip" type="button" data-action="player-timer">${VM.state.sleepMinutes === -1 ? 'До конца' : (VM.state.sleepMinutes ? 'Сон ' + VM.state.sleepMinutes + 'м' : 'Таймер сна')}</button>`));
     pieces.push(wrap('SHARE_BTN', `<button class="icon-btn hud-round" type="button" data-action="player-share" aria-label="Поделиться">${icon('share')}</button>`));
@@ -808,6 +832,7 @@
         <span class="badge">CUSTOM_HUD</span>
       </div>
       <div class="hud-layer">${pieces.join('')}</div>
+      ${p.eqOpen ? equalizerPanel(p) : ''}
       ${p.lyricsOpen ? `<section class="lyrics-panel lyrics-hud">
         <div class="row wrap" style="justify-content:space-between;align-items:center">
           <strong>Текст песни</strong>
