@@ -256,7 +256,7 @@ fun EqualizerSheet(
                 ) {
                     SharedEqPresets.all.forEach { preset ->
                         FilterChip(
-                            selected = state.dspPresetName == preset.name,
+                            selected = state.dspPresetName == "VibeMusic: ${preset.name}",
                             onClick = { EqualizerManager.applySharedEqPreset(preset) },
                             label = { Text(preset.name) },
                             colors = FilterChipDefaults.filterChipColors(
