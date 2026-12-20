@@ -194,27 +194,16 @@ enum VMAudioEqualizerError: Error {
 }
 
 enum VMAudioEqualizer {
-    /// AVAudioMixInputParameters supports ordinary file-based audio on older
-    /// iOS releases. iOS 27 adds the special track-mix tap for HLS playback.
+    /// The stable AVAudioMixInputParameters tap API supports file-based audio.
+    /// HLS requires newer mix-level AVFoundation APIs that are not in the
+    /// current Xcode SDK, so it remains on the unprocessed AVPlayer path.
     static func makeAudioMix(
         for asset: AVAsset,
         url: URL,
         state: VMAudioEQTapState
     ) async throws -> (mix: AVAudioMix?, message: String?) {
         if url.pathExtension.lowercased() == "m3u8" {
-            guard #available(iOS 27.0, *) else {
-                return (nil, "Для HLS-потоков эквалайзер требует iOS 27 или новее.")
-            }
-            let parameters = AVMutableAudioMixInputParameters()
-            // Route the tap over the complete AVPlayerItem mix, not one track.
-            parameters.trackID = AVAudioMixInputParametersTrackID.mixID.rawValue
-            guard let tap = createTap(for: state, preferredFormat: true) else {
-                throw VMAudioEqualizerError.tapCreationFailed(-1)
-            }
-            parameters.audioTapProcessor = tap
-            let mix = AVMutableAudioMix()
-            mix.inputParameters = [parameters]
-            return (mix, nil)
+            return (nil, "Эквалайзер для HLS-потоков пока недоступен; поток продолжит играть без обработки.")
         }
 
         let tracks = try await asset.loadTracks(withMediaType: .audio)
@@ -223,7 +212,7 @@ enum VMAudioEqualizer {
         var parameters: [AVAudioMixInputParameters] = []
         parameters.reserveCapacity(tracks.count)
         for track in tracks {
-            guard let tap = createTap(for: state, preferredFormat: false) else {
+            guard let tap = createTap(for: state) else {
                 throw VMAudioEqualizerError.tapCreationFailed(-1)
             }
             let input = AVMutableAudioMixInputParameters(track: track)
@@ -236,10 +225,7 @@ enum VMAudioEqualizer {
         return (mix, nil)
     }
 
-    private static func createTap(
-        for state: VMAudioEQTapState,
-        preferredFormat: Bool
-    ) -> MTAudioProcessingTap? {
+    private static func createTap(for state: VMAudioEQTapState) -> MTAudioProcessingTap? {
         let retainedState = Unmanaged.passRetained(state)
         var callbacks = MTAudioProcessingTapCallbacks(
             version: kMTAudioProcessingTapCallbacksVersion_0,
@@ -282,23 +268,12 @@ enum VMAudioEqualizer {
         )
 
         var tap: Unmanaged<MTAudioProcessingTap>?
-        let status: OSStatus
-        if preferredFormat {
-            status = MTAudioProcessingTapCreateWithPreferredFormat(
-                kCFAllocatorDefault,
-                &callbacks,
-                kMTAudioProcessingTapCreationFlag_PreEffects,
-                nil,
-                &tap
-            )
-        } else {
-            status = MTAudioProcessingTapCreate(
-                kCFAllocatorDefault,
-                &callbacks,
-                kMTAudioProcessingTapCreationFlag_PreEffects,
-                &tap
-            )
-        }
+        let status = MTAudioProcessingTapCreate(
+            kCFAllocatorDefault,
+            &callbacks,
+            kMTAudioProcessingTapCreationFlag_PreEffects,
+            &tap
+        )
 
         guard status == noErr, let createdTap = tap?.takeRetainedValue() else {
             retainedState.release()
