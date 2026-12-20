@@ -320,6 +320,8 @@ private fun SignedInAccount(c: AppController, pal: VibePalette) {
 @Composable
 fun SettingsScreen(c: AppController, pal: VibePalette) {
     var downloadDir by remember { mutableStateOf(c.settings.downloadDir) }
+    var confirmBackendReset by remember { mutableStateOf(false) }
+    val backendHost = runCatching { URI(c.settings.supabaseUrl).host }.getOrNull()
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
@@ -352,6 +354,25 @@ fun SettingsScreen(c: AppController, pal: VibePalette) {
 
         GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionTitle("Подключение к серверу VibeMusic", pal)
+                Text(
+                    "Текущий сервер: ${backendHost ?: "не настроен"}",
+                    color = pal.textColor.copy(alpha = 0.75f),
+                    fontSize = 12.sp
+                )
+                Text(
+                    "Сохранённый адрес Supabase может пережить обновление приложения. При ошибках общего чарта или входа можно вернуть сервер, встроенный в эту сборку.",
+                    color = pal.textColor.copy(alpha = 0.55f),
+                    fontSize = 11.sp
+                )
+                ActionButton("Восстановить сервер приложения", pal) {
+                    confirmBackendReset = true
+                }
+            }
+        }
+
+        GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionTitle("Внешний вид и поддержка", pal)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionButton("Кастомизация и HUD-темы", pal, primary = true) { c.navigate("custom") }
@@ -361,6 +382,39 @@ fun SettingsScreen(c: AppController, pal: VibePalette) {
                 Text("VibeMusic Desktop ${AppBuildInfo.version} • Windows (.msi/.exe) и Linux (.deb/.AppImage) собираются из одного Compose Multiplatform модуля.", color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp)
             }
         }
+    }
+
+    if (confirmBackendReset) {
+        AlertDialog(
+            onDismissRequest = { confirmBackendReset = false },
+            containerColor = pal.cardColor,
+            titleContentColor = pal.textColor,
+            textContentColor = pal.textColor,
+            title = { Text("Восстановить сервер VibeMusic?") },
+            text = {
+                Text(
+                    "Локально сохранённый адрес и ключ будут заменены параметрами этой сборки. " +
+                        "Если текущий аккаунт был создан на другом проекте Supabase, после сброса выйдите из него и войдите повторно."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmBackendReset = false
+                        if (c.restoreBundledSupabaseConfig()) {
+                            c.notify("Адрес сервера VibeMusic восстановлен. Перезапустите загрузку общего чарта.")
+                        } else {
+                            c.notify("В этой сборке не настроен сервер Supabase.", true)
+                        }
+                    }
+                ) { Text("Восстановить", color = pal.accentColor, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmBackendReset = false }) {
+                    Text("Отмена", color = pal.mutedColor)
+                }
+            }
+        )
     }
 }
 
