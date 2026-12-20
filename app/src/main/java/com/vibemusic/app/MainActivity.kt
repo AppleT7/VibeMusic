@@ -748,7 +748,7 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
     var lastHandledClipboard by remember { mutableStateOf("") }
     val lifecycleOwner = LocalLifecycleOwner.current
     var lastUpdateCheckElapsedMs by remember { mutableStateOf(0L) }
-    LaunchedEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 val now = SystemClock.elapsedRealtime()
