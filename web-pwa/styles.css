@@ -587,3 +587,13 @@ input[type="color"] { width: 42px; height: 34px; padding: 0; border: 1px solid v
   overflow: auto;
   margin: 0 auto 10px;
 }
+
+/* PWA 10-band equalizer */
+.eq-panel { width: min(100%, 720px); }
+.eq-enable { margin: 12px 0 6px; }
+.eq-bands { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px 8px; margin-top: 14px; }
+.eq-band { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 4px; border-radius: 12px; background: color-mix(in srgb, var(--bg) 58%, var(--card)); }
+.eq-band span { font-size: .68rem; font-weight: 800; }
+.eq-band input { width: 100%; }
+.eq-band output { color: var(--muted); font-size: .62rem; font-variant-numeric: tabular-nums; }
+@media (min-width: 720px) { .eq-bands { grid-template-columns: repeat(10, minmax(0, 1fr)); } }
