@@ -124,8 +124,12 @@
         createdAt: Date.now(),
         blob: file,
       };
-      await runTransaction('readwrite', (store) => store.put(record));
-      imported.push(toTrack(record));
+      try {
+        await runTransaction('readwrite', (store) => store.put(record));
+        imported.push(toTrack(record));
+      } catch (_) {
+        rejected += 1;
+      }
     }
     return { tracks: imported, rejected };
   }
