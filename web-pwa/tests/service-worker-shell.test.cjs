@@ -58,7 +58,8 @@ test('failed shell pre-cache rejects installation instead of activating a partia
 });
 
 test('runtime asset lookups never read partial caches from another worker version', () => {
-  assert.doesNotMatch(serviceWorker, /caches\\.match\\(/);
-  assert.match(serviceWorker, /caches\\.open\\(VERSION\\)[\\s\\S]*?activeCache\\.match\\(/);
-  assert.match(serviceWorker, /caches\\.open\\(VERSION \\+ '-media'\\)[\\s\\S]*?mediaCache\\.match\\(/);
+  assert.doesNotMatch(serviceWorker, /caches\.match\(/);
+  assert.match(serviceWorker, /caches\.open\(VERSION\)[\s\S]*?activeCache\.match\(/);
+  assert.match(serviceWorker, /caches\.open\(VERSION \+ '-media'\)[\s\S]*?mediaCache\.match\(/);
+});
 });
