@@ -773,6 +773,11 @@
         break;
       case 'player-lyrics': await VM.toggleLyrics(); break;
       case 'player-eq': VM.toggleEqualizer(); break;
+      case 'player-eq-preset': {
+        const title = VM.applyEqPreset(t.dataset.preset || '');
+        if (title) VM.toast('Пресет: ' + title);
+        break;
+      }
       case 'player-eq-reset': VM.resetEq(); VM.toast('Эквалайзер сброшен'); break;
       case 'player-speed': VM.cycleSpeed(); break;
       case 'player-timer': cycleSleepTimer(); break;
