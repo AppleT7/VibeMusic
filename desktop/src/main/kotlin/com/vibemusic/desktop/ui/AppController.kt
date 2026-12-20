@@ -785,7 +785,7 @@ class AppController {
                 val raw = selected?.third ?: error("Текст песни не найден")
                 lyricsText = raw.lines().map { line ->
                     line.replace(Regex("^\\[(?:\\d{1,2}:)?\\d{1,2}:\\d{2}(?:[.:]\\d{1,3})?\\]"), "").trim()
-                }.filter { it.isNotBlank() }.joinToString("\\n")
+                }.filter { it.isNotBlank() }.joinToString("\n")
             } catch (error: Exception) {
                 if (queue.getOrNull(queueIndex)?.id == track.id) {
                     lyricsError = error.message?.takeIf { it == "Текст песни не найден" }
@@ -814,6 +814,13 @@ class AppController {
     }
 
     private fun startItem(item: PlayItem) {
+        if (lyricsTrackId.isNotBlank() && lyricsTrackId != item.id) {
+            showLyrics = false
+            lyricsLoading = false
+            lyricsText = ""
+            lyricsError = ""
+            lyricsTrackId = ""
+        }
         prepareJob?.cancel()
         preloadJob?.cancel()
         prepareJob = scope.launch {
