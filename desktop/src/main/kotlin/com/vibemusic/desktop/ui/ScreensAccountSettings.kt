@@ -653,7 +653,7 @@ fun CustomizationScreen(c: AppController, pal: VibePalette) {
                     // 14000 and 16000 Hz, so these values are log-frequency
                     // interpolations of the same target curves used by PWA/iOS.
                     val presets = mapOf(
-                        "Ровный" to List(10) { 0f },
+                        "Ровный" to listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
                         "Бас" to listOf(4f, 2.1f, 0.7f, 0f, 0f, 0f, 0.6f, 1f, 1f, 1f),
                         "Меньше баса" to listOf(-4f, -2.1f, -0.7f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
                         "Вокал" to listOf(-1f, 0.9f, 2.6f, 4f, 4f, 0.8f, -0.6f, -1.6f, -1.8f, -2f),
