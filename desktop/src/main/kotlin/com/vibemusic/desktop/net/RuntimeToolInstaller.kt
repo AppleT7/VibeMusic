@@ -125,7 +125,7 @@ object RuntimeToolInstaller {
         ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
-                val normalized = entry.name.replace('\\\\', '/')
+                val normalized = entry.name.replace('\\\', '/')
                 val segments = normalized.split('/').filter { it.isNotBlank() && it != "." }
                 val binIndex = segments.indexOf("bin")
                 val filename = segments.lastOrNull().orEmpty()
@@ -162,7 +162,7 @@ object RuntimeToolInstaller {
         TarArchiveInputStream(XZCompressorInputStream(BufferedInputStream(FileInputStream(archive)))).use { tar ->
             while (true) {
                 val entry = tar.nextTarEntry ?: break
-                val normalized = entry.name.replace('\\\\', '/')
+                val normalized = entry.name.replace('\\\', '/')
                 if (!entry.isDirectory && normalized.endsWith("/bin/ffmpeg")) {
                     FileOutputStream(destination).use { output -> tar.copyTo(output) }
                     found = true
