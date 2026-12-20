@@ -345,66 +345,122 @@ private fun ChartRow(entry: ChartEntry, c: AppController, pal: VibePalette) {
 @Composable
 fun SearchScreen(c: AppController, pal: VibePalette) {
     var query by remember { mutableStateOf(c.onlineQuery) }
-    var mode by remember { mutableIntStateOf(0) } // 0 all sources, 1 local yt-dlp
+    var mode by remember { mutableIntStateOf(0) }
 
     fun runSearch() {
-        if (query.trim().isBlank()) { c.notify("Введите название трека или исполнителя", true); return }
+        if (query.trim().isBlank()) {
+            c.notify("Введите название трека или исполнителя", true)
+            return
+        }
         c.searchOnline(query, useYtDlp = mode == 1)
     }
 
-    Column(modifier = Modifier.fillMaxSize().padding(22.dp)) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text("Поиск музыки", color = pal.textColor, fontSize = 28.sp, fontWeight = FontWeight.Black)
+            Text(
+                "Находите музыку, слушайте онлайн и сохраняйте доступные для загрузки треки.",
+                color = pal.textColor.copy(alpha = 0.62f), fontSize = 13.sp
+            )
+        }
+
+        GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        label = { Text("Трек, исполнитель или ссылка") },
+                        leadingIcon = { Icon(Icons.Default.Search, null) }
+                    )
+                    ActionButton(
+                        if (c.onlineSearching) "Ищу…" else "Найти",
+                        pal, primary = true, enabled = !c.onlineSearching
+                    ) { runSearch() }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = mode == 0,
+                        onClick = { mode = 0 },
+                        label = { Text("Все источники") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = pal.accentColor,
+                            selectedLabelColor = Color.Black
+                        )
+                    )
+                    FilterChip(
+                        selected = mode == 1,
+                        onClick = { mode = 1 },
+                        label = { Text("YouTube · yt-dlp") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = pal.accentColor,
+                            selectedLabelColor = Color.Black
+                        )
+                    )
+                }
+                Text(
+                    if (mode == 0) "Источники: YouTube Music · YouTube · SoundCloud · iTunes (превью)"
+                    else "Поиск YouTube через локальный yt-dlp",
+                    color = pal.textColor.copy(alpha = 0.58f), fontSize = 11.sp
+                )
+            }
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-                label = { Text("Трек, исполнитель или ссылка") },
-                leadingIcon = { Icon(Icons.Default.Search, null) }
+            Text(
+                if (c.onlineResults.isEmpty()) "Результаты" else "Найдено: ${c.onlineResults.size}",
+                color = pal.textColor, fontSize = 17.sp, fontWeight = FontWeight.Bold
             )
-            ActionButton(if (c.onlineSearching) "Ищу…" else "Найти", pal, primary = true, enabled = !c.onlineSearching) {
-                runSearch()
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = mode == 0,
-                onClick = { mode = 0 },
-                label = { Text("Все источники (YouTube Music, YouTube, SoundCloud, iTunes)") },
-                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
-            )
-            FilterChip(
-                selected = mode == 1,
-                onClick = { mode = 1 },
-                label = { Text("YouTube через yt-dlp (локальный поиск)") },
-                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
+            Text(
+                "Загрузки: ${c.settings.downloadDir}",
+                color = pal.textColor.copy(alpha = 0.5f), fontSize = 11.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(Modifier.height(6.dp))
-        Text("Инструменты: ${c.ytdlp.toolsStatus()} • Папка загрузок: ${c.settings.downloadDir}", color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp)
-        Spacer(Modifier.height(12.dp))
-        if (c.onlineSearching) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+
+        when {
+            c.onlineSearching -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     CircularProgressIndicator(color = pal.accentColor)
-                    Spacer(Modifier.height(10.dp))
-                    Text(if (mode == 0) "Ищу на всех площадках…" else "yt-dlp ищет на YouTube…", color = pal.textColor.copy(alpha = 0.7f))
+                    Text("Ищем совпадения на музыкальных площадках…", color = pal.textColor.copy(alpha = 0.7f))
                 }
             }
-        } else if (c.onlineResults.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Результатов пока нет. Введите запрос и нажмите «Найти».", color = pal.textColor.copy(alpha = 0.5f))
-            }
-        } else {
-            LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(c.onlineResults, key = { it.id }) { track ->
-                    OnlineRow(track, c, pal)
+            c.onlineResults.isEmpty() -> Box(
+                Modifier.fillMaxSize().clip(RoundedCornerShape(pal.cardRadius.dp))
+                    .background(pal.cardColor.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.LibraryMusic, null, tint = pal.accentColor, modifier = Modifier.size(46.dp))
+                    Text("Начните с поиска", color = pal.textColor, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(
+                        "Введите название песни или имя исполнителя. Результаты появятся здесь.",
+                        color = pal.textColor.copy(alpha = 0.58f), fontSize = 12.sp
+                    )
                 }
+            }
+            else -> LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(c.onlineResults, key = { it.id }) { track -> OnlineRow(track, c, pal) }
             }
         }
     }
