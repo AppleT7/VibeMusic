@@ -97,6 +97,7 @@ jobs:
           python3 scripts/check_staging_build_isolation.py
           python3 scripts/check_ios_equalizer_integration.py
           python3 scripts/check_desktop_backend_reset.py
+          python3 scripts/check_desktop_community_diagnostics.py
 
   ios:
     name: iOS · simulator build
