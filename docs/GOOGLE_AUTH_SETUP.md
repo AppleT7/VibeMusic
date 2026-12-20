@@ -19,9 +19,9 @@ Open **Authentication → URL Configuration → Redirect URLs** and allow these 
 
 - Web/PWA (GitHub Pages): `https://applet7.github.io/VibeMusic/`
 - Android and iOS deep link: `vibemusic://auth/callback`
-- Windows/Linux/macOS Desktop loopback callback: `http://127.0.0.1:43821/auth/callback`
+- Windows/Linux/macOS Desktop loopback callbacks: `http://127.0.0.1:43821/auth/callback/**`
 
-The PWA generates its actual same-origin redirect at runtime, beneath `https://applet7.github.io/VibeMusic/`. The Desktop app binds only to loopback and accepts the callback from the local machine. The iOS app receives a one-time authorization code through its registered `vibemusic://auth/callback` URL scheme.
+The PWA generates its actual same-origin redirect at runtime, beneath `https://applet7.github.io/VibeMusic/`. The Desktop app binds only to loopback and generates a fresh, unguessable callback path for each login attempt; the `**` wildcard is required for those one-time paths. The iOS app receives a one-time authorization code through its registered `vibemusic://auth/callback` URL scheme.
 
 ## 3. Client authentication flows
 
