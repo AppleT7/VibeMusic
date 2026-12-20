@@ -179,8 +179,13 @@ final class PlayerService: NSObject, ObservableObject {
                     gains: equalizerBands,
                     enabled: equalizerEnabled
                 )
-                // Track selection may change while AVFoundation loads its audio tracks.
+                // Track selection or EQ controls may change while AVFoundation
+                // loads the asset. Discard stale selections and apply the
+                // latest user settings to every newly-created tap before attach.
                 guard let selected = current, selected.id == track.id else { return }
+                equalizer.states.forEach {
+                    $0.update(gains: equalizerBands, enabled: equalizerEnabled)
+                }
                 item.audioMix = equalizer.mix
                 activeEqualizerStates = equalizer.mix == nil ? [] : equalizer.states
                 equalizerMessage = equalizer.message
