@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.vibemusic.desktop.audio.DesktopAudioEngine
+import com.vibemusic.desktop.core.AppBuildInfo
 import com.vibemusic.desktop.core.AuthSession
 import com.vibemusic.desktop.core.ChartEntry
 import com.vibemusic.desktop.core.ChatMessage
