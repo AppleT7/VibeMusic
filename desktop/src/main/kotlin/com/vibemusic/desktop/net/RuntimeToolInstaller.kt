@@ -1,6 +1,11 @@
 package com.vibemusic.desktop.net
 
 import com.vibemusic.desktop.core.DesktopAppPaths
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -77,11 +82,9 @@ object RuntimeToolInstaller {
             os.contains("linux") -> "yt-dlp_linux"
             else -> error("Автоматическая установка yt-dlp пока не поддерживает эту систему: $os / $arch")
         }
-        val release = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/"
-        val manifest = downloadText(release + "SHA2-256SUMS", 256 * 1024)
-        val checksum = checksumFor(manifest, asset)
+        val (downloadUrl, checksum) = githubReleaseAsset("yt-dlp/yt-dlp", "latest", asset)
         val destination = File(binDir, if (os.contains("win")) "yt-dlp.exe" else "yt-dlp")
-        downloadVerified(release + asset, destination, checksum, 70L * 1024L * 1024L)
+        downloadVerified(downloadUrl, destination, checksum, 70L * 1024L * 1024L)
         if (!os.contains("win")) destination.setExecutable(true, false)
         verifyExecutable(destination, "--version")
         return destination
@@ -100,12 +103,10 @@ object RuntimeToolInstaller {
             os.contains("linux") -> "ffmpeg-master-latest-linux64-lgpl.tar.xz"
             else -> error("Автоматическая установка FFmpeg пока не поддерживает эту систему: $os / $arch")
         }
-        val release = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/"
-        val manifest = downloadText(release + "checksums.sha256", 512 * 1024)
-        val checksum = checksumFor(manifest, archiveName)
+        val (downloadUrl, checksum) = githubReleaseAsset("FFmpeg-Builds/FFmpeg-Builds", "tags/latest", archiveName)
         val archive = File(DesktopAppPaths.toolsDir, archiveName)
-        val max = if (windows) 120L * 1024L * 1024L else 90L * 1024L * 1024L
-        downloadVerified(release + archiveName, archive, checksum, max)
+        val max = if (windows) 140L * 1024L * 1024L else 110L * 1024L * 1024L
+        downloadVerified(downloadUrl, archive, checksum, max)
 
         val destination = File(binDir, if (windows) "ffmpeg.exe" else "ffmpeg")
         if (windows) extractWindowsFfmpeg(archive) else extractUnixFfmpeg(archive, destination)
@@ -173,6 +174,23 @@ object RuntimeToolInstaller {
         check(found && destination.isFile && destination.length() > 1024L) {
             "В архиве FFmpeg не найден исполняемый файл"
         }
+    }
+
+    private fun githubReleaseAsset(repository: String, release: String, name: String): Pair<String, String> {
+        val endpoint = "https://api.github.com/repos/$repository/releases/$release"
+        val body = downloadText(endpoint, 2 * 1024 * 1024)
+        val root = Json.parseToJsonElement(body).jsonObject
+        val assets = root["assets"]?.jsonArray ?: error("GitHub release не содержит списка файлов: $repository")
+        val asset = assets.firstOrNull { entry ->
+            entry.jsonObject["name"]?.jsonPrimitive?.contentOrNull == name
+        }?.jsonObject ?: error("В официальном релизе $repository не найден файл $name")
+        val url = asset["browser_download_url"]?.jsonPrimitive?.contentOrNull
+            ?.takeIf { it.startsWith("https://github.com/") }
+            ?: error("GitHub не вернул безопасную ссылку для $name")
+        val digest = asset["digest"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val match = Regex("^sha256:([0-9a-fA-F]{64})$").matchEntire(digest)
+            ?: error("GitHub не предоставил SHA-256 для $name")
+        return url to match.groupValues[1]
     }
 
     private fun checksumFor(manifest: String, asset: String): String {
