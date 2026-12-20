@@ -22,4 +22,11 @@ class TrackDeduplicationPolicyTest {
         assertTrue(canFuzzyMergeByMetadata(TrackSource.DOWNLOADED, TrackSource.LOCAL))
         assertTrue(canFuzzyMergeByMetadata(TrackSource.DOWNLOADED, TrackSource.DOWNLOADED))
     }
+    @Test
+    fun playableSourcesAlwaysOutrankSyncedMetadataForExactDuplicates() {
+        assertTrue(deduplicationSourcePriority(TrackSource.LOCAL) > deduplicationSourcePriority(TrackSource.SYNCED))
+        assertTrue(deduplicationSourcePriority(TrackSource.DOWNLOADED) > deduplicationSourcePriority(TrackSource.SYNCED))
+        assertTrue(deduplicationSourcePriority(TrackSource.LOCAL) > deduplicationSourcePriority(TrackSource.DOWNLOADED))
+    }
+
 }
