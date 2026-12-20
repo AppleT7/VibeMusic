@@ -1,6 +1,7 @@
 package com.vibemusic.desktop.net
 
 import com.vibemusic.desktop.core.AppBuildInfo
+import com.vibemusic.desktop.core.DesktopAppPaths
 import com.vibemusic.desktop.core.OnlineTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -27,6 +28,7 @@ class YtDlpService {
                 add(File(it, exe))
             }
             add(File("resources/bin/$exe"))
+            add(File(DesktopAppPaths.toolsDir, "bin/$exe"))
             add(File("resources/$exe"))
             // Dev convenience: repo-level tools
             add(File("../tools/$exe"))
@@ -50,6 +52,7 @@ class YtDlpService {
                 add(File(it, exe))
             }
             add(File("resources/bin/$exe"))
+            add(File(DesktopAppPaths.toolsDir, "bin/$exe"))
         }
         candidates.firstOrNull { it.exists() }?.let { return it }
         System.getenv("PATH").orEmpty().split(File.pathSeparatorChar).forEach { dir ->
@@ -60,14 +63,14 @@ class YtDlpService {
     }
 
     fun toolsStatus(): String {
-        val yt = findYtDlp()?.let { "yt-dlp: ${it.name}" } ?: "yt-dlp: не найден"
-        val ff = findFfmpeg()?.let { "ffmpeg: ${it.name}" } ?: "ffmpeg: не найден"
+        val yt = findYtDlp()?.let { "yt-dlp: ${it.name}" } ?: "yt-dlp: установится автоматически при первом использовании"
+        val ff = findFfmpeg()?.let { "ffmpeg: ${it.name}" } ?: "ffmpeg: не нужен для исходных форматов; установится для MP3"
         return "$yt • $ff"
     }
 
     suspend fun search(query: String, limit: Int = 12): Result<List<OnlineTrack>> = withContext(Dispatchers.IO) {
         runCatching {
-            val tool = findYtDlp() ?: error("yt-dlp не найден. Установите yt-dlp или положите его в resources/bin")
+            val tool = findYtDlp() ?: RuntimeToolInstaller.ensureYtDlp()
             val args = listOf(
                 tool.absolutePath,
                 "ytsearch${limit.coerceIn(1, 25)}:${query.trim()}",
@@ -113,7 +116,7 @@ class YtDlpService {
 
     suspend fun resolveStreamUrl(webpageUrl: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val tool = findYtDlp() ?: error("yt-dlp не найден")
+            val tool = findYtDlp() ?: RuntimeToolInstaller.ensureYtDlp()
             val args = listOf(
                 tool.absolutePath,
                 "--no-warnings",
