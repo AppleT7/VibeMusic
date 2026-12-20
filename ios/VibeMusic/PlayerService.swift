@@ -120,6 +120,27 @@ final class PlayerService: NSObject, ObservableObject {
         playQueue([track], startAt: 0)
     }
 
+    func removeTrackFromQueue(id: String) {
+        guard let removedIndex = queue.firstIndex(where: { $0.id == id }) else { return }
+        let wasCurrent = current?.id == id
+        queue.remove(at: removedIndex)
+
+        if wasCurrent {
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+            current = nil
+            isLoading = false
+            isPlaying = false
+            currentTime = 0
+            duration = 0
+            index = queue.isEmpty ? -1 : min(removedIndex, queue.count - 1)
+            updateNowPlayingInfo()
+            onTrackChanged?(nil)
+        } else if removedIndex < index {
+            index -= 1
+        }
+    }
+
     func playIndex(_ target: Int, autoplay: Bool = true) async {
         guard target >= 0, target < queue.count else { return }
         index = target
