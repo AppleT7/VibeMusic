@@ -62,20 +62,22 @@ jobs:
             fi
           } > local.properties
 
-      - name: Build Signed Release or Debug Android APK
+      - name: Build signed Android release APK (preserve upgrade signature)
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
-          if [ -n "${{ secrets.SIGNING_KEYSTORE_BASE64 }}" ]; then
-            echo "${{ secrets.SIGNING_KEYSTORE_BASE64 }}" | base64 -d > vibemusic-release.jks
-            export SIGNING_KEYSTORE_PATH="vibemusic-release.jks"
-            export SIGNING_STORE_PASSWORD="${{ secrets.SIGNING_STORE_PASSWORD }}"
-            export SIGNING_KEY_ALIAS="${{ secrets.SIGNING_KEY_ALIAS }}"
-            export SIGNING_KEY_PASSWORD="${{ secrets.SIGNING_KEY_PASSWORD }}"
-            gradle assembleRelease --no-daemon
-            cp app/build/outputs/apk/release/app-release.apk VibeMusic-Android.apk
-          else
-            gradle assembleDebug --no-daemon
-            cp app/build/outputs/apk/debug/app-debug.apk VibeMusic-Android.apk
+          set -euo pipefail
+          if [ -z "$SIGNING_KEYSTORE_BASE64" ] || [ -z "$SIGNING_STORE_PASSWORD" ] || [ -z "$SIGNING_KEY_ALIAS" ]; then
+            echo "::error::Stable Android release signing is required. Refusing to publish an APK that cannot update existing installations."
+            exit 1
           fi
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 -d > vibemusic-release.jks
+          export SIGNING_KEYSTORE_PATH="$PWD/vibemusic-release.jks"
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk VibeMusic-Android.apk
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v7
