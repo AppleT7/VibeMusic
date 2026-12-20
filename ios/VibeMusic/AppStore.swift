@@ -690,9 +690,25 @@ final class AppStore: ObservableObject {
                 if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                     throw vmError("Скачивание завершилось с HTTP \(http.statusCode)")
                 }
-                let ext = url.pathExtension.lowercased()
-                let allowed = Set(["mp3", "m4a", "aac", "wav", "aif", "aiff", "caf"])
-                guard allowed.contains(ext) else { throw vmError("Источник вернул неподдерживаемый аудиоформат") }
+                let allowed = Set(["mp3", "m4a", "aac", "wav", "aif", "aiff", "caf", "flac"])
+                let responseExtension = response.suggestedFilename?
+                    .split(separator: ".").last.map(String.init)?.lowercased()
+                let urlExtension = url.pathExtension.lowercased()
+                let mime = response.mimeType?.lowercased() ?? ""
+                let mimeExtension: String
+                switch mime {
+                case "audio/mpeg", "audio/mp3": mimeExtension = "mp3"
+                case "audio/mp4", "audio/x-m4a": mimeExtension = "m4a"
+                case "audio/aac": mimeExtension = "aac"
+                case "audio/wav", "audio/x-wav", "audio/wave": mimeExtension = "wav"
+                case "audio/aiff", "audio/x-aiff": mimeExtension = "aiff"
+                case "audio/flac", "audio/x-flac": mimeExtension = "flac"
+                default: mimeExtension = ""
+                }
+                let ext = [responseExtension, urlExtension, mimeExtension]
+                    .compactMap { $0 }
+                    .first(where: { allowed.contains($0) }) ?? ""
+                guard !ext.isEmpty else { throw vmError("Источник вернул неизвестный или неподдерживаемый аудиоформат") }
                 let values = try temporaryURL.resourceValues(forKeys: [.fileSizeKey])
                 guard (values.fileSize ?? 0) > 0, (values.fileSize ?? 0) <= 500 * 1024 * 1024 else {
                     throw vmError("Файл пустой или превышает 500 МБ")
@@ -753,7 +769,7 @@ final class AppStore: ObservableObject {
     /// are never sent through the collection-sync outbox.
     @discardableResult
     func importLocalAudioFiles(_ urls: [URL]) async -> Int {
-        let supportedExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "caf"]
+        let supportedExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "caf", "flac"]
         var imported: [VMTrack] = []
         var failures = 0
 
