@@ -50,7 +50,7 @@ test('PWA shell cache changes when discovery client code changes', () => {
 
 test('PWA resolves SoundCloud tracks on demand and never substitutes unrelated iTunes previews', () => {
   assert.match(music, /action: 'resolve', provider: 'soundcloud'/);
-  assert.doesNotMatch(music, /searchItunes\\(track\\.title/);
+  assert.equal(music.includes('searchItunes(track.title'), false);
   assert.doesNotMatch(app, /Мульти-поиск временно недоступен; показан резервный каталог iTunes/);
   assert.match(edge, /resolveSoundCloudTrack/);
   assert.match(edge, /displayTitle/);
