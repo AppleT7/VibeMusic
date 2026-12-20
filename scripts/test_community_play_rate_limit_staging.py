@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the real staging PostgREST pre-request hook without touching a track."""
+"""Exercise the real staging PostgREST hook and prove it returns HTTP 429."""
 
 from __future__ import annotations
 
@@ -32,7 +32,11 @@ def main() -> int:
     if not ANON_KEY.startswith("sb_publishable_"):
         headers["Authorization"] = f"Bearer {ANON_KEY}"
 
-    for attempt in range(1, 3):
+    blocked_at = None
+    # The 61st request must be rejected for a fresh guest bucket. If the
+    # runner's egress IP was already used by an earlier attempt, an earlier
+    # 429 is also valid evidence that the actual HTTP hook is active.
+    for attempt in range(1, 62):
         request = urllib.request.Request(url, data=payload, headers=headers, method="POST")
         try:
             with urllib.request.urlopen(request, timeout=20) as response:
@@ -42,7 +46,10 @@ def main() -> int:
                 if body and json.loads(body) is not None:
                     raise RuntimeError("nonexistent track unexpectedly returned a counter value")
         except urllib.error.HTTPError as error:
-            # Do not print request headers or credentials.
+            # Do not print request headers, response bodies, or credentials.
+            if error.code == 429:
+                blocked_at = attempt
+                break
             raise SystemExit(
                 f"Staging community play-count smoke test failed on request {attempt}: "
                 f"HTTP {error.code}"
@@ -53,7 +60,10 @@ def main() -> int:
                 f"{type(error).__name__}"
             ) from None
 
-    print("Staging PostgREST rate-limit smoke test passed (2 guest requests, no track rows changed)")
+    if blocked_at is None:
+        raise SystemExit("Staging rate limiter did not return HTTP 429 within 61 guest requests")
+
+    print(f"Staging PostgREST rate-limit smoke test passed (HTTP 429 on guest request {blocked_at}; no track rows changed)")
     return 0
 
 
