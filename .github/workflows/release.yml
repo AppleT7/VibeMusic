@@ -140,8 +140,9 @@ jobs:
           $ytRelease = Invoke-RestMethod -Uri "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest" -Headers @{ "Accept" = "application/vnd.github+json"; "User-Agent" = "VibeMusic" }
           $ytAsset = $ytRelease.assets | Where-Object { $_.name -eq "yt-dlp.exe" } | Select-Object -First 1
           if (-not $ytAsset) { throw "Official yt-dlp release does not publish yt-dlp.exe" }
-          if ($ytAsset.digest -notmatch '^sha256:([0-9a-fA-F]{64})$') { throw "GitHub API did not provide a valid yt-dlp.exe SHA-256 digest" }
-          $ytExpected = $Matches[1]
+          $ytDigestMatch = [regex]::Match([string]$ytAsset.digest, "^sha256:([0-9a-fA-F]{64})$")
+          if (-not $ytDigestMatch.Success) { throw 'GitHub API did not provide a valid yt-dlp.exe SHA-256 digest' }
+          $ytExpected = $ytDigestMatch.Groups[1].Value
           Invoke-WebRequest -Uri $ytAsset.browser_download_url -OutFile "desktop/resources/bin/yt-dlp.exe"
           $ytActual = (Get-FileHash "desktop/resources/bin/yt-dlp.exe" -Algorithm SHA256).Hash
           if ($ytActual -ne $ytExpected) { throw "yt-dlp.exe SHA-256 mismatch" }
@@ -151,8 +152,9 @@ jobs:
           $ffAssetName = "ffmpeg-master-latest-win64-lgpl-shared.zip"
           $ffAsset = $ffRelease.assets | Where-Object { $_.name -eq $ffAssetName } | Select-Object -First 1
           if (-not $ffAsset) { throw "Official FFmpeg LGPL Windows archive is missing" }
-          if ($ffAsset.digest -notmatch '^sha256:([0-9a-fA-F]{64})$') { throw "GitHub API did not provide a valid FFmpeg SHA-256 digest" }
-          $ffExpected = $Matches[1]
+          $ffDigestMatch = [regex]::Match([string]$ffAsset.digest, "^sha256:([0-9a-fA-F]{64})$")
+          if (-not $ffDigestMatch.Success) { throw 'GitHub API did not provide a valid FFmpeg SHA-256 digest' }
+          $ffExpected = $ffDigestMatch.Groups[1].Value
           Invoke-WebRequest -Uri $ffAsset.browser_download_url -OutFile "ffmpeg.zip"
           $ffActual = (Get-FileHash "ffmpeg.zip" -Algorithm SHA256).Hash
           if ($ffActual -ne $ffExpected) { throw "FFmpeg archive SHA-256 mismatch" }
