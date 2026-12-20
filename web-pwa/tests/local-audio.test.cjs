@@ -46,7 +46,7 @@ test('local audio identity survives collection snapshots without persisting blob
 });
 
 test('local audio collection references are restored from IndexedDB and never queued for cloud sync', () => {
-  assert.match(app, /localTrack\.localFileId === item\.localFileId/);
+  assert.match(app, /local\.localFileId === item\.localFileId/);
   assert.match(app, /VM\.collection\.removeLocalTrackReferences\(track\.id, id\)/);
   const sync = read('web-pwa/js/collection-sync.js');
   assert.match(sync, /mutation\.track\.localFileId/);
@@ -68,7 +68,7 @@ test('local audio IDs survive favorites and playlist snapshots without blob URLs
   assert.match(collectionSource, /localFileId:/);
   assert.match(collectionSource, /removeLocalTrackReferences/);
   assert.match(collectionSource, /return changed \? persist\(\) : false/);
-  assert.match(appSource, /localTrack\.localFileId === item\.localFileId/);
+  assert.match(appSource, /local\.localFileId === item\.localFileId/);
   assert.match(appSource, /VM\.collection\.removeLocalTrackReferences\(track\.id, id\)/);
   assert.match(syncSource, /mutation\.track\.localFileId/);
   assert.match(syncSource, /mutation\.item\.localFileId/);
