@@ -8,7 +8,7 @@ const CORS = {
   "Vary": "Origin"
 };
 const JSON_HEADERS = { ...CORS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" };
-const RATE = new Map();
+const RATE = new Map<string, number[]>();
 let cachedSoundCloudClientId = "";
 let soundCloudClientIdExpiresAt = 0;
 
