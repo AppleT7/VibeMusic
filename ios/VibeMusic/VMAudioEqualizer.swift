@@ -206,8 +206,8 @@ enum VMAudioEqualizer {
                 return (nil, "Для HLS-потоков эквалайзер требует iOS 27 или новее.")
             }
             let parameters = AVMutableAudioMixInputParameters()
-            // AVAudioMixInputParametersTrackMixID is defined by Apple as 0.
-            parameters.trackID = 0
+            // Route the tap over the complete AVPlayerItem mix, not one track.
+            parameters.trackID = AVAudioMixInputParametersTrackID.mixID.rawValue
             guard let tap = createTap(for: state, preferredFormat: true) else {
                 throw VMAudioEqualizerError.tapCreationFailed(-1)
             }
