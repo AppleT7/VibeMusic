@@ -374,7 +374,7 @@ object EqualizerManager {
                 if (effect.strengthSupported) effect.setStrength(0)
             }
 
-            currentDspPresetName = preset.name
+            currentDspPresetName = "VibeMusic: ${preset.name}"
             refreshState(eq, presetOverride = -1)
             persistGlobalToPrefs()
         }
