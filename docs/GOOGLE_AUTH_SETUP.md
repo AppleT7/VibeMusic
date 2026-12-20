@@ -25,8 +25,8 @@ The PWA generates its actual same-origin redirect at runtime, beneath `https://a
 
 ## 3. Client authentication flows
 
-- Android prefers the native Google Credential Manager ID-token flow with a nonce. Its browser fallback retains the existing `vibemusic://auth/callback` route.
-- iOS, Desktop and PWA use the Supabase PKCE authorization-code flow. They exchange the one-time code with the verifier generated on that device/browser; the access and refresh tokens are not placed in the callback URL.
+- Android prefers the native Google Credential Manager ID-token flow with a nonce. If native sign-in is unavailable, the browser fallback uses PKCE and exchanges a one-time authorization code through the same `vibemusic://auth/callback` route; the callback does not carry access or refresh tokens.
+- Android browser fallback, iOS, Desktop and PWA use the Supabase PKCE authorization-code flow. They exchange the one-time code with the verifier generated and stored locally for that login attempt; the access and refresh tokens are not placed in the callback URL.
 - Email/password plus the existing email confirmation/2FA flow remains available.
 
 ## 4. Verify after configuration
