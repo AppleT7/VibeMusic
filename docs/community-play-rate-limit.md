@@ -165,9 +165,13 @@ production (using only the public anon key and a nonexistent UUID):
 SUPABASE_URL=https://vzipjvkubxqrnwjslaux.supabase.co SUPABASE_ANON_KEY='...' python3 scripts/test_community_play_rate_limit_staging.py
 ```
 
-The smoke test requires the first guest request to succeed, then verifies
-that request 61 returns the expected HTTP 429 with PostgREST `PT429`. It
-does not change any track row. Only after these production checks pass should
+The HTTP smoke test uses a nonexistent track UUID and checks for the real
+PostgREST `PT429` response. When the runner's trusted-IP bucket is fresh, the
+61st request is expected to be rejected. Because the limits use fixed
+five-minute UTC buckets, a test may cross a bucket boundary mid-run; in that
+case it continues up to request 122 (still below the 300/hour guest cap) so it
+can reach 61 requests within the new bucket. A previously exhausted runner
+may be rejected on its first request. The test does not change any track row. Only after these production checks pass should
 PR #34 be merged and the PWA deployment allowed to publish.
 
 Do not run an ordinary `supabase db push` before the history repair or when
