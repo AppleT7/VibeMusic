@@ -483,6 +483,10 @@ class SocialRepository(private val appContext: Context) {
         }
     }
 
+    fun cancelGoogleOAuthAttempt() {
+        prefs.clearGoogleOAuthVerifier()
+    }
+
     suspend fun signOut() {
         prefs.signOut()
     }
