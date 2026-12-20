@@ -55,3 +55,12 @@ test('PWA resolves SoundCloud tracks on demand and never substitutes unrelated i
   assert.match(edge, /resolveSoundCloudTrack/);
   assert.match(edge, /displayTitle/);
 });
+
+test('PWA bulk playback includes unresolved SoundCloud results for lazy resolution', () => {
+  assert.match(app, /state\.search\.items\.filter\(\(item\) => item\.streamUrl \|\| item\.provider === 'soundcloud'\)/);
+});
+
+test('SoundCloud resolver exposes only progressive streams to the HTML audio player', () => {
+  assert.match(edge, /t\?\.format\?\.protocol === "progressive"/);
+  assert.doesNotMatch(edge, /candidates = transcodings\.filter\([\s\S]{0,180}\.sort\(/);
+});
