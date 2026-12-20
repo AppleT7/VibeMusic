@@ -720,9 +720,14 @@
         '<input type="range" min="-12" max="12" step="1" value="' + value + '" data-eq-band="' + index + '" aria-label="Эквалайзер ' + frequency + ' Гц">' +
         '<output data-eq-value="' + index + '">' + value + ' dB</output></label>';
     }).join('');
+    const presets = (VM.eqPresets || []).map((preset) =>
+      '<button class="eq-preset-btn" type="button" data-action="player-eq-preset" data-preset="' + esc(preset.key) + '">' +
+      esc(preset.title) + '</button>'
+    ).join('');
     return '<section class="lyrics-panel eq-panel">' +
       '<div class="row wrap" style="justify-content:space-between;align-items:center"><strong>10-полосный эквалайзер</strong>' +
       '<button class="link-btn" type="button" data-action="player-eq-reset">Сбросить</button></div>' +
+      '<div class="eq-presets" aria-label="Готовые настройки эквалайзера">' + presets + '</div>' +
       '<label class="switch eq-enable"><input type="checkbox" data-eq-enabled ' +
       (p.eqEnabled && isLocal ? 'checked' : '') + (isLocal ? '' : 'disabled') +
       '><span>Включить обработку звука</span></label>' +
