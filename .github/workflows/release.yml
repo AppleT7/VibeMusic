@@ -160,7 +160,7 @@ jobs:
           $ffmpegFiles | Copy-Item -Destination "desktop/resources/bin" -Force
 
           # Official VideoLAN portable ZIP + its published SHA-256 sidecar.
-          $vlcBase = "https://get.videolan.org/vlc/last/win64/"
+          $vlcBase = "https://get.videolan.org/vlc/3.0.24/win64/"
           $vlcAsset = "vlc-3.0.24-win64.zip"
           $vlcManifest = (Invoke-WebRequest -Uri ($vlcBase + $vlcAsset + ".sha256") -UseBasicParsing).Content
           $vlcExpected = [regex]::Match($vlcManifest, '[0-9a-fA-F]{64}').Value
