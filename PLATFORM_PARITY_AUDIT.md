@@ -21,12 +21,12 @@ This section supersedes stale capability statements in the 2026-12-19 baseline b
 
 | Capability | Android | Desktop | PWA | iOS |
 |---|---|---|---|---|
-| 10-band equalizer | Present | Present | Not implemented | Not implemented |
+| 10-band equalizer | Present | Present | Present for imported local audio | Present for supported file-based audio; HLS streams play unprocessed |
 | Online download/offline pack manager | Present | Partial | No provider-download manager; imported files are offline | No provider-download manager; imported files are offline |
 | Local file discovery | MediaStore | Folder scanner | User-selected files | User-selected files |
 | Ambient mixer, car mode, Wi-Fi transfer, Vibe Jam, ringtone trimming, duplicate cleanup | Present | Not implemented | Not implemented | Not implemented |
 
-The equalizer is intentionally not represented by placeholder controls on PWA/iOS. Any future DSP implementation must preserve normal playback for cross-origin/streamed audio and be tested against background playback before release.
+The equalizer is implemented on all four clients, with different DSP boundaries: Android and Desktop apply it in their player pipelines; iOS uses AVAudioMix audio taps for supported file-based assets and explicitly leaves HLS (`.m3u8`) streams unprocessed; PWA routes imported local audio through Web Audio and disables processing for remote streams that cannot be handled safely under browser CORS rules. These are real capability limits, not placeholder controls. Any expansion to streamed sources must preserve normal playback when DSP is unavailable.
 
 ### Production Supabase verification
 

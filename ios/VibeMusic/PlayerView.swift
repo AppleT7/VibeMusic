@@ -19,7 +19,6 @@ struct PlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var shareTrack: VMTrack? = nil
     @State private var showQueue = false
-    @State private var showEqualizer = false
 
     private var playing: Bool { store.player.isPlaying && !store.player.isLoading }
 
@@ -45,7 +44,7 @@ struct PlayerView: View {
         .sheet(item: $shareTrack) { track in
             ShareTrackSheet(track: track).environmentObject(store)
         }
-        .sheet(isPresented: $showEqualizer) {
+        .sheet(isPresented: $store.showEqualizer) {
             VMAudioEqualizerSheet().environmentObject(store)
         }
         .sheet(isPresented: $store.showLyrics) {
@@ -148,7 +147,7 @@ struct PlayerView: View {
             Spacer()
 
             Button {
-                showEqualizer = true
+                store.showEqualizer = true
             } label: {
                 Image(systemName: "slider.horizontal.3")
                     .font(.system(size: 15, weight: .bold))
@@ -728,7 +727,7 @@ struct DockActionsRow: View {
             VStack(spacing: 4) {
                 Image(systemName: meta.icon)
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(key == "SPEED" || key == "LYRICS" ? store.theme.accentColor : store.theme.textColor)
+                    .foregroundColor(key == "SPEED" || key == "LYRICS" || (key == "EQUALIZER" && store.player.equalizerEnabled) ? store.theme.accentColor : store.theme.textColor)
                 Text(store.sleepTimerStopAtEndOfTrack
                      ? "До конца"
                      : (key == "SLEEP" && store.sleepTimerMinutes > 0
@@ -863,7 +862,7 @@ struct HudCanvasView: View {
                     }
                 }
                 hudElement("EQ_BTN", in: geo.size) {
-                    hudCircle(icon: "slider.vertical.3", active: false) {
+                    hudCircle(icon: "slider.vertical.3", active: store.player.equalizerEnabled) {
                         store.dockAction("EQUALIZER", onShare: onShare)
                     }
                 }

@@ -53,6 +53,7 @@ final class AppStore: ObservableObject {
 
     // Cross-platform lyrics viewer backed by LRCLIB.
     @Published var showLyrics: Bool = false
+    @Published var showEqualizer: Bool = false
     @Published var lyricsLoading: Bool = false
     @Published var lyricsText: String = ""
     @Published var lyricsError: String? = nil
@@ -69,6 +70,7 @@ final class AppStore: ObservableObject {
     @Published var librarySyncBusy: Bool = false
     @Published var librarySyncPending: Int = 0
     private var collectionRevision: Int = 0
+    private var playerStateObserver: AnyCancellable?
 
     private var librarySyncEngine: LibrarySyncEngine { LibrarySyncEngine(api: api) }
 
@@ -343,6 +345,11 @@ final class AppStore: ObservableObject {
         let player = PlayerService()
         self.api = api
         self.player = player
+        playerStateObserver = player.objectWillChange.sink { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.objectWillChange.send()
+            }
+        }
         if let saved = UserDefaults.standard.string(forKey: "vm.theme"),
            let t = try? VMTheme.importVm(saved) {
             theme = t
@@ -1156,7 +1163,11 @@ final class AppStore: ObservableObject {
             player.cycleSpeed()
             showToast("Скорость: \(vmSpeedText(player.speed))")
         case "EQUALIZER":
-            showToast("Эквалайзер доступен в Android и desktop версии")
+            guard player.current != nil else {
+                showToast("Сначала запустите трек")
+                return
+            }
+            showEqualizer = true
         case "OUTPUT":
             showToast("Вывод звука: наушники / AirPlay через Пункт управления")
         case "SLEEP":
