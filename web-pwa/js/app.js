@@ -294,10 +294,29 @@
       state.search.loading = false;
     } catch (e) {
       if (seq !== searchSeq) return;
-      state.search.items = [];
-      state.search.providers = [];
-      state.search.loading = false;
-      state.search.error = e.message || 'Ошибка поиска';
+      if (state.search.provider === 'all' || state.search.provider === 'itunes') {
+        try {
+          const fallback = await VM.searchItunes(q);
+          if (seq !== searchSeq) return;
+          state.search.items = fallback;
+          state.search.providers = [{
+            id: 'itunes',
+            count: fallback.length,
+            error: 'Мульти-поиск временно недоступен; показан резервный каталог iTunes.',
+          }];
+          state.search.loading = false;
+        } catch (fallbackError) {
+          state.search.items = [];
+          state.search.providers = [];
+          state.search.loading = false;
+          state.search.error = (fallbackError && fallbackError.message) || e.message || 'Ошибка поиска';
+        }
+      } else {
+        state.search.items = [];
+        state.search.providers = [];
+        state.search.loading = false;
+        state.search.error = e.message || 'Ошибка поиска';
+      }
     }
     updateSearchResultsDom();
   }
@@ -428,6 +447,11 @@
     const track = list[idx];
     if (VM.player.current && VM.player.current.id === track.id && VM.player.current === track) { VM.togglePlay(); return; }
     if (VM.player.current && VM.player.current.id === track.id) { VM.togglePlay(); return; }
+    if (!track.streamUrl && track.webpageUrl) {
+      VM.openLink(track.webpageUrl);
+      VM.toast('Открываю источник трека');
+      return;
+    }
     VM.playQueue(list, idx);
   }
 
@@ -565,15 +589,50 @@
         playFromList(list, parseInt(el.dataset.index || '0', 10));
         break;
       }
-      case 'play-chart-all':
-        if (!state.charts.items.length) { VM.toast('Чарт ещё не загружен', true); break; }
-        VM.playQueue(state.charts.items.slice(), 0);
+      case 'play-chart-all': {
+        const playable = state.charts.items.filter((item) => item.streamUrl);
+        if (!playable.length) {
+          const first = state.charts.items.find((item) => item.webpageUrl);
+          if (first) { VM.openLink(first.webpageUrl); VM.toast('Открыл источник чарта'); }
+          else VM.toast('В выбранном рейтинге нет прямых аудиопревью', true);
+          break;
+        }
+        VM.playQueue(playable, 0);
         break;
+      }
       case 'play-search': playFromList(state.search.items, parseInt(el.dataset.index || '0', 10)); break;
-      case 'play-search-all':
-        if (!state.search.items.length) { VM.toast('Нет результатов для воспроизведения', true); break; }
-        VM.playQueue(state.search.items.slice(), 0);
+      case 'play-search-all': {
+        const playable = state.search.items.filter((item) => item.streamUrl);
+        if (!playable.length) {
+          const first = state.search.items.find((item) => item.webpageUrl);
+          if (first) { VM.openLink(first.webpageUrl); VM.toast('Полное воспроизведение откроется на исходной площадке'); }
+          else VM.toast('Нет доступных для воспроизведения результатов', true);
+          break;
+        }
+        VM.playQueue(playable, 0);
         break;
+      }
+      case 'open-search-source': {
+        const item = state.search.items[parseInt(el.dataset.index || '0', 10)];
+        if (item && item.webpageUrl) VM.openLink(item.webpageUrl);
+        else VM.toast('Ссылка источника недоступна', true);
+        break;
+      }
+      case 'download-search': {
+        const item = state.search.items[parseInt(el.dataset.index || '0', 10)];
+        if (!item || item.canDownload !== true || !item.downloadUrl) {
+          VM.toast('Источник не разрешил скачивание этого трека', true);
+          break;
+        }
+        VM.openLink(item.downloadUrl);
+        break;
+      }
+      case 'open-chart-source': {
+        const item = state.charts.items[parseInt(el.dataset.index || '0', 10)];
+        if (item && item.webpageUrl) VM.openLink(item.webpageUrl);
+        else VM.toast('Для этого элемента нет внешней ссылки', true);
+        break;
+      }
       case 'share-chart': {
         const t = state.charts.items[parseInt(el.dataset.index || '0', 10)];
         if (t) await VM.modals.openShareTrack(t);
