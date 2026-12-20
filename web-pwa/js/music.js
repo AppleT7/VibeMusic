@@ -117,6 +117,7 @@
   // ---------- Player state & queue ----------
   const player = (VM.player = {
     queue: [], index: -1, current: null, playing: false, shuffle: false, repeat: 'all',
+    playAttempt: 0,
     loading: false, volume: 0.95, muted: false, speed: 1,
     lyricsOpen: false, lyricsLoading: false, lyricsText: '', lyricsError: '', lyricsTrackId: '',
   });
@@ -246,6 +247,7 @@
   async function playIndex(index, updateMedia = true) {
     if (index < 0 || index >= player.queue.length) return;
     const a = VM.getAudio();
+    const playAttempt = ++player.playAttempt;
     player.index = index;
     const track = player.queue[index];
     if (player.current !== track) {
@@ -269,7 +271,7 @@
       emit();
       return;
     }
-    if (player.current !== track) return; // superseded by another selection
+    if (player.current !== track || player.playAttempt !== playAttempt) return; // superseded by another selection or retry
     player.loading = false;
     try {
       a.src = url;
