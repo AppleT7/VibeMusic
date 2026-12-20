@@ -765,6 +765,7 @@
         if (!VM.player.current) { VM.toast('Сейчас ничего не играет', true); break; }
         await VM.modals.openShareTrack(VM.player.current);
         break;
+      case 'player-lyrics': await VM.toggleLyrics(); break;
       case 'player-speed': VM.cycleSpeed(); break;
       case 'player-timer': cycleSleepTimer(); break;
       case 'player-favorite': toggleFavorite(); break;
