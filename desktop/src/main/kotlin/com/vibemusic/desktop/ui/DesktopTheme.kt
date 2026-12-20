@@ -1,11 +1,15 @@
 package com.vibemusic.desktop.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -82,5 +86,45 @@ fun DesktopRoot(controller: AppController) {
         }
         ToastHost(controller, pal)
         BusyOverlay(controller, pal)
+
+        controller.updateInfo?.let { update ->
+            AlertDialog(
+                onDismissRequest = { controller.dismissUpdateNotice() },
+                containerColor = pal.cardColor,
+                title = { Text("Вышло обновление VibeMusic", color = pal.textColor) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Доступна версия ${update.version}. Файл обновления будет загружен и проверен прямо в приложении.",
+                            color = pal.textColor
+                        )
+                        Text(
+                            "Windows установит обновление через системный установщик. Linux откроет установщик пакета или заменит AppImage и перезапустит приложение.",
+                            color = pal.textColor.copy(alpha = 0.68f)
+                        )
+                        if (update.releaseNotes.isNotBlank()) {
+                            Text(
+                                update.releaseNotes.take(560),
+                                color = pal.textColor.copy(alpha = 0.68f),
+                                maxLines = 7
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = { controller.downloadAndInstallUpdate() },
+                        enabled = !controller.updateBusy
+                    ) {
+                        Text(if (controller.updateBusy) "Загрузка…" else "Обновить")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { controller.dismissUpdateNotice() }) {
+                        Text("Позже")
+                    }
+                }
+            )
+        }
     }
 }
