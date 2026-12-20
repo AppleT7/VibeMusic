@@ -20,7 +20,7 @@ import java.util.zip.ZipInputStream
 object BundledVlcInstaller {
     private const val VERSION = "3.0.24"
     private const val ARCHIVE_URL =
-        "https://get.videolan.org/vlc/last/win64/vlc-3.0.24-win64.zip"
+        "https://get.videolan.org/vlc/3.0.24/win64/vlc-3.0.24-win64.zip"
     private const val ARCHIVE_SHA256 =
         "fcf30850371ad10c9373cc4f0f4501e7dee49e3e9ae9f20c72fb2661a1ca6323"
     private val lock = Any()
