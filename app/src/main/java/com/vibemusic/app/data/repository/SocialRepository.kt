@@ -14,6 +14,7 @@ import com.vibemusic.app.data.remote.CloudAuthSession
 import com.vibemusic.app.data.remote.CloudSignUpResult
 import com.vibemusic.app.data.remote.EmailDomainValidator
 import com.vibemusic.app.data.remote.createGoogleOAuthPkcePair
+import com.vibemusic.app.data.remote.formatOAuthProviderProbeError
 import com.vibemusic.app.data.remote.SupabaseSocialClient
 import com.vibemusic.app.data.remote.SupabaseLibrarySyncClient
 import com.vibemusic.app.data.remote.TrackVerificationResult
@@ -428,9 +429,16 @@ class SocialRepository(private val appContext: Context) {
         if (!acc.isCloudConfigured) {
             return Result.failure(IllegalStateException("Вход через Google временно недоступен. Попробуйте почту с кодом подтверждения."))
         }
-        val enabled = cloud.isGoogleProviderEnabled(acc.supabaseUrl, acc.supabaseAnonKey)
+        val enabled = cloud.checkOAuthProvider(acc.supabaseUrl, acc.supabaseAnonKey, "google")
+            .getOrElse { error ->
+                return Result.failure(
+                    IllegalStateException(formatOAuthProviderProbeError("Google", error), error)
+                )
+            }
         if (!enabled) {
-            return Result.failure(IllegalStateException("Вход через Google временно недоступен. Используйте почту и пароль."))
+            return Result.failure(
+                IllegalStateException("Google OAuth отключён в настройках Supabase. Используйте вход по почте.")
+            )
         }
         return runCatching {
             val pkce = createGoogleOAuthPkcePair()
@@ -444,9 +452,16 @@ class SocialRepository(private val appContext: Context) {
         if (!acc.isCloudConfigured) {
             return Result.failure(IllegalStateException("Вход через Apple временно недоступен."))
         }
-        val enabled = cloud.isAppleProviderEnabled(acc.supabaseUrl, acc.supabaseAnonKey)
+        val enabled = cloud.checkOAuthProvider(acc.supabaseUrl, acc.supabaseAnonKey, "apple")
+            .getOrElse { error ->
+                return Result.failure(
+                    IllegalStateException(formatOAuthProviderProbeError("Apple", error), error)
+                )
+            }
         if (!enabled) {
-            return Result.failure(IllegalStateException("Вход через Apple временно недоступен. Используйте почту или Google."))
+            return Result.failure(
+                IllegalStateException("Apple OAuth отключён в настройках Supabase. Используйте вход по почте или Google.")
+            )
         }
         return Result.success(cloud.buildAppleOAuthUrl(acc.supabaseUrl))
     }
