@@ -1125,17 +1125,20 @@
   function init() {
     VM.applyTheme(state.theme);
     VM.initPlayer();
-    let lastCommunityCountedPlayAttempt = -1;
+    let lastRecordedPlayAttempt = -1;
     VM.onTrackPlay = (track) => {
+      const attempt = Number(VM.player && VM.player.playAttempt) || 0;
+      if (!track || attempt <= 0 || attempt === lastRecordedPlayAttempt) return;
+
+      // Playback history and community analytics use the same per-selection gate.
+      // Resume/playing events from the same paused track must not create duplicates.
+      lastRecordedPlayAttempt = attempt;
       VM.collection.recordPlay(track);
-      if (!track || track.provider !== 'community') return;
+
+      if (track.provider !== 'community') return;
       const trackId = String(track.providerTrackId || '').toLowerCase();
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(trackId)) return;
-      const attempt = Number(VM.player && VM.player.playAttempt) || 0;
-      if (attempt <= 0 || attempt === lastCommunityCountedPlayAttempt) return;
-      // The audio element's play event fires only when playback starts. Repeated
-      // play events from pause/resume share the same playAttempt and are ignored.
-      lastCommunityCountedPlayAttempt = attempt;
+
       VM.api('/rest/v1/rpc/increment_community_track_play', {
         method: 'POST',
         auth: false,
