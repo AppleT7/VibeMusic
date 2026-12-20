@@ -70,6 +70,9 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.UUID
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import javax.imageio.ImageIO
 import java.util.concurrent.TimeUnit
 
 data class PlayItem(
@@ -1408,6 +1411,140 @@ class AppController {
         messages = emptyList()
         selectedPeer = null
         notify("Вы вышли из аккаунта")
+    }
+
+    fun refreshProfile(silent: Boolean = false) {
+        val starting = session ?: return
+        val cfg = prefs.supabaseConfig()
+        if (!cfg.isConfigured) return
+        scope.launch {
+            var active = starting
+            var profile = supabase.fetchProfileById(cfg.url, cfg.anonKey, active.accessToken, active.userId)
+            if (profile == null && active.refreshToken.isNotBlank()) {
+                supabase.refreshSession(cfg.url, cfg.anonKey, active.refreshToken).onSuccess { tokens ->
+                    active = active.copy(accessToken = tokens.first, refreshToken = tokens.second)
+                    if (session?.userId == active.userId) {
+                        session = active
+                        prefs.saveSession(active)
+                    }
+                }
+                profile = supabase.fetchProfileById(cfg.url, cfg.anonKey, active.accessToken, active.userId)
+            }
+            if (profile == null) {
+                if (!silent) notify("Не удалось обновить профиль. Проверьте интернет и повторите.", true)
+                return@launch
+            }
+            val remoteAvatar = profile["avatar_url"]?.jsonPrimitive?.contentOrNull
+                ?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+            val updated = active.copy(
+                publicId = profile["public_id"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { active.publicId },
+                username = profile["username"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { active.username },
+                displayName = profile["display_name"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { active.displayName },
+                bio = profile["bio"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                avatarUrl = remoteAvatar,
+                role = profile["role"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { active.role },
+                verifiedArtistName = profile["verified_artist_name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                shareListening = profile["share_listening"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()
+                    ?: active.shareListening
+            )
+            if (session?.userId == active.userId) {
+                session = updated
+                prefs.saveSession(updated)
+                if (!silent) notify("Профиль обновлён с сервера")
+            }
+        }
+    }
+
+    fun uploadAvatar(file: File) {
+        val starting = session ?: run {
+            notify("Сначала войдите в аккаунт", true)
+            return
+        }
+        if (!file.isFile || file.length() <= 0L) {
+            notify("Выберите корректное изображение", true)
+            return
+        }
+        if (file.length() > 20L * 1024L * 1024L) {
+            notify("Изображение слишком большое. Максимум 20 МБ.", true)
+            return
+        }
+        val cfg = prefs.supabaseConfig()
+        if (!cfg.isConfigured) {
+            notify("Подключение к аккаунту временно недоступно", true)
+            return
+        }
+        scope.launch {
+            busy = true
+            busyLabel = "Загружаем аватар…"
+            try {
+                val imageBytes = withContext(Dispatchers.IO) { encodeAvatarJpeg(file) }
+                var active = starting
+                // Refresh the access token before the Storage upload so a long-lived
+                // Desktop session does not fail merely because its JWT expired.
+                supabase.refreshSession(cfg.url, cfg.anonKey, active.refreshToken)
+                    .onSuccess { tokens ->
+                        active = active.copy(accessToken = tokens.first, refreshToken = tokens.second)
+                        if (session?.userId == active.userId) {
+                            session = active
+                            prefs.saveSession(active)
+                        }
+                    }
+                val objectPath = "${active.userId}/avatar_${System.currentTimeMillis()}.jpg"
+                val publicUrl = supabase.uploadStorageFile(
+                    url = cfg.url,
+                    key = cfg.anonKey,
+                    token = active.accessToken,
+                    bucket = "avatars",
+                    objectPath = objectPath,
+                    bytes = imageBytes,
+                    mimeType = "image/jpeg"
+                ).getOrThrow()
+                supabase.upsertProfile(
+                    url = cfg.url,
+                    key = cfg.anonKey,
+                    token = active.accessToken,
+                    userId = active.userId,
+                    username = active.username,
+                    displayName = active.displayName,
+                    bio = active.bio,
+                    avatarUrl = publicUrl,
+                    shareListening = active.shareListening
+                ).getOrThrow()
+                val updated = active.copy(avatarUrl = publicUrl)
+                if (session?.userId == active.userId) {
+                    session = updated
+                    prefs.saveSession(updated)
+                }
+                notify("Аватар обновлён и синхронизирован со всеми устройствами")
+            } catch (error: Throwable) {
+                notify(error.message ?: "Не удалось загрузить аватар", true)
+            } finally {
+                busy = false
+                busyLabel = ""
+            }
+        }
+    }
+
+    private fun encodeAvatarJpeg(file: File): ByteArray {
+        val source = ImageIO.read(file) ?: error("Не удалось прочитать изображение. Используйте PNG или JPG.")
+        val scale = minOf(1.0, 768.0 / maxOf(source.width, source.height).toDouble())
+        val width = (source.width * scale).toInt().coerceAtLeast(1)
+        val height = (source.height * scale).toInt().coerceAtLeast(1)
+        val resized = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
+        val graphics = resized.createGraphics()
+        try {
+            graphics.color = java.awt.Color(18, 18, 18)
+            graphics.fillRect(0, 0, width, height)
+            graphics.drawImage(source, 0, 0, width, height, null)
+        } finally {
+            graphics.dispose()
+            source.flush()
+        }
+        return ByteArrayOutputStream().use { output ->
+            check(ImageIO.write(resized, "jpg", output)) { "Не удалось подготовить изображение" }
+            resized.flush()
+            output.toByteArray()
+        }
     }
 
     fun updateProfile(displayName: String, bio: String, username: String, shareListening: Boolean) {
