@@ -5,6 +5,7 @@
 
   VM.REGIONS = [
     { label: 'Мир', code: 'us' },
+    { label: 'Мир + РФ', code: 'us' },
     { label: 'РФ', code: 'ru' },
     { label: 'США', code: 'us' },
     { label: 'Великобритания', code: 'gb' },
