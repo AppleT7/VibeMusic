@@ -996,6 +996,8 @@ class AppController {
     fun startGoogleOAuth() {
         val cfg = prefs.supabaseConfig()
         if (!cfg.isConfigured) {
+            busy = false
+            busyLabel = ""
             notify("Вход через Google временно недоступен. Проверьте подключение Supabase.", true)
             return
         }
@@ -1037,7 +1039,7 @@ class AppController {
             val callbackError = params["error_description"] ?: params["error"]
             val stateMatches = params["state"] == expectedState
             val html = if (authCode.isNotBlank() && stateMatches && callbackError.isNullOrBlank()) {
-                "<!doctype html><meta charset=\"utf-8\"><title>VibeMusic</title><h2>Вход выполнен</h2><p>Вернитесь в приложение VibeMusic. Эту вкладку можно закрыть.</p>"
+                "<!doctype html><meta charset=\"utf-8\"><title>VibeMusic</title><h2>Авторизация завершена</h2><p>Вернитесь в приложение VibeMusic для завершения входа.</p>"
             } else {
                 "<!doctype html><meta charset=\"utf-8\"><title>VibeMusic</title><h2>Не удалось завершить вход</h2><p>Вернитесь в VibeMusic и повторите попытку.</p>"
             }
@@ -1069,6 +1071,8 @@ class AppController {
 
         server.start()
         googleOAuthServer = server
+        busy = true
+        busyLabel = "Ожидаем подтверждение Google в браузере…"
         val redirect = URLEncoder.encode(googleOAuthRedirectUri, "UTF-8")
         val oauthUrl = "${cfg.url.trimEnd('/')}/auth/v1/authorize" +
             "?provider=google&redirect_to=$redirect" +
@@ -1080,6 +1084,8 @@ class AppController {
         } catch (error: Exception) {
             server.stop(0)
             googleOAuthServer = null
+            busy = false
+            busyLabel = ""
             notify("Не удалось открыть браузер: ${error.message ?: "ошибка запуска"}", true)
             return
         }
