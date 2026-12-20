@@ -19,8 +19,13 @@ import java.util.zip.ZipInputStream
  */
 object BundledVlcInstaller {
     private const val VERSION = "3.0.24"
-    private const val ARCHIVE_URL =
-        "https://mirror.clarkson.edu/videolan/vlc/3.0.24/win64/vlc-3.0.24-win64.zip"
+    private val ARCHIVE_URLS = listOf(
+        "https://get.dc3.videolan.org/vlc/last/win64/vlc-3.0.24-win64.zip",
+        "https://mirror.csclub.uwaterloo.ca/vlc/vlc/3.0.24/win64/vlc-3.0.24-win64.zip",
+        "https://mirrors.ocf.berkeley.edu/videolan-ftp/vlc/3.0.24/win64/vlc-3.0.24-win64.zip",
+        "https://mirrors.middlendian.com/videolan/vlc/3.0.24/win64/vlc-3.0.24-win64.zip",
+        "https://plug-mirror.rcac.purdue.edu/vlc/vlc/3.0.24/win64/vlc-3.0.24-win64.zip"
+    )
     private const val ARCHIVE_SHA256 =
         "fcf30850371ad10c9373cc4f0f4501e7dee49e3e9ae9f20c72fb2661a1ca6323"
     private val lock = Any()
@@ -57,35 +62,50 @@ object BundledVlcInstaller {
         staging.mkdirs()
 
         try {
-            val request = Request.Builder()
-                .url(ARCHIVE_URL)
-                .header("User-Agent", "VibeMusic Desktop")
-                .build()
-            val digest = MessageDigest.getInstance("SHA-256")
-            var downloaded = 0L
-            http.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) error("VideoLAN вернул HTTP ${response.code}")
-                val body = response.body ?: error("VideoLAN не вернул архив VLC")
-                require(body.contentLength() <= 110L * 1024L * 1024L || body.contentLength() < 0L) {
-                    "Архив VLC превышает допустимый размер"
-                }
-                BufferedInputStream(body.byteStream()).use { input ->
-                    FileOutputStream(archive).use { output ->
-                        val buffer = ByteArray(128 * 1024)
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            downloaded += count
-                            require(downloaded <= 110L * 1024L * 1024L) { "Архив VLC слишком большой" }
-                            digest.update(buffer, 0, count)
-                            output.write(buffer, 0, count)
+            val downloadErrors = mutableListOf<String>()
+            var verified = false
+            for (url in ARCHIVE_URLS) {
+                archive.delete()
+                try {
+                    val request = Request.Builder()
+                        .url(url)
+                        .header("User-Agent", "VibeMusic Desktop")
+                        .build()
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    var downloaded = 0L
+                    http.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) error("HTTP ${response.code}")
+                        val body = response.body ?: error("Пустой ответ VideoLAN")
+                        require(body.contentLength() <= 110L * 1024L * 1024L || body.contentLength() < 0L) {
+                            "Архив VLC превышает допустимый размер"
+                        }
+                        BufferedInputStream(body.byteStream()).use { input ->
+                            FileOutputStream(archive).use { output ->
+                                val buffer = ByteArray(128 * 1024)
+                                while (true) {
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    downloaded += count
+                                    require(downloaded <= 110L * 1024L * 1024L) { "Архив VLC слишком большой" }
+                                    digest.update(buffer, 0, count)
+                                    output.write(buffer, 0, count)
+                                }
+                            }
                         }
                     }
+                    val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
+                    require(actualHash.equals(ARCHIVE_SHA256, ignoreCase = true)) {
+                        "Контрольная сумма архива VLC не совпала"
+                    }
+                    verified = true
+                    break
+                } catch (error: Exception) {
+                    archive.delete()
+                    downloadErrors += "${url.substringAfter("://").substringBefore("/")}: ${error.message ?: error.javaClass.simpleName}"
                 }
             }
-            val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
-            require(actualHash.equals(ARCHIVE_SHA256, ignoreCase = true)) {
-                "Контрольная сумма VLC не совпала. Архив удалён."
+            check(verified && archive.isFile) {
+                "Не удалось получить проверенный архив VLC ни с одного зеркала. ${downloadErrors.joinToString("; ")}"
             }
 
             var extractedBytes = 0L
