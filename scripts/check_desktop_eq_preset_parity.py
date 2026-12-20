@@ -99,7 +99,7 @@ for label, profile in profiles.items():
     require(profile["pwa"] in pwa, f"PWA preset '{label}' is missing or changed")
     require(profile["swift"] in ios, f"iOS preset '{label}' is missing or changed")
 
-    android_values = "gainsDb = listOf(" + ", ".join(f"{value:.1f}f" if value % 1 else f"{value:.0f}f" for value in profile["values"]) + ")"
+    android_values = "SharedEqPreset(\"" + profile["key"] + "\", \"" + label + "\", listOf(" + ", ".join(f"{value:.1f}f" if value % 1 else f"{value:.0f}f" for value in profile["values"]) + "))"
     require(android_values in android, f"Android target curve '{label}' is missing or changed")
     match = re.search(
         rf'"{re.escape(label)}" to listOf\(([^)]*)\)',
