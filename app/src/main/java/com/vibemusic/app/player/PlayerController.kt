@@ -227,7 +227,16 @@ class PlayerController(
     }
 
     private fun flushActiveListenSession(completed: Boolean) {
-        val prev = activeSessionTrack ?: return
+        val prev = activeSessionTrack
+        if (prev == null) {
+            activeSessionMediaId = null
+            activeSessionQueueIndex = -1
+            activePlaybackAttempt = 0L
+            activeSessionPlayStartElapsedMs = 0L
+            activeSessionAccumulatedMs = 0L
+            activeSessionPlayCounted = false
+            return
+        }
         val now = SystemClock.elapsedRealtime()
         if (activeSessionPlayStartElapsedMs > 0L) {
             activeSessionAccumulatedMs += (now - activeSessionPlayStartElapsedMs).coerceAtLeast(0L)
@@ -298,7 +307,7 @@ class PlayerController(
                         durationMs = dur
                     )
 
-                    // 3. Honest Listen Play Counting (only after continuous playback >= 15..30s)
+                    // 3. Qualify local listening history after a genuine listen; community analytics count at actual playback start.
                     val sTrack = activeSessionTrack
                     if (sTrack != null && !activeSessionPlayCounted) {
                         val liveExtra = if (activeSessionPlayStartElapsedMs > 0L) {
