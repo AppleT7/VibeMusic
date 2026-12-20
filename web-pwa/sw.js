@@ -71,7 +71,7 @@ self.addEventListener('fetch', (event) => {
 
   // Supabase endpoint/key are deployment-time configuration. Prefer the live
   // value on every launch; use the last known config only when fully offline.
-  if (sameOrigin && /(^|\\/)config\\.js$/.test(url.pathname)) {
+  if (sameOrigin && url.pathname.endsWith('/config.js')) {
     event.respondWith(
       fetch(req, { cache: 'no-store' })
         .then((resp) => {
