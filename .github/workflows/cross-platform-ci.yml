@@ -96,6 +96,7 @@ jobs:
           python3 scripts/check_android_library_sync_outbox.py
           python3 scripts/check_staging_build_isolation.py
           python3 scripts/check_ios_equalizer_integration.py
+          python3 scripts/check_desktop_backend_reset.py
 
   ios:
     name: iOS · simulator build
