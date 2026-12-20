@@ -41,7 +41,13 @@ checks = {
     "iOS app display name is supplied from a build setting": 'VM_APP_DISPLAY_NAME: "VibeMusic"' in IOS_PROJECT and '<string>$(VM_APP_DISPLAY_NAME)</string>' in IOS_PLIST,
     "Android workflow builds the isolated staging variant": ":app:assembleStaging" in WORKFLOW and ":app:testStagingUnitTest" in WORKFLOW,
     "Production Android app label remains VibeMusic": '<string name="app_name">VibeMusic</string>' in ANDROID_STRINGS and "VibeMusic STAGING" not in ANDROID_STRINGS,
-    "Public Android release packages only the production release/debug variant": "gradle assembleRelease" in RELEASE_WORKFLOW and "gradle assembleDebug" in RELEASE_WORKFLOW and "gradle assembleStaging" not in RELEASE_WORKFLOW,
+    "Public Android release requires a stable production signing key and never falls back to debug": (
+        "gradle assembleRelease --no-daemon" in RELEASE_WORKFLOW
+        and "gradle assembleDebug" not in RELEASE_WORKFLOW
+        and "gradle assembleStaging" not in RELEASE_WORKFLOW
+        and "SIGNING_KEYSTORE_BASE64" in RELEASE_WORKFLOW
+        and "Stable Android release signing is required" in RELEASE_WORKFLOW
+    ),
     "Public Desktop release does not enable the staging identity": "gradle -PvibemusicStaging=true" not in RELEASE_WORKFLOW,
     "Public iOS release keeps the production display name": 'VM_APP_DISPLAY_NAME: "VibeMusic"' in IOS_PROJECT and "VM_APP_DISPLAY_NAME=" not in RELEASE_WORKFLOW,
     "All four release targets reject missing Supabase URL/key secrets": (
