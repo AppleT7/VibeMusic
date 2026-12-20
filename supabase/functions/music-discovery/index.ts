@@ -435,12 +435,22 @@ async function loadCharts(region: string, platform: string): Promise<any> {
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST required" }, 405);
-  const forwarded = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  const forwarded = req.headers.get("cf-connecting-ip")?.trim()
+    || req.headers.get("x-real-ip")?.trim()
+    || req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+    || "unknown";
   const now = Date.now();
   const recent = (RATE.get(forwarded) || []).filter((ts) => now - ts < 60_000);
-  if (recent.length >= 30) return json({ error: "Слишком много запросов. Подождите минуту." }, 429);
+  if (recent.length >= 60) return json({ error: "Слишком много запросов. Подождите минуту." }, 429);
   recent.push(now);
   RATE.set(forwarded, recent);
+  if (RATE.size > 2000) {
+    for (const [key, timestamps] of RATE) {
+      const active = timestamps.filter((ts) => now - ts < 60_000);
+      if (active.length) RATE.set(key, active);
+      else RATE.delete(key);
+    }
+  }
   try {
     const body = await req.json();
     const action = clean(body?.action, 24);
