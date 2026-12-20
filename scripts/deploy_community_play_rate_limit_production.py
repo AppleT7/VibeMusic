@@ -33,7 +33,7 @@ RATE_LIMIT_VERSIONS = {
     "20261220140213", "20261220223628", "20261220223947",
 }
 EXPECTED_LOCAL_VERSIONS = REPAIRED_BASE_VERSIONS | RATE_LIMIT_VERSIONS
-VERSION_RE = re.compile(r"(?<!\\d)(\\d{14})(?!\\d)")
+VERSION_RE = re.compile(r"(?<!\d)(\d{14})(?!\d)")
 
 
 class DeploymentError(RuntimeError):
@@ -129,7 +129,7 @@ def validate_local_versions(local: set[str]) -> None:
     file_versions = {
         path.name[:14]
         for path in (ROOT / "supabase" / "migrations").glob("*.sql")
-        if re.fullmatch(r"\\d{14}", path.name[:14])
+        if re.fullmatch(r"\d{14}", path.name[:14])
     }
     if file_versions != EXPECTED_LOCAL_VERSIONS or local != EXPECTED_LOCAL_VERSIONS:
         raise DeploymentError(
