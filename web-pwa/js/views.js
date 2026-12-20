@@ -744,8 +744,18 @@
             <button class="btn small" type="button" data-action="player-favorite">${icon('heart')} ${fav ? 'В избранном' : 'В избранное'}</button>
             <button class="btn small" type="button" data-action="player-speed">${esc(String(p.speed))}×</button>
             <button class="btn small" type="button" data-action="player-timer">${VM.state.sleepMinutes ? 'Сон ' + VM.state.sleepMinutes + 'м' : 'Таймер сна'}</button>
+            <button class="btn small" type="button" data-action="player-lyrics">${p.lyricsOpen ? 'Скрыть текст' : 'Текст песни'}</button>
           </div>
         </div>
+        ${p.lyricsOpen ? `<section class="lyrics-panel">
+          <div class="row wrap" style="justify-content:space-between;align-items:center">
+            <strong>Текст песни</strong>
+            <button class="link-btn" type="button" data-action="player-lyrics">Закрыть</button>
+          </div>
+          ${p.lyricsLoading ? '<p class="note">Загружаем текст…</p>' : ''}
+          ${p.lyricsError ? `<p class="note error-text">${esc(p.lyricsError)}</p>` : ''}
+          ${p.lyricsText ? `<pre class="lyrics-text">${esc(p.lyricsText)}</pre>` : ''}
+        </section>` : ''}
         <p class="note" style="text-align:center;margin-top:12px">${cur.isPreview ? 'Демо-превью 30 секунд из iTunes. Полные треки — в «Общем чарте VibeMusic».' : 'Полный трек из общего чарта VibeMusic'} • В очереди: ${p.queue.length} • Media Session активен</p>
       </div>
     </div>`;
@@ -786,7 +796,7 @@
     pieces.push(wrap('PLAY_PAUSE', `<button class="play-btn hud-play" type="button" data-action="player-toggle" aria-label="Играть/пауза">${p.playing ? icon('pause') : icon('play')}</button>`));
     pieces.push(wrap('NEXT_BTN', `<button class="icon-btn hud-round" type="button" data-action="player-next" aria-label="Следующий">${icon('next')}</button>`));
     pieces.push(wrap('REPEAT_BTN', `<button class="icon-btn hud-round ${p.repeat !== 'off' ? 'accent' : ''}" type="button" data-action="player-repeat" aria-label="Повтор">${icon('repeat')}</button>`));
-    pieces.push(wrap('LYRICS_PILL', `<button class="chip active" type="button" data-action="player-toast" data-msg="Караоке-текст доступен в Android-версии">Текст песни</button>`));
+    pieces.push(wrap('LYRICS_PILL', `<button class="chip active" type="button" data-action="player-lyrics">${p.lyricsOpen ? 'Скрыть текст' : 'Текст песни'}</button>`));
     pieces.push(wrap('EQ_BTN', `<button class="chip" type="button" data-action="player-toast" data-msg="10-полосный эквалайзер доступен в Android/Desktop версии">EQ</button>`));
     pieces.push(wrap('SPEED_BTN', `<button class="chip active" type="button" data-action="player-speed">${esc(String(p.speed))}×</button>`));
     pieces.push(wrap('TIMER_BTN', `<button class="chip" type="button" data-action="player-timer">${VM.state.sleepMinutes ? 'Сон ' + VM.state.sleepMinutes + 'м' : 'Таймер сна'}</button>`));
