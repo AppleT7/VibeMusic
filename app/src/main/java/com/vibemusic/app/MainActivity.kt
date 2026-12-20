@@ -12,6 +12,7 @@ import android.provider.Settings
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -473,9 +474,6 @@ class MainActivity : ComponentActivity() {
 fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
     val context = LocalContext.current
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
-    LaunchedEffect(Unit) {
-        availableUpdate = AppUpdateManager.checkForUpdate(BuildConfig.VERSION_NAME)
-    }
     val uiScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -749,6 +747,23 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
     var clipboardThemeCode by remember { mutableStateOf<String?>(null) }
     var lastHandledClipboard by remember { mutableStateOf("") }
     val lifecycleOwner = LocalLifecycleOwner.current
+    var lastUpdateCheckElapsedMs by remember { mutableStateOf(0L) }
+    LaunchedEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val now = SystemClock.elapsedRealtime()
+                val checkIntervalMs = 6L * 60L * 60L * 1000L
+                if (lastUpdateCheckElapsedMs == 0L || now - lastUpdateCheckElapsedMs >= checkIntervalMs) {
+                    lastUpdateCheckElapsedMs = now
+                    uiScope.launch {
+                        availableUpdate = AppUpdateManager.checkForUpdate(BuildConfig.VERSION_NAME)
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val windowInfo = LocalWindowInfo.current
     fun readClipboardWhenFocused() {
         // Android 10+ denies clipboard reads to windows without focus; never touch it at launch.
