@@ -743,7 +743,7 @@
           <div class="row wrap" style="gap:6px">
             <button class="btn small" type="button" data-action="player-favorite">${icon('heart')} ${fav ? 'В избранном' : 'В избранное'}</button>
             <button class="btn small" type="button" data-action="player-speed">${esc(String(p.speed))}×</button>
-            <button class="btn small" type="button" data-action="player-timer">${VM.state.sleepMinutes ? 'Сон ' + VM.state.sleepMinutes + 'м' : 'Таймер сна'}</button>
+            <button class="btn small" type="button" data-action="player-timer">${VM.state.sleepMinutes === -1 ? 'До конца' : (VM.state.sleepMinutes ? 'Сон ' + VM.state.sleepMinutes + 'м' : 'Таймер сна')}</button>
             <button class="btn small" type="button" data-action="player-lyrics">${p.lyricsOpen ? 'Скрыть текст' : 'Текст песни'}</button>
           </div>
         </div>
