@@ -29,7 +29,8 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(VERSION)
       .then((cache) => cache.addAll(SHELL_ASSETS.map((url) => new Request(url, { cache: 'reload' }))))
-      .catch((err) => console.warn('[SW] shell pre-cache partial', err))
+      // Do not swallow pre-cache errors: a partially downloaded worker must
+      // fail installation so the previous active worker and offline shell stay usable.
       .then(() => self.skipWaiting())
   );
 });
