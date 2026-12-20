@@ -110,10 +110,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             // Community plays are counted only after the PlayerController's genuine-listen
             // threshold is reached, not when the user merely taps a track or when audio fails.
-            val communityLocalId = track.remoteId
-                ?.takeIf { it.startsWith("community_") }
-                ?.removePrefix("community_")
-                ?.toLongOrNull()
+            val communityLocalId = communityLocalIdFromPlaybackRemoteId(track.remoteId)
             if (communityLocalId != null) {
                 val communityTrack = communityTracks.value.firstOrNull { it.id == communityLocalId }
                 if (communityTrack != null) {
