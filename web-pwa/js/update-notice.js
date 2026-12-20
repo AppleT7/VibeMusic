@@ -84,12 +84,26 @@
       // serves cached JavaScript first and only downloads new files in the
       // background, which can make a version-only release appear stuck.
       const channel = new MessageChannel();
-      channel.port1.onmessage = () => window.location.reload();
-      channel.port1.onmessageerror = () => window.location.reload();
+      channel.port1.onmessage = (event) => {
+        if (event.data && event.data.ok === true) {
+          window.location.reload();
+          return;
+        }
+        description.textContent = 'Не удалось скачать новую версию. Старая версия сохранена — проверьте интернет и попробуйте ещё раз.';
+        apply.disabled = false;
+        apply.textContent = 'Обновить';
+      };
+      channel.port1.onmessageerror = () => {
+        description.textContent = 'Не удалось подтвердить загрузку обновления. Старая версия приложения сохранена.';
+        apply.disabled = false;
+        apply.textContent = 'Обновить';
+      };
       try {
-        controller.postMessage('CLEAR_APP_CACHE', [channel.port2]);
+        controller.postMessage('REFRESH_APP_CACHE', [channel.port2]);
       } catch (_) {
-        window.location.reload();
+        description.textContent = 'Не удалось начать обновление. Старая версия приложения сохранена.';
+        apply.disabled = false;
+        apply.textContent = 'Обновить';
       }
     });
 
