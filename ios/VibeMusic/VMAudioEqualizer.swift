@@ -200,29 +200,38 @@ enum VMAudioEqualizer {
     static func makeAudioMix(
         for asset: AVAsset,
         url: URL,
-        state: VMAudioEQTapState
-    ) async throws -> (mix: AVAudioMix?, message: String?) {
+        gains: [Float],
+        enabled: Bool
+    ) async throws -> (mix: AVAudioMix?, message: String?, states: [VMAudioEQTapState]) {
         if url.pathExtension.lowercased() == "m3u8" {
-            return (nil, "Эквалайзер для HLS-потоков пока недоступен; поток продолжит играть без обработки.")
+            return (nil, "Эквалайзер для HLS-потоков пока недоступен; поток продолжит играть без обработки.", [])
         }
 
         let tracks = try await asset.loadTracks(withMediaType: .audio)
         guard !tracks.isEmpty else { throw VMAudioEqualizerError.noAudioTracks }
 
         var parameters: [AVAudioMixInputParameters] = []
+        var states: [VMAudioEQTapState] = []
         parameters.reserveCapacity(tracks.count)
+        states.reserveCapacity(tracks.count)
+
         for track in tracks {
+            // Every AVAsset audio track owns its own filter history and render
+            // state. Sharing one DSP instance across tracks would mix channel
+            // histories and race prepare/process callbacks.
+            let state = VMAudioEQTapState(gains: gains, enabled: enabled)
             guard let tap = createTap(for: state) else {
                 throw VMAudioEqualizerError.tapCreationFailed(-1)
             }
             let input = AVMutableAudioMixInputParameters(track: track)
             input.audioTapProcessor = tap
             parameters.append(input)
+            states.append(state)
         }
 
         let mix = AVMutableAudioMix()
         mix.inputParameters = parameters
-        return (mix, nil)
+        return (mix, nil, states)
     }
 
     private static func createTap(for state: VMAudioEQTapState) -> MTAudioProcessingTap? {
