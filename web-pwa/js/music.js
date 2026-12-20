@@ -115,17 +115,86 @@
   };
 
   // ---------- Player state & queue ----------
+  const EQ_FREQUENCIES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+  const EQ_STORAGE_KEY = 'vibemusic.pwa.eq.v1';
   const player = (VM.player = {
     queue: [], index: -1, current: null, playing: false, shuffle: false, repeat: 'all',
     loading: false, volume: 0.95, muted: false, speed: 1,
     lyricsOpen: false, lyricsLoading: false, lyricsText: '', lyricsError: '', lyricsTrackId: '',
+    eqOpen: false, eqEnabled: false, eqBands: Array(10).fill(0),
   });
+  try {
+    const savedEq = JSON.parse(localStorage.getItem(EQ_STORAGE_KEY) || 'null');
+    if (savedEq && Array.isArray(savedEq.bands) && savedEq.bands.length === 10) {
+      player.eqBands = savedEq.bands.map((v) => VM.clamp(Number(v) || 0, -12, 12));
+      player.eqEnabled = savedEq.enabled === true;
+    }
+  } catch (_) {}
   const resolveCache = new Map();
   let audioEl = null;
+  let localAudioEl = null;
+  let activeAudioEl = null;
+  let eqContext = null;
+  let eqSource = null;
+  let eqFilters = [];
   let lastPosUpdate = 0;
   let initDone = false;
 
-  VM.getAudio = () => audioEl || (audioEl = document.getElementById('audio'));
+  VM.getAudio = () => activeAudioEl || (audioEl || (audioEl = document.getElementById('audio')));
+
+  function isLocalAudioUrl(url) { return String(url || '').startsWith('blob:'); }
+  function selectAudioElement(url) {
+    const next = isLocalAudioUrl(url)
+      ? (localAudioEl || (localAudioEl = document.getElementById('audio-local')))
+      : (audioEl || (audioEl = document.getElementById('audio')));
+    const previous = VM.getAudio();
+    if (previous !== next) { try { previous.pause(); } catch (_) {} activeAudioEl = next; }
+    return next;
+  }
+  function persistEq() {
+    try { localStorage.setItem(EQ_STORAGE_KEY, JSON.stringify({ enabled: player.eqEnabled, bands: player.eqBands })); } catch (_) {}
+  }
+  function applyEqFilters() {
+    eqFilters.forEach((filter, index) => { filter.gain.value = player.eqEnabled ? player.eqBands[index] : 0; });
+  }
+  function ensureLocalEqGraph() {
+    if (eqSource) return true;
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return false;
+    try {
+      localAudioEl = localAudioEl || document.getElementById('audio-local');
+      eqContext = new AudioContextClass();
+      eqSource = eqContext.createMediaElementSource(localAudioEl);
+      let previous = eqSource;
+      eqFilters = EQ_FREQUENCIES.map((frequency) => {
+        const filter = eqContext.createBiquadFilter();
+        filter.type = 'peaking'; filter.frequency.value = frequency; filter.Q.value = 1; filter.gain.value = 0;
+        previous.connect(filter); previous = filter; return filter;
+      });
+      previous.connect(eqContext.destination); applyEqFilters(); return true;
+    } catch (_) { eqContext = null; eqSource = null; eqFilters = []; return false; }
+  }
+  VM.toggleEqualizer = () => { player.eqOpen = !player.eqOpen; emit(); };
+  VM.setEqEnabled = async (enabled) => {
+    if (enabled && !isLocalAudioUrl(player.current && player.current.streamUrl)) {
+      player.eqEnabled = false; persistEq(); emit();
+      VM.toast('В PWA эквалайзер работает с импортированными локальными файлами. Потоковые источники ограничены CORS браузера.', true); return;
+    }
+    if (enabled && !ensureLocalEqGraph()) {
+      player.eqEnabled = false; persistEq(); emit(); VM.toast('Браузер не поддерживает Web Audio эквалайзер.', true); return;
+    }
+    player.eqEnabled = !!enabled;
+    if (eqContext && eqContext.state === 'suspended') { try { await eqContext.resume(); } catch (_) {} }
+    applyEqFilters(); persistEq(); emit();
+  };
+  VM.setEqBand = (index, value) => {
+    const i = Number(index); if (!Number.isInteger(i) || i < 0 || i >= 10) return;
+    player.eqBands[i] = VM.clamp(Number(value) || 0, -12, 12);
+    if (eqFilters[i]) eqFilters[i].gain.value = player.eqEnabled ? player.eqBands[i] : 0;
+    persistEq();
+  };
+  VM.resetEq = () => { player.eqBands = Array(10).fill(0); applyEqFilters(); persistEq(); emit(); };
+  VM.eqFrequencies = EQ_FREQUENCIES.slice();
 
   function emit() { if (typeof VM.onPlayerChange === 'function') VM.onPlayerChange(); }
   function emitProgress() { if (typeof VM.onTimeUpdate === 'function') VM.onTimeUpdate(); }
@@ -245,7 +314,6 @@
 
   async function playIndex(index, updateMedia = true) {
     if (index < 0 || index >= player.queue.length) return;
-    const a = VM.getAudio();
     player.index = index;
     const track = player.queue[index];
     if (player.current !== track) {
@@ -271,7 +339,14 @@
     }
     if (player.current !== track) return; // superseded by another selection
     player.loading = false;
+    const a = selectAudioElement(url);
     try {
+      if (a === localAudioEl && player.eqEnabled) {
+        if (!ensureLocalEqGraph()) player.eqEnabled = false;
+        if (eqContext && eqContext.state === 'suspended') { try { await eqContext.resume(); } catch (_) {} }
+        applyEqFilters();
+      }
+      a.volume = player.volume; a.muted = player.muted; a.playbackRate = player.speed;
       a.src = url;
       a.load();
       player.playing = true;
@@ -343,11 +418,8 @@
     const wasCurrent = !!(player.current && player.current.id === trackId);
     if (wasCurrent) {
       const audio = VM.getAudio();
-      try {
-        audio.pause();
-        audio.removeAttribute('src');
-        audio.load();
-      } catch (_) {}
+      try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (_) {}
+      if (audio === localAudioEl) activeAudioEl = audioEl || (audioEl = document.getElementById('audio'));
       player.current = null;
       player.playing = false;
       player.loading = false;
@@ -437,8 +509,9 @@
     player.volume = VM.clamp(Number(v) || 0, 0, 1);
     player.muted = player.volume === 0;
     const a = VM.getAudio();
-    a.volume = player.volume;
-    a.muted = player.muted;
+    a.volume = player.volume; a.muted = player.muted;
+    const other = a === localAudioEl ? audioEl : localAudioEl;
+    if (other) { other.volume = player.volume; other.muted = player.muted; }
   };
 
   VM.shareTrackPayload = () => {
