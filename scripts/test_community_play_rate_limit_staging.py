@@ -62,10 +62,10 @@ def main() -> int:
                 raise RuntimeError("nonexistent track unexpectedly returned a counter value")
     except urllib.error.HTTPError as error:
         if is_rate_limit_response(error):
-            print("{TARGET_NAME} PostgREST HTTP smoke test passed (trusted IP was already at the guest threshold)")
+            print(f"{TARGET_NAME} PostgREST HTTP smoke test passed (trusted IP was already at the guest threshold)")
             return 0
         raise SystemExit(
-            "{TARGET_NAME} smoke test could not pass its first guest request "
+            f"{TARGET_NAME} smoke test could not pass its first guest request "
             f"(HTTP {error.code}); verify CF-Connecting-IP and the response format"
         ) from None
     except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as error:
@@ -99,7 +99,7 @@ def main() -> int:
                 f"{type(error).__name__}"
             ) from None
 
-    raise SystemExit("{TARGET_NAME} rate limiter did not return HTTP 429 by guest request 61")
+    raise SystemExit(f"{TARGET_NAME} rate limiter did not return HTTP 429 by guest request 61")
 
 
 if __name__ == "__main__":
