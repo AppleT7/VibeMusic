@@ -107,7 +107,7 @@ class MusicDiscoveryClient {
             .header("apikey", config.anonKey.trim())
             .header("Content-Type", "application/json")
             .header("Accept", "application/json")
-            .post(json.encodeToString(JsonObject.serializer(), body).toRequestBody(jsonMedia))
+            .post(body.toString().toRequestBody(jsonMedia))
         if (!config.anonKey.startsWith("sb_publishable_")) {
             builder.header("Authorization", "Bearer " + config.anonKey.trim())
         }
