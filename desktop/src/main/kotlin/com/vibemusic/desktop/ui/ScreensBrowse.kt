@@ -462,6 +462,9 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
             ActionButton("+ Добавить папку", pal, primary = true) {
                 c.pickAndScanFolder { chooseDirectoryDialog() }
             }
+            ActionButton("Импортировать файлы", pal) {
+                c.importAudioFiles(chooseAudioFilesDialog())
+            }
             ActionButton("Обновить", pal) { c.scanLibrary() }
             if (c.settings.musicFolders.isNotEmpty()) {
                 ActionButton("Очистить папки", pal) {
@@ -493,7 +496,7 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(Icons.Default.LibraryMusic, null, tint = pal.accentColor.copy(alpha = 0.7f), modifier = Modifier.size(64.dp))
                     Text("Библиотека пуста", color = pal.textColor, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text("Поддерживаются MP3, WAV, FLAC, M4A, AAC, OGG, OPUS. Нажмите «Добавить папку».", color = pal.textColor.copy(alpha = 0.6f), fontSize = 13.sp)
+                    Text("Добавьте папку или импортируйте аудиофайлы напрямую из Проводника Windows. Поддерживаются MP3, WAV, FLAC, M4A, AAC, OGG и OPUS.", color = pal.textColor.copy(alpha = 0.6f), fontSize = 13.sp)
                 }
             }
         } else {
