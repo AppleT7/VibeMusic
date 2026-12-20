@@ -392,8 +392,12 @@ async function loadCharts(region: string, platform: string): Promise<any> {
     if (region === "РФ" || region === "Мир + РФ") {
       tasks.push(kworbChart("kz", "Spotify СНГ · Казахстан"));
       tasks.push(kworbChart("by", "Spotify СНГ · Беларусь"));
+    } else {
+      for (const country of countries) {
+        tasks.push(kworbChart(country, "Spotify · " + country.toUpperCase()));
+      }
     }
-    if (region !== "РФ") tasks.push(spotifyGlobalChart());
+    if (region === "Мир" || region === "Мир + РФ") tasks.push(spotifyGlobalChart());
   }
   if (platform === "all" || platform === "deezer") tasks.push(deezerChart());
 
