@@ -276,7 +276,7 @@ class AppController {
     }
 
     fun importAudioFiles(files: List<File>) {
-        val supported = setOf("mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "wma", "aiff", "aif")
+        val supported = setOf("mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "webm", "wma", "aiff", "aif")
         val selected = files.filter { it.isFile && it.extension.lowercase() in supported }
         if (selected.isEmpty()) {
             notify("Выберите аудиофайлы: MP3, WAV, FLAC, M4A, AAC, OGG или OPUS.", true)
@@ -315,7 +315,8 @@ class AppController {
                 updateSettings { current ->
                     current.copy(musicFolders = (current.musicFolders + DesktopAppPaths.importDir.absolutePath).distinct())
                 }
-                library = withContext(Dispatchers.IO) { LibraryScanner.scan(settings.musicFolders) }
+                val importedFolders = settings.musicFolders
+                library = withContext(Dispatchers.IO) { LibraryScanner.scan(importedFolders) }
                 notify("Импортировано аудиофайлов: ${imported.size}")
             } else {
                 notify("Не удалось импортировать выбранные файлы", true)
