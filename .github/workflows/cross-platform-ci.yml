@@ -124,6 +124,7 @@ jobs:
           node --test web-pwa/tests/*.test.cjs
           python scripts/test_release_version_sync.py
           python3 -m py_compile scripts/test_library_sync_staging.py
+          python3 -m py_compile scripts/test_community_play_rate_limit_staging.py
           python3 scripts/check_library_sync_schema.py
           python3 scripts/check_android_library_migration.py
           python3 scripts/check_android_library_sync_outbox.py
