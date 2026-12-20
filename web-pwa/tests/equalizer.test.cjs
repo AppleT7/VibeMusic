@@ -35,3 +35,9 @@ test('all local resume controls restore a suspended AudioContext and stale selec
   assert.match(music, /play: \(\) => \{ playActiveAudio\(\); \}/);
   assert.match(music, /player\.current !== track \|\| VM\.getAudio\(\) !== a/);
 });
+test('resume controls cannot replay an older track while the selected track is loading', () => {
+  assert.match(music, /let activeAudioTrack = null/);
+  assert.match(music, /activeAudioTrack = track;[\s\S]*?a\.src = url/);
+  assert.match(music, /const track = player\.current;[\s\S]*?activeAudioTrack !== track/);
+  assert.match(music, /player\.current !== track \|\| activeAudioTrack !== track/);
+});
