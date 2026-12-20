@@ -116,12 +116,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // not after Android's separate 15–30 second local-history threshold.
             val communityLocalId = communityLocalIdFromPlaybackRemoteId(track.remoteId)
             if (communityLocalId != null) {
-                val communityTrack = communityTracks.value.firstOrNull { it.id == communityLocalId }
-                if (communityTrack != null) {
-                    viewModelScope.launch {
-                        repository.incrementCommunityPlays(communityTrack.id)
-                        socialRepository.syncCommunityPlays(communityTrack)
-                    }
+                viewModelScope.launch {
+                    // Query Room directly instead of depending on a UI-collected StateFlow.
+                    val communityTrack = repository.getCommunityTrackById(communityLocalId) ?: return@launch
+                    repository.incrementCommunityPlays(communityTrack.id)
+                    socialRepository.syncCommunityPlays(communityTrack)
                 }
             }
         },
