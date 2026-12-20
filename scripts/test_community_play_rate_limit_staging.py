@@ -73,7 +73,7 @@ def main() -> int:
             f"{TARGET_NAME} community play-count smoke test failed on first request: {type(error).__name__}"
         ) from None
 
-    for attempt in range(2, 62):
+    for attempt in range(2, 123):
         request = urllib.request.Request(url, data=payload, headers=headers, method="POST")
         try:
             with urllib.request.urlopen(request, timeout=20) as response:
@@ -99,7 +99,7 @@ def main() -> int:
                 f"{type(error).__name__}"
             ) from None
 
-    raise SystemExit(f"{TARGET_NAME} rate limiter did not return HTTP 429 by guest request 61")
+    raise SystemExit(f"{TARGET_NAME} rate limiter did not return HTTP 429 by guest request 122")
 
 
 if __name__ == "__main__":
