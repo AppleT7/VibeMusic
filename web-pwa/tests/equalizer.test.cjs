@@ -29,3 +29,9 @@ test('an existing local AudioContext resumes even when EQ is disabled', () => {
   assert.match(music, /if \(a === localAudioEl\) \{[\s\S]*?if \(eqContext && eqContext\.state === 'suspended'\)[\s\S]*?eqContext\.resume\(\)/);
   assert.doesNotMatch(music, /if \(a === localAudioEl && player\.eqEnabled\)/);
 });
+test('all local resume controls restore a suspended AudioContext and stale selections are ignored', () => {
+  assert.match(music, /async function playActiveAudio\(\)[\s\S]*?eqContext\.resume\(\)[\s\S]*?VM\.getAudio\(\) !== a/);
+  assert.match(music, /VM\.togglePlay = async \(\) => \{[\s\S]*?await playActiveAudio\(\)/);
+  assert.match(music, /play: \(\) => \{ playActiveAudio\(\); \}/);
+  assert.match(music, /player\.current !== track \|\| VM\.getAudio\(\) !== a/);
+});
