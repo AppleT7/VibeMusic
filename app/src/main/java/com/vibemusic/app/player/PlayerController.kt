@@ -359,7 +359,12 @@ class PlayerController(
             trackToMediaItem(key, track)
         }
         val selectedTrack = playableTracks[safeIndex]
-        startActiveListenSession(selectedTrack, currentlyPlaying = false, mediaItems[safeIndex].mediaId, safeIndex)
+        startActiveListenSession(
+            track = selectedTrack,
+            currentlyPlaying = false,
+            mediaId = mediaItems[safeIndex].mediaId,
+            queueIndex = safeIndex
+        )
         mc.volume = 1.0f
         mc.setMediaItems(mediaItems, safeIndex, 0L)
         mc.prepare()
