@@ -243,7 +243,7 @@ private fun ChartCompactRow(entry: ChartEntry, c: AppController, pal: VibePalett
 
 @Composable
 fun ChartsScreen(c: AppController, pal: VibePalette) {
-    val regions = listOf("Мир", "РФ", "США", "Великобритания", "Германия", "Казахстан")
+    val regions = listOf("Мир + РФ", "Мир", "РФ", "США", "Великобритания", "Германия", "Казахстан")
     LaunchedEffect(Unit) {
         if (c.chartList.isEmpty()) c.loadCharts(c.chartsRegion)
     }
@@ -260,7 +260,7 @@ fun ChartsScreen(c: AppController, pal: VibePalette) {
                 regions.forEach { region ->
                     FilterChip(
                         selected = c.chartsRegion == region,
-                        onClick = { c.loadCharts(region) },
+                        onClick = { c.loadCharts(region, c.chartsPlatform) },
                         label = { Text(region) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = pal.accentColor,
@@ -270,11 +270,33 @@ fun ChartsScreen(c: AppController, pal: VibePalette) {
                 }
             }
             ActionButton(if (c.chartLoading) "Загрузка…" else "Обновить", pal, enabled = !c.chartLoading) {
-                c.loadCharts(c.chartsRegion)
+                c.loadCharts(c.chartsRegion, c.chartsPlatform)
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text("Источник: iTunes / Apple Music. Нажмите Play — VibeMusic найдёт аудиопоток через yt-dlp. Кнопка «Скачать» сохранит MP3 в папку загрузок.", color = pal.textColor.copy(alpha = 0.55f), fontSize = 12.sp)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(
+                "all" to "Все площадки",
+                "yandex" to "Яндекс Музыка",
+                "apple" to "Apple Music",
+                "spotify" to "Spotify",
+                "deezer" to "Deezer"
+            ).forEach { (id, label) ->
+                FilterChip(
+                    selected = c.chartsPlatform == id,
+                    onClick = { c.loadCharts(c.chartsRegion, id) },
+                    label = { Text(label) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = pal.accentColor,
+                        selectedLabelColor = Color.Black
+                    )
+                )
+            }
+        }
+        Text("Выбирай источник и регион. Play находит доступный поток; «Скачать» появляется только для источников, которые разрешают загрузку.", color = pal.textColor.copy(alpha = 0.55f), fontSize = 12.sp)
         Spacer(Modifier.height(10.dp))
         if (c.chartLoading && c.chartList.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -311,6 +333,10 @@ private fun ChartRow(entry: ChartEntry, c: AppController, pal: VibePalette) {
             Spacer(Modifier.width(8.dp))
             ActionButton("▶ Играть", pal, primary = true) { c.playChart(entry) }
             Spacer(Modifier.width(6.dp))
+            if (!entry.webpageUrl.isNullOrBlank()) {
+                ActionButton("Источник", pal) { c.openChartSource(entry) }
+                Spacer(Modifier.width(6.dp))
+            }
             ActionButton("Скачать", pal) { c.downloadChart(entry) }
         }
     }
@@ -319,11 +345,11 @@ private fun ChartRow(entry: ChartEntry, c: AppController, pal: VibePalette) {
 @Composable
 fun SearchScreen(c: AppController, pal: VibePalette) {
     var query by remember { mutableStateOf(c.onlineQuery) }
-    var mode by remember { mutableIntStateOf(0) } // 0 yt-dlp, 1 iTunes
+    var mode by remember { mutableIntStateOf(0) } // 0 all sources, 1 local yt-dlp
 
     fun runSearch() {
         if (query.trim().isBlank()) { c.notify("Введите название трека или исполнителя", true); return }
-        c.searchOnline(query, useYtDlp = mode == 0)
+        c.searchOnline(query, useYtDlp = mode == 1)
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(22.dp)) {
@@ -349,13 +375,13 @@ fun SearchScreen(c: AppController, pal: VibePalette) {
             FilterChip(
                 selected = mode == 0,
                 onClick = { mode = 0 },
-                label = { Text("YouTube через yt-dlp (полные треки + MP3)") },
+                label = { Text("Все источники (YouTube Music, YouTube, SoundCloud, iTunes)") },
                 colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
             )
             FilterChip(
                 selected = mode == 1,
                 onClick = { mode = 1 },
-                label = { Text("iTunes (превью 30 сек, без yt-dlp)") },
+                label = { Text("YouTube через yt-dlp (локальный поиск)") },
                 colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
             )
         }
@@ -367,7 +393,7 @@ fun SearchScreen(c: AppController, pal: VibePalette) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = pal.accentColor)
                     Spacer(Modifier.height(10.dp))
-                    Text(if (mode == 0) "yt-dlp ищет на YouTube…" else "iTunes ищет треки…", color = pal.textColor.copy(alpha = 0.7f))
+                    Text(if (mode == 0) "Ищу на всех площадках…" else "yt-dlp ищет на YouTube…", color = pal.textColor.copy(alpha = 0.7f))
                 }
             }
         } else if (c.onlineResults.isEmpty()) {
@@ -406,8 +432,14 @@ private fun OnlineRow(track: OnlineTrack, c: AppController, pal: VibePalette) {
             ActionButton(if (c.isFavorite(track.id)) "♥" else "♡", pal) {
                 c.toggleFavorite(track)
             }
-            Spacer(Modifier.width(8.dp))
-            ActionButton("Скачать", pal) { c.downloadOnline(track) }
+            Spacer(Modifier.width(6.dp))
+            if (!track.webpageUrl.isNullOrBlank()) {
+                ActionButton("Источник", pal) { c.openSource(track) }
+                Spacer(Modifier.width(6.dp))
+            }
+            if (track.canDownload || track.provider == "youtube" || track.source.startsWith("YouTube / yt-dlp")) {
+                ActionButton("Скачать", pal) { c.downloadOnline(track) }
+            }
         }
     }
 }

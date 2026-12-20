@@ -123,6 +123,8 @@ struct TrackRowView: View {
     var subtitle: String? = nil
     var onPlay: () -> Void
     var onShare: (() -> Void)? = nil
+    var onOpenSource: (() -> Void)? = nil
+    var onDownload: (() -> Void)? = nil
 
     private var isCurrent: Bool { store.player.current?.id == track.id }
     private var isPlaying: Bool { isCurrent && store.player.isPlaying }
@@ -159,6 +161,24 @@ struct TrackRowView: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(store.theme.mutedColor)
                         .frame(width: 32, height: 32)
+                }
+                .buttonStyle(.plain)
+            }
+            if let onOpenSource = onOpenSource {
+                Button(action: onOpenSource) {
+                    Image(systemName: "arrow.up.right.square")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(store.theme.mutedColor)
+                        .frame(width: 30, height: 32)
+                }
+                .buttonStyle(.plain)
+            }
+            if let onDownload = onDownload, track.canDownload == true {
+                Button(action: onDownload) {
+                    Image(systemName: "arrow.down.to.line")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(store.theme.accentColor)
+                        .frame(width: 30, height: 32)
                 }
                 .buttonStyle(.plain)
             }

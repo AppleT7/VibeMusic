@@ -33,6 +33,7 @@ import com.vibemusic.desktop.core.VibePalette
 import com.vibemusic.desktop.core.Vm2ThemeCodec
 import com.vibemusic.desktop.core.paletteFor
 import com.vibemusic.desktop.net.ChartsClient
+import com.vibemusic.desktop.net.MusicDiscoveryClient
 import com.vibemusic.desktop.net.DesktopLibrarySyncClient
 import com.vibemusic.desktop.net.EmailDomainValidator
 import com.vibemusic.desktop.net.isTrustedGoogleOAuthCallback
@@ -94,6 +95,7 @@ class AppController {
     val supabase = SupabaseClient()
     private val librarySyncClient = DesktopLibrarySyncClient()
     val charts = ChartsClient()
+    val discovery = MusicDiscoveryClient()
     val ytdlp = YtDlpService()
     val audio = DesktopAudioEngine()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -113,6 +115,7 @@ class AppController {
     private val libraryStore = DesktopLibraryStore()
     var collection by mutableStateOf(libraryStore.load())
     var chartsRegion by mutableStateOf("Мир")
+    var chartsPlatform by mutableStateOf("all")
     var chartList by mutableStateOf<List<ChartEntry>>(emptyList())
     var chartLoading by mutableStateOf(false)
 
@@ -286,16 +289,27 @@ class AppController {
         }
     }
 
-    fun loadCharts(region: String = chartsRegion) {
+    fun loadCharts(region: String = chartsRegion, platform: String = chartsPlatform) {
         chartsRegion = region
+        chartsPlatform = platform
         scope.launch {
             chartLoading = true
-            charts.fetchCharts(region)
-                .onSuccess { list ->
-                    chartList = list
-                    if (list.isEmpty()) notify("Чарт пуст", true)
-                }
-                .onFailure { notify("Чарт: ${it.message}", true) }
+            val config = prefs.supabaseConfig()
+            val result = if (config.isConfigured) {
+                discovery.charts(config, region, platform)
+            } else {
+                charts.fetchCharts(region)
+            }
+            if (result.isSuccess) {
+                chartList = result.getOrDefault(emptyList())
+                if (chartList.isEmpty()) notify("Чарт пуст", true)
+            } else if (platform == "all" || platform == "apple") {
+                val fallback = charts.fetchCharts(region)
+                fallback.onSuccess { chartList = it }
+                    .onFailure { notify("Чарт: ${result.exceptionOrNull()?.message ?: it.message}", true) }
+            } else {
+                notify("Чарт: ${result.exceptionOrNull()?.message ?: "источник недоступен"}", true)
+            }
             chartLoading = false
         }
     }
@@ -309,8 +323,14 @@ class AppController {
             val result = if (useYtDlp) {
                 ytdlp.search(query)
             } else {
-                charts.searchItunes(query).map { list ->
-                    list.map { it }
+                val config = prefs.supabaseConfig()
+                if (config.isConfigured) {
+                    discovery.search(config, query).recoverCatching { error ->
+                        notify("Мульти-поиск недоступен, использую резервный каталог: ${error.message}", true)
+                        charts.searchItunes(query).getOrThrow()
+                    }
+                } else {
+                    charts.searchItunes(query)
                 }
             }
             result.onSuccess { onlineResults = it }
@@ -751,13 +771,33 @@ class AppController {
             title = entry.title, artist = entry.artist,
             artworkUrl = entry.artworkUrl,
             streamUrl = preview,
-            webpageUrl = if (preview == null) "ytsearch1:${entry.artist} ${entry.title}" else null,
+            webpageUrl = if (preview == null) "ytsearch1:${entry.artist} ${entry.title}" else entry.webpageUrl,
             source = "Чарт ${entry.region}",
             durationMs = 30000L,
             provider = entry.provider,
             providerTrackId = entry.providerTrackId
         )
         playQueue(listOf(item), 0)
+    }
+
+    fun openSource(track: OnlineTrack) {
+        val raw = track.webpageUrl
+        if (raw.isNullOrBlank() || !(raw.startsWith("https://") || raw.startsWith("http://"))) {
+            notify("Ссылка источника недоступна", true)
+            return
+        }
+        runCatching { Desktop.getDesktop().browse(URI(raw)) }
+            .onFailure { notify("Не удалось открыть источник: ${it.message}", true) }
+    }
+
+    fun openChartSource(entry: ChartEntry) {
+        val raw = entry.webpageUrl
+        if (raw.isNullOrBlank() || !(raw.startsWith("https://") || raw.startsWith("http://"))) {
+            notify("У этого рейтинга нет внешней ссылки", true)
+            return
+        }
+        runCatching { Desktop.getDesktop().browse(URI(raw)) }
+            .onFailure { notify("Не удалось открыть источник: ${it.message}", true) }
     }
 
     fun playOnline(track: OnlineTrack) {
@@ -1121,13 +1161,18 @@ class AppController {
     }
 
     fun downloadOnline(track: OnlineTrack) {
-        val url = track.webpageUrl ?: track.streamUrl
-        if (url.isNullOrBlank() || track.source.startsWith("iTunes")) {
-            if (track.streamUrl != null) {
-                downloadDirect(track.streamUrl, "${track.artist} - ${track.title}")
-            } else {
-                notify("Для скачивания нужен трек из YouTube", true)
+        if (track.provider == "soundcloud") {
+            val permitted = track.downloadUrl?.takeIf { track.canDownload && it.startsWith("https://") }
+            if (permitted == null) {
+                notify("SoundCloud не разрешил скачивание этого трека. Откройте его на исходной площадке.", true)
+                return
             }
+            downloadDirect(permitted, "${track.artist} - ${track.title}")
+            return
+        }
+        val url = track.webpageUrl ?: track.streamUrl
+        if (url.isNullOrBlank() || track.provider == "itunes" || track.source.startsWith("iTunes")) {
+            notify("Этот источник предоставляет только превью или не разрешает скачивание.", true)
             return
         }
         scope.launch {

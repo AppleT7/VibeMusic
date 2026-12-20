@@ -55,8 +55,8 @@
     playerReturn: 'home',
     scroll: {},
     theme: loadTheme(),
-    charts: { region: 'Мир', items: [], loading: false, error: '' },
-    search: { query: '', items: [], loading: false, error: '', searched: false },
+    charts: { region: 'Мир', platform: 'all', items: [], loading: false, error: '' },
+    search: { query: '', provider: 'all', items: [], providers: [], loading: false, error: '', searched: false },
     community: { items: [], loading: false, loaded: false, error: '' },
     social: freshSocial(),
     modal: null,
@@ -142,15 +142,17 @@
 
   // ---------- Data loading ----------
   let chartReq = 0;
-  async function loadCharts(region) {
+  async function loadCharts(region, platform) {
     region = region || state.charts.region || 'Мир';
+    platform = platform || state.charts.platform || 'all';
     const req = ++chartReq;
     state.charts.region = region;
+    state.charts.platform = platform;
     state.charts.loading = true;
     state.charts.error = '';
     render();
     try {
-      const items = await VM.fetchChart(region);
+      const items = await VM.fetchChart(region, platform);
       if (req !== chartReq) return;
       state.charts.items = items;
       state.charts.loading = false;
@@ -159,6 +161,7 @@
     } catch (e) {
       if (req !== chartReq) return;
       state.charts.loading = false;
+      state.charts.items = [];
       state.charts.error = e.message || 'Не удалось загрузить чарт';
       render();
     }
@@ -274,7 +277,7 @@
     const q = String(state.search.query || '').trim();
     if (!q) {
       searchSeq++;
-      state.search.items = []; state.search.loading = false; state.search.error = ''; state.search.searched = false;
+      state.search.items = []; state.search.providers = []; state.search.loading = false; state.search.error = ''; state.search.searched = false;
       updateSearchResultsDom();
       return;
     }
@@ -284,15 +287,36 @@
     state.search.error = '';
     updateSearchResultsDom();
     try {
-      const items = await VM.searchItunes(q);
+      const response = await VM.searchOnline(q, state.search.provider || 'all');
       if (seq !== searchSeq) return;
-      state.search.items = items;
+      state.search.items = response.results || [];
+      state.search.providers = response.providers || [];
       state.search.loading = false;
     } catch (e) {
       if (seq !== searchSeq) return;
-      state.search.items = [];
-      state.search.loading = false;
-      state.search.error = e.message || 'Ошибка поиска';
+      if (state.search.provider === 'all' || state.search.provider === 'itunes') {
+        try {
+          const fallback = await VM.searchItunes(q);
+          if (seq !== searchSeq) return;
+          state.search.items = fallback;
+          state.search.providers = [{
+            id: 'itunes',
+            count: fallback.length,
+            error: 'Мульти-поиск временно недоступен; показан резервный каталог iTunes.',
+          }];
+          state.search.loading = false;
+        } catch (fallbackError) {
+          state.search.items = [];
+          state.search.providers = [];
+          state.search.loading = false;
+          state.search.error = (fallbackError && fallbackError.message) || e.message || 'Ошибка поиска';
+        }
+      } else {
+        state.search.items = [];
+        state.search.providers = [];
+        state.search.loading = false;
+        state.search.error = e.message || 'Ошибка поиска';
+      }
     }
     updateSearchResultsDom();
   }
@@ -423,6 +447,11 @@
     const track = list[idx];
     if (VM.player.current && VM.player.current.id === track.id && VM.player.current === track) { VM.togglePlay(); return; }
     if (VM.player.current && VM.player.current.id === track.id) { VM.togglePlay(); return; }
+    if (!track.streamUrl && track.webpageUrl) {
+      VM.openLink(track.webpageUrl);
+      VM.toast('Открываю источник трека');
+      return;
+    }
     VM.playQueue(list, idx);
   }
 
@@ -543,22 +572,67 @@
       case 'copy-vmu': await copyVmu(); break;
 
       // Charts & search
-      case 'chart-region': loadCharts(el.dataset.region || 'Мир'); break;
-      case 'refresh-charts': loadCharts(state.charts.region); break;
+      case 'search-provider': {
+        const provider = el.dataset.provider || 'all';
+        if (provider !== state.search.provider) {
+          state.search.provider = provider;
+          render();
+          if (state.search.searched && state.search.query.trim()) await runSearch();
+        }
+        break;
+      }
+      case 'chart-region': loadCharts(el.dataset.region || 'Мир', state.charts.platform); break;
+      case 'chart-platform': loadCharts(state.charts.region, el.dataset.platform || 'all'); break;
+      case 'refresh-charts': loadCharts(state.charts.region, state.charts.platform); break;
       case 'play-chart': {
         const list = state.route === 'home' ? state.charts.items.slice(0, 5) : state.charts.items;
         playFromList(list, parseInt(el.dataset.index || '0', 10));
         break;
       }
-      case 'play-chart-all':
-        if (!state.charts.items.length) { VM.toast('Чарт ещё не загружен', true); break; }
-        VM.playQueue(state.charts.items.slice(), 0);
+      case 'play-chart-all': {
+        const playable = state.charts.items.filter((item) => item.streamUrl);
+        if (!playable.length) {
+          const first = state.charts.items.find((item) => item.webpageUrl);
+          if (first) { VM.openLink(first.webpageUrl); VM.toast('Открыл источник чарта'); }
+          else VM.toast('В выбранном рейтинге нет прямых аудиопревью', true);
+          break;
+        }
+        VM.playQueue(playable, 0);
         break;
+      }
       case 'play-search': playFromList(state.search.items, parseInt(el.dataset.index || '0', 10)); break;
-      case 'play-search-all':
-        if (!state.search.items.length) { VM.toast('Нет результатов для воспроизведения', true); break; }
-        VM.playQueue(state.search.items.slice(), 0);
+      case 'play-search-all': {
+        const playable = state.search.items.filter((item) => item.streamUrl);
+        if (!playable.length) {
+          const first = state.search.items.find((item) => item.webpageUrl);
+          if (first) { VM.openLink(first.webpageUrl); VM.toast('Полное воспроизведение откроется на исходной площадке'); }
+          else VM.toast('Нет доступных для воспроизведения результатов', true);
+          break;
+        }
+        VM.playQueue(playable, 0);
         break;
+      }
+      case 'open-search-source': {
+        const item = state.search.items[parseInt(el.dataset.index || '0', 10)];
+        if (item && item.webpageUrl) VM.openLink(item.webpageUrl);
+        else VM.toast('Ссылка источника недоступна', true);
+        break;
+      }
+      case 'download-search': {
+        const item = state.search.items[parseInt(el.dataset.index || '0', 10)];
+        if (!item || item.canDownload !== true || !item.downloadUrl) {
+          VM.toast('Источник не разрешил скачивание этого трека', true);
+          break;
+        }
+        VM.openLink(item.downloadUrl);
+        break;
+      }
+      case 'open-chart-source': {
+        const item = state.charts.items[parseInt(el.dataset.index || '0', 10)];
+        if (item && item.webpageUrl) VM.openLink(item.webpageUrl);
+        else VM.toast('Для этого элемента нет внешней ссылки', true);
+        break;
+      }
       case 'share-chart': {
         const t = state.charts.items[parseInt(el.dataset.index || '0', 10)];
         if (t) await VM.modals.openShareTrack(t);

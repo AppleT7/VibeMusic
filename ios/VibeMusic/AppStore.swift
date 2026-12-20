@@ -305,12 +305,15 @@ final class AppStore: ObservableObject {
 
     // Charts
     @Published var chartRegion: String = "Мир"
+    @Published var chartPlatform: String = "all"
     @Published var chartItems: [VMTrack] = []
     @Published var chartsLoading: Bool = false
     @Published var chartsError: String = ""
 
     // Search
     @Published var searchQuery: String = ""
+    @Published var searchProvider: String = "all"
+    @Published var searchSourceNotice: String = ""
     @Published var searchItems: [VMTrack] = []
     @Published var searchLoading: Bool = false
     @Published var searchError: String = ""
@@ -600,20 +603,33 @@ final class AppStore: ObservableObject {
 
     // MARK: Charts & search
 
-    func loadCharts(region: String? = nil) async {
+    func loadCharts(region: String? = nil, platform: String? = nil) async {
         if let region = region { chartRegion = region }
-        let requested = chartRegion
+        if let platform = platform { chartPlatform = platform }
+        let requestedRegion = chartRegion
+        let requestedPlatform = chartPlatform
         chartsLoading = true
         chartsError = ""
         do {
-            let items = try await ITunesAPI.fetchChart(regionLabel: requested)
-            guard requested == chartRegion else { return }
+            let items = try await MusicDiscoveryAPI.charts(region: requestedRegion, platform: requestedPlatform)
+            guard requestedRegion == chartRegion && requestedPlatform == chartPlatform else { return }
             chartItems = items
             chartsLoading = false
         } catch {
-            guard requested == chartRegion else { return }
+            guard requestedRegion == chartRegion && requestedPlatform == chartPlatform else { return }
+            if requestedPlatform == "all" || requestedPlatform == "apple" {
+                do {
+                    let fallback = try await ITunesAPI.fetchChart(regionLabel: requestedRegion)
+                    guard requestedRegion == chartRegion && requestedPlatform == chartPlatform else { return }
+                    chartItems = fallback
+                    chartsError = "Мульти-чарты временно недоступны; показан резервный чарт Apple Music."
+                } catch {
+                    chartsError = error.localizedDescription.isEmpty ? "Не удалось загрузить чарт" : error.localizedDescription
+                }
+            } else {
+                chartsError = error.localizedDescription.isEmpty ? "Источник чартов временно недоступен" : error.localizedDescription
+            }
             chartsLoading = false
-            chartsError = error.localizedDescription.isEmpty ? "Не удалось загрузить чарт" : error.localizedDescription
         }
     }
 
@@ -624,6 +640,7 @@ final class AppStore: ObservableObject {
         if q.isEmpty {
             searchItems = []
             searchError = ""
+            searchSourceNotice = ""
             searchLoading = false
             searchPerformed = false
             return
@@ -631,16 +648,93 @@ final class AppStore: ObservableObject {
         searchPerformed = true
         searchLoading = true
         searchError = ""
+        searchSourceNotice = ""
         do {
-            let items = try await ITunesAPI.search(term: q)
+            let items = try await MusicDiscoveryAPI.search(query: q, provider: searchProvider)
             guard seq == searchSeq else { return }
             searchItems = items
             searchLoading = false
         } catch {
             guard seq == searchSeq else { return }
-            searchItems = []
-            searchLoading = false
-            searchError = error.localizedDescription
+            if searchProvider == "all" || searchProvider == "itunes" {
+                do {
+                    let fallback = try await ITunesAPI.search(term: q)
+                    guard seq == searchSeq else { return }
+                    searchItems = fallback
+                    searchSourceNotice = "Мульти-поиск временно недоступен; показан резервный каталог iTunes."
+                    searchLoading = false
+                } catch {
+                    searchItems = []
+                    searchLoading = false
+                    searchError = error.localizedDescription
+                }
+            } else {
+                searchItems = []
+                searchLoading = false
+                searchError = error.localizedDescription
+            }
+        }
+    }
+
+    func downloadTrack(_ track: VMTrack) {
+        guard track.canDownload == true,
+              let raw = track.downloadUrl,
+              let url = URL(string: raw),
+              url.scheme == "https" else {
+            showToast("Источник не разрешил скачивание этого трека", isError: true)
+            return
+        }
+        Task {
+            do {
+                let (temporaryURL, response) = try await URLSession.shared.download(from: url)
+                if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    throw vmError("Скачивание завершилось с HTTP \(http.statusCode)")
+                }
+                let allowed = Set(["mp3", "m4a", "aac", "wav", "aif", "aiff", "caf", "flac"])
+                let responseExtension = response.suggestedFilename?
+                    .split(separator: ".").last.map(String.init)?.lowercased()
+                let urlExtension = url.pathExtension.lowercased()
+                let mime = response.mimeType?.lowercased() ?? ""
+                let mimeExtension: String
+                switch mime {
+                case "audio/mpeg", "audio/mp3": mimeExtension = "mp3"
+                case "audio/mp4", "audio/x-m4a": mimeExtension = "m4a"
+                case "audio/aac": mimeExtension = "aac"
+                case "audio/wav", "audio/x-wav", "audio/wave": mimeExtension = "wav"
+                case "audio/aiff", "audio/x-aiff": mimeExtension = "aiff"
+                case "audio/flac", "audio/x-flac": mimeExtension = "flac"
+                default: mimeExtension = ""
+                }
+                let ext = [responseExtension, urlExtension, mimeExtension]
+                    .compactMap { $0 }
+                    .first(where: { allowed.contains($0) }) ?? ""
+                guard !ext.isEmpty else { throw vmError("Источник вернул неизвестный или неподдерживаемый аудиоформат") }
+                let values = try temporaryURL.resourceValues(forKeys: [.fileSizeKey])
+                guard (values.fileSize ?? 0) > 0, (values.fileSize ?? 0) <= 500 * 1024 * 1024 else {
+                    throw vmError("Файл пустой или превышает 500 МБ")
+                }
+                let directory = try localAudioDirectory()
+                let localId = UUID().uuidString.lowercased()
+                let destination = directory.appendingPathComponent(localId + "." + ext)
+                try FileManager.default.copyItem(at: temporaryURL, to: destination)
+                let downloaded = VMTrack(
+                    id: "local-file:" + localId,
+                    title: track.title,
+                    artist: track.artist,
+                    album: track.album,
+                    artworkUrl: track.artworkUrl,
+                    streamUrl: destination.absoluteString,
+                    durationMs: track.durationMs,
+                    source: "Скачано из SoundCloud",
+                    webpageUrl: track.webpageUrl,
+                    isPreview: false
+                )
+                localAudioTracks.insert(downloaded, at: 0)
+                persistLocalAudioTracks()
+                showToast("Сохранено в «Моя музыка»")
+            } catch {
+                showToast(error.localizedDescription, isError: true)
+            }
         }
     }
 
@@ -675,7 +769,7 @@ final class AppStore: ObservableObject {
     /// are never sent through the collection-sync outbox.
     @discardableResult
     func importLocalAudioFiles(_ urls: [URL]) async -> Int {
-        let supportedExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "caf"]
+        let supportedExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "caf", "flac"]
         var imported: [VMTrack] = []
         var failures = 0
 
@@ -777,11 +871,28 @@ final class AppStore: ObservableObject {
         showToast("Локальный файл удалён")
     }
 
+    func openSource(_ track: VMTrack) {
+        guard let url = URL(string: track.webpageUrl),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
+            showToast("Ссылка источника недоступна", isError: true)
+            return
+        }
+        UIApplication.shared.open(url)
+    }
+
     func playTracks(_ tracks: [VMTrack], at index: Int = 0) {
         guard !tracks.isEmpty else { return }
         let idx = min(max(0, index), tracks.count - 1)
-        if let cur = player.current, cur.id == tracks[idx].id {
+        let selected = tracks[idx]
+        if let cur = player.current, cur.id == selected.id {
             player.togglePlay()
+            return
+        }
+        if selected.streamUrl.isEmpty,
+           let url = URL(string: selected.webpageUrl),
+           ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+            UIApplication.shared.open(url)
+            showToast("Открываю трек на исходной площадке")
             return
         }
         player.playQueue(tracks, startAt: idx)

@@ -36,6 +36,12 @@
     const shareBtn = opts.shareAction
       ? `<button class="icon-btn" type="button" data-action="${opts.shareAction}" ${opts.shareAttrs || ''} aria-label="Поделиться">${icon('share')}</button>`
       : '';
+    const sourceBtn = opts.sourceAction
+      ? `<button class="icon-btn" type="button" data-action="${opts.sourceAction}" ${opts.sourceAttrs || ''} aria-label="Открыть источник">${icon('link')}</button>`
+      : '';
+    const downloadBtn = opts.downloadAction && t.canDownload === true && t.downloadUrl
+      ? `<button class="icon-btn" type="button" data-action="${opts.downloadAction}" ${opts.downloadAttrs || ''} aria-label="Скачать">↓</button>`
+      : '';
     return `<div class="track-row ${cur ? 'playing' : ''}">
       ${opts.rank != null ? `<div class="track-rank">${opts.rank}</div>` : ''}
       ${artworkHtml(t.artworkUrl, 'artwork')}
@@ -46,6 +52,8 @@
       </div>
       <div class="track-actions">
         ${shareBtn}
+        ${sourceBtn}
+        ${downloadBtn}
         <button class="play-mini" type="button" data-action="${opts.playAction}" ${opts.playAttrs || ''} aria-label="${cur && playing ? 'Пауза' : 'Слушать'}">
           ${cur && playing ? icon('pause') : icon('play')}
         </button>
@@ -165,21 +173,25 @@
     const rows = s.items.map((t, i) => trackRow(t, {
       rank: t.rank || (i + 1), playAction: 'play-chart', playAttrs: `data-index="${i}"`,
       shareAction: 'share-chart', shareAttrs: `data-index="${i}"`,
-      sub: t.source + (t.isPreview ? ' • превью 30 сек' : ''),
+      sourceAction: 'open-chart-source', sourceAttrs: `data-index="${i}"`,
+      sub: t.source + (t.sourceCount > 1 ? ' • ' + t.sourceCount + ' источника' : '') + (t.isPreview ? ' • превью 30 сек' : ''),
     })).join('');
     return `
       <div class="stack">
         <div class="section-head">
           <div>
             <h1>Чарты</h1>
-            <p class="note" style="margin-top:3px">Топ-50 iTunes / Apple Music. Превью 30 секунд, полные треки — в «Общем чарте».</p>
+            <p class="note" style="margin-top:3px">Выбирай площадку и регион. «Все площадки» объединяет позиции из нескольких рейтингов.</p>
           </div>
+        </div>
+        <div class="chips">
+          ${(VM.CHART_PLATFORMS || []).map((p) => `<button class="chip ${s.platform === p.id ? 'active' : ''}" type="button" data-action="chart-platform" data-platform="${p.id}">${esc(p.label)}</button>`).join('')}
         </div>
         <div class="chips">
           ${VM.REGIONS.map((r) => `<button class="chip ${s.region === r.label ? 'active' : ''}" type="button" data-action="chart-region" data-region="${esc(r.label)}">${esc(r.label)}</button>`).join('')}
         </div>
         <div class="row wrap">
-          <button class="btn primary small" type="button" data-action="play-chart-all">${icon('play')} Слушать весь чарт</button>
+          <button class="btn primary small" type="button" data-action="play-chart-all">${icon('play')} Слушать доступные</button>
           <button class="btn small" type="button" data-action="refresh-charts">${icon('refresh')} Обновить</button>
           <span class="badge">${esc(s.region)} • ${s.items.length} треков</span>
         </div>
@@ -196,19 +208,27 @@
     if (s.loading) return '<div class="spinner"></div>';
     if (s.error) return `<div class="alert error">${esc(s.error)}</div>`;
     if (!s.searched) {
-      return `<div class="empty"><div class="big">🔎</div><div>Введите название трека или имя артиста.<br><span class="tiny">Поиск идёт через iTunes, доступны 30-секундные превью.</span></div></div>`;
+      return `<div class="empty"><div class="big">🔎</div><div>Введите название трека или артиста.<br><span class="tiny">Поиск по YouTube Music, YouTube, SoundCloud и iTunes.</span></div></div>`;
     }
-    if (!s.items.length) return '<div class="empty"><div class="big">🎵</div><div>Ничего не найдено. Попробуйте другой запрос.</div></div>';
+    if (!s.items.length) {
+      const issues = (s.providers || []).filter((p) => p.error).map((p) => esc(p.id) + ': ' + esc(p.error)).join(' • ');
+      return '<div class="empty"><div class="big">🎵</div><div>Ничего не найдено. Попробуйте изменить запрос или выбрать другой источник.</div>' +
+        (issues ? `<p class="note">${issues}</p>` : '') + '</div>';
+    }
     const rows = s.items.map((t, i) => trackRow(t, {
       playAction: 'play-search', playAttrs: `data-index="${i}"`,
       shareAction: 'share-search', shareAttrs: `data-index="${i}"`,
-      sub: t.source + (t.album ? ' • ' + t.album : ''),
+      sourceAction: 'open-search-source', sourceAttrs: `data-index="${i}"`,
+      downloadAction: 'download-search', downloadAttrs: `data-index="${i}"`,
+      sub: t.source + (t.album ? ' • ' + t.album : '') + (t.isPreview ? ' • превью' : ''),
     })).join('');
+    const issues = (s.providers || []).filter((p) => p.error);
     return `
       <div class="section-head">
         <h2>Найдено: ${s.items.length}</h2>
-        <button class="btn small primary" type="button" data-action="play-search-all">${icon('play')} Слушать всё</button>
+        <button class="btn small primary" type="button" data-action="play-search-all">${icon('play')} Слушать доступные</button>
       </div>
+      ${issues.length ? `<p class="note">Некоторые источники не ответили: ${issues.map((p) => esc(p.id)).join(', ')}.</p>` : ''}
       <div class="track-list">${rows}</div>`;
   };
 
@@ -222,7 +242,10 @@
             value="${esc(s.query)}" placeholder="Трек, артист, альбом…" aria-label="Поиск музыки">
           <button class="btn primary" type="submit" aria-label="Найти">${icon('search')}</button>
         </form>
-        <p class="note">Онлайн-поиск iTunes: 30-секундные превью. Поделиться треком с другом можно кнопкой справа.</p>
+        <div class="chips">
+          ${(VM.SEARCH_PROVIDERS || []).map((p) => `<button class="chip ${s.provider === p.id ? 'active' : ''}" type="button" data-action="search-provider" data-provider="${p.id}">${esc(p.label)}</button>`).join('')}
+        </div>
+        <p class="note">Полные источники открываются на своей площадке; превью iTunes ограничено 30 секундами. Кнопка скачивания появится только когда источник разрешает загрузку.</p>
         <div id="search-results">${views.searchResults()}</div>
       </div>`;
   };

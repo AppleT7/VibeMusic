@@ -5,6 +5,7 @@
 
   VM.REGIONS = [
     { label: 'Мир', code: 'us' },
+    { label: 'Мир + РФ', code: 'us' },
     { label: 'РФ', code: 'ru' },
     { label: 'США', code: 'us' },
     { label: 'Великобритания', code: 'gb' },
@@ -26,67 +27,115 @@
     return String(url || '').replace(/\/\d+x\d+bb\.(png|jpg|jpeg|webp)/i, '/400x400bb.$1');
   }
 
-  // Primary: iTunes RSS (CORS *). Fallback: Apple Marketing RSS.
-  VM.fetchChart = async (regionLabel) => {
-    const region = VM.REGIONS.find((r) => r.label === regionLabel) || VM.REGIONS[0];
-    const code = region.code;
-    let lastErr = null;
-    try {
-      const data = await fetchJson('https://itunes.apple.com/' + code + '/rss/topsongs/limit=50/json');
-      const feed = (data && data.feed) || {};
-      let entries = feed.entry || [];
-      if (!Array.isArray(entries)) entries = entries ? [entries] : [];
-      const items = [];
-      entries.forEach((e, i) => {
-        const title = (e['im:name'] && e['im:name'].label) || '';
-        const artist = (e['im:artist'] && e['im:artist'].label) || '';
-        const imgs = e['im:image'] || [];
-        const art = (Array.isArray(imgs) && imgs.length ? imgs[imgs.length - 1].label : '') || '';
-        const links = Array.isArray(e.link) ? e.link : (e.link ? [e.link] : []);
-        let preview = '', page = '';
-        for (const l of links) {
-          const at = (l && l.attributes) || {};
-          const href = at.href || '';
-          if ((String(at.type || '').startsWith('audio/') || /\.(m4a|mp3|aac)(\?|$)/i.test(href)) && !preview) preview = href;
-          if (!page && /music\.apple\.com/i.test(href)) page = href;
-        }
-        const rssId = String((e.id && e.id.attributes && e.id.attributes['im:id']) || '').trim();
-        const stableItunesId = /^[1-9][0-9]*$/.test(rssId) ? rssId : '';
-        const rawId = rssId || (e.id && e.id.label) || String(i);
-        if (title && artist) {
-          items.push({
-            id: 'chart:' + rawId, rank: items.length + 1, title, artist,
-            album: (e['im:collection'] && e['im:collection']['im:name'] && e['im:collection']['im:name'].label) || '',
-            artworkUrl: upsampleArt(art), streamUrl: preview, durationMs: 30000,
-            source: 'iTunes Charts', webpageUrl: page, isPreview: true,
-            provider: stableItunesId ? 'itunes' : '',
-            providerTrackId: stableItunesId,
-          });
-        }
-      });
-      if (!items.length) throw new Error('Пустой чарт');
-      return items;
-    } catch (e) { lastErr = e; }
+  VM.CHART_PLATFORMS = [
+    { id: 'all', label: 'Все площадки' },
+    { id: 'yandex', label: 'Яндекс Музыка' },
+    { id: 'apple', label: 'Apple Music' },
+    { id: 'spotify', label: 'Spotify' },
+    { id: 'deezer', label: 'Deezer' },
+  ];
+  VM.SEARCH_PROVIDERS = [
+    { id: 'all', label: 'Все источники' },
+    { id: 'youtube_music', label: 'YouTube Music' },
+    { id: 'youtube', label: 'YouTube' },
+    { id: 'soundcloud', label: 'SoundCloud' },
+    { id: 'itunes', label: 'iTunes' },
+  ];
 
+  async function discoveryRequest(payload) {
+    if (!VM.isConfigured()) throw new Error('Сервис поиска временно не настроен.');
+    return VM.api('/functions/v1/music-discovery', {
+      method: 'POST',
+      auth: false,
+      body: payload,
+    });
+  }
+
+  VM.fetchChart = async (regionLabel, platformId) => {
+    const region = VM.REGIONS.find((r) => r.label === regionLabel) || VM.REGIONS[0];
+    const platform = String(platformId || 'all');
     try {
-      const data = await fetchJson('https://rss.marketingtools.apple.com/api/v2/' + code + '/music/most-played/50/songs.json');
-      const results = (data && data.feed && data.feed.results) || [];
-      const items = results.map((o, i) => {
-        const appleId = String(o.id || '').trim();
-        const stableAppleId = /^[A-Za-z0-9._-]{1,512}$/.test(appleId) ? appleId : '';
+      const data = await discoveryRequest({ action: 'charts', region: region.label, platform });
+      const items = Array.isArray(data && data.items) ? data.items : [];
+      if (!items.length) throw new Error('Выбранный чарт пока пуст.');
+      return items.map((item, index) => {
+        const provider = String(item.provider || '');
+        const providerTrackId = String(item.providerTrackId || '').trim();
         return {
-        id: 'chart-am:' + (appleId || i), rank: i + 1, title: o.name || '', artist: o.artistName || '',
-        album: o.collectionName || '', artworkUrl: upsampleArt(o.artworkUrl100 || ''),
-        streamUrl: '', durationMs: 30000, source: 'Apple Music Charts', webpageUrl: o.url || '', isPreview: true,
-        provider: stableAppleId ? 'apple_music' : '',
-        providerTrackId: stableAppleId,
-      };
-      }).filter((x) => x.title && x.artist);
-      if (!items.length) throw new Error('Пустой чарт');
-      return items;
-    } catch (e) {
-      throw new Error('Не удалось загрузить чарт: ' + ((lastErr && lastErr.message) || e.message || 'сеть недоступна'));
+          id: 'chart:' + region.label + ':' + platform + ':' + String(item.rank || index + 1) + ':' +
+            String(item.title || '') + ':' + String(item.artist || ''),
+          rank: Number(item.rank || index + 1),
+          title: item.title || '',
+          artist: item.artist || '',
+          album: '',
+          artworkUrl: upsampleArt(item.artworkUrl || ''),
+          streamUrl: item.streamUrl || '',
+          durationMs: Number(item.durationMs || 0),
+          source: item.sourceSummary || item.source || 'Чарт',
+          sourceCount: Number(item.sourceCount || 1),
+          isPreview: item.isPreview === true,
+          webpageUrl: item.webpageUrl || '',
+          provider,
+          providerTrackId,
+        };
+      }).filter((item) => item.title && item.artist);
+    } catch (error) {
+      // Keep Apple charts usable if the discovery endpoint is temporarily unavailable.
+      if (platform !== 'apple' && platform !== 'all') throw error;
+      const code = region.code;
+      let lastError = error;
+      try {
+        const data = await fetchJson('https://itunes.apple.com/' + code + '/rss/topsongs/limit=50/json');
+        const entries = Array.isArray(data && data.feed && data.feed.entry) ? data.feed.entry : [];
+        const fallback = entries.map((entry, index) => {
+          const title = entry['im:name'] && entry['im:name'].label || '';
+          const artist = entry['im:artist'] && entry['im:artist'].label || '';
+          const imgs = entry['im:image'] || [];
+          const art = Array.isArray(imgs) && imgs.length ? imgs[imgs.length - 1].label : '';
+          const links = Array.isArray(entry.link) ? entry.link : (entry.link ? [entry.link] : []);
+          let preview = '', page = '';
+          for (const link of links) {
+            const attrs = link && link.attributes || {};
+            const href = attrs.href || '';
+            if (!preview && (String(attrs.type || '').startsWith('audio/') || /\.(m4a|mp3|aac)(\?|$)/i.test(href))) preview = href;
+            if (!page && /music\.apple\.com/i.test(href)) page = href;
+          }
+          const id = String(entry.id && entry.id.attributes && entry.id.attributes['im:id'] || index);
+          return {
+            id: 'chart-fallback:' + id, rank: index + 1, title, artist, artworkUrl: upsampleArt(art),
+            streamUrl: preview, durationMs: 30000, source: 'iTunes Charts · резерв',
+            webpageUrl: page, isPreview: true, provider: 'itunes', providerTrackId: id,
+          };
+        }).filter((item) => item.title && item.artist);
+        if (fallback.length) return fallback;
+      } catch (fallbackError) { lastError = fallbackError; }
+      throw new Error(lastError.message || 'Не удалось загрузить чарты.');
     }
+  };
+
+  VM.searchOnline = async (term, providerId) => {
+    const query = String(term || '').trim();
+    if (!query) return { results: [], providers: [] };
+    const data = await discoveryRequest({ action: 'search', query, provider: providerId || 'all' });
+    return {
+      results: Array.isArray(data && data.results) ? data.results.map((item) => ({
+        id: item.id,
+        title: item.title,
+        artist: item.artist,
+        album: item.album || '',
+        durationMs: Number(item.durationMs || 0),
+        artworkUrl: upsampleArt(item.artworkUrl || ''),
+        streamUrl: item.streamUrl || '',
+        webpageUrl: item.webpageUrl || '',
+        source: item.source || item.provider || 'Источник',
+        provider: item.provider || '',
+        providerTrackId: item.providerTrackId || '',
+        isPreview: item.isPreview === true,
+        canDownload: item.canDownload === true && !!item.downloadUrl,
+        downloadUrl: item.canDownload === true ? item.downloadUrl : '',
+      })) : [],
+      providers: Array.isArray(data && data.providers) ? data.providers : [],
+    };
   };
 
   VM.searchItunes = async (term) => {
