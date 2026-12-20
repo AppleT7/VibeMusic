@@ -1197,6 +1197,7 @@
 
   // ---------- Boot ----------
   function init() {
+    if (window.__VM_DESKTOP_OAUTH_BRIDGE__ === true) return;
     VM.applyTheme(state.theme);
     VM.initPlayer();
     VM.onTrackPlay = (track) => { VM.collection.recordPlay(track); };
