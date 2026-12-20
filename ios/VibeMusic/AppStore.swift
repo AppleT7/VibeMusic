@@ -855,6 +855,15 @@ final class AppStore: ObservableObject {
         showToast("Локальный файл удалён")
     }
 
+    func openSource(_ track: VMTrack) {
+        guard let url = URL(string: track.webpageUrl),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
+            showToast("Ссылка источника недоступна", isError: true)
+            return
+        }
+        UIApplication.shared.open(url)
+    }
+
     func playTracks(_ tracks: [VMTrack], at index: Int = 0) {
         guard !tracks.isEmpty else { return }
         let idx = min(max(0, index), tracks.count - 1)
