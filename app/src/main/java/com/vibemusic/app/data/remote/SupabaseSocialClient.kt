@@ -4,6 +4,7 @@ import com.vibemusic.app.data.local.ChatMessageEntity
 import com.vibemusic.app.data.local.CommunityTrackEntity
 import com.vibemusic.app.data.local.FriendEntity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -168,6 +169,10 @@ class SupabaseSocialClient {
                     is OAuthProviderStatusResult.Available -> status.enabled
                     is OAuthProviderStatusResult.Failed -> error(status.reason)
                 }
+            }
+        }.onFailure { error ->
+            if (error is CancellationException) throw error
+        }
             }
         }
     }
