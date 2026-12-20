@@ -1513,6 +1513,19 @@ class AppController {
         }
     }
 
+    /**
+     * Restore the Supabase endpoint/key bundled into this desktop build.
+     * This is intentionally explicit: a user may have a separate staging
+     * backend configured and must not be silently switched during upgrades.
+     */
+    fun restoreBundledSupabaseConfig(): Boolean {
+        val url = AppBuildInfo.supabaseUrl.trim().trimEnd('/')
+        val key = AppBuildInfo.supabaseAnonKey.trim()
+        if (url.isBlank() || key.isBlank()) return false
+        updateSettings { it.copy(supabaseUrl = url, supabaseAnonKey = key) }
+        return true
+    }
+
     fun setSupabaseConfig(url: String, key: String): String? {
         val cleanUrl = url.trim().trimEnd('/')
         val cleanKey = key.trim()
