@@ -811,7 +811,7 @@ class AppController {
                 return@launch
             }
             notify("Скачиваю «${entry.title}»…")
-            ytdlp.downloadAudio(first.webpageUrl, File(settings.downloadDir), "mp3", "${entry.artist} - ${entry.title}")
+            ytdlp.downloadAudio(first.webpageUrl, File(settings.downloadDir), "best", "${entry.artist} - ${entry.title}")
                 .onSuccess { notify("Сохранено: ${it.name}"); scanLibrary() }
                 .onFailure { notify("Загрузка: ${it.message}", true) }
         }
@@ -1093,8 +1093,8 @@ class AppController {
             } else {
                 page
             }
-            // yt-dlp already produces a safe local MP3.
-            return ytdlp.downloadAudio(target, streamCacheDir, "mp3", "${item.artist} - ${item.title}").getOrThrow()
+            // Keep the provider audio format: this does not need an MP3 conversion tool.
+            return ytdlp.downloadAudio(target, streamCacheDir, "best", "${item.artist} - ${item.title}").getOrThrow()
         }
         error("Нет источника воспроизведения")
     }
@@ -1231,7 +1231,7 @@ class AppController {
         scope.launch {
             notify("Скачиваю «${track.title}»…")
             val dir = File(settings.downloadDir)
-            val format = "mp3"
+            val format = "best"
             ytdlp.downloadAudio(url, dir, format, "${track.artist} - ${track.title}")
                 .onSuccess { file ->
                     notify("Сохранено: ${file.name}")
