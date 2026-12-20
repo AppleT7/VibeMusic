@@ -137,6 +137,7 @@
   let eqContext = null;
   let eqSource = null;
   let eqFilters = [];
+  let eqFailed = false;
   let lastPosUpdate = 0;
   let initDone = false;
 
@@ -159,6 +160,7 @@
   }
   function ensureLocalEqGraph() {
     if (eqSource) return true;
+    if (eqFailed) return false;
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextClass) return false;
     try {
@@ -172,7 +174,12 @@
         previous.connect(filter); previous = filter; return filter;
       });
       previous.connect(eqContext.destination); applyEqFilters(); return true;
-    } catch (_) { eqContext = null; eqSource = null; eqFilters = []; return false; }
+    } catch (_) {
+      // If graph construction fails after creating the source node, reconnect it
+      // directly so the local file remains audible without EQ.
+      try { if (eqSource && eqContext) { eqSource.disconnect(); eqSource.connect(eqContext.destination); } } catch (_) {}
+      eqFailed = true; eqFilters = []; return false;
+    }
   }
   VM.toggleEqualizer = () => { player.eqOpen = !player.eqOpen; emit(); };
   VM.setEqEnabled = async (enabled) => {
