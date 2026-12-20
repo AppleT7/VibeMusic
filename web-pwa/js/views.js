@@ -245,7 +245,7 @@
         <div class="chips">
           ${(VM.SEARCH_PROVIDERS || []).map((p) => `<button class="chip ${s.provider === p.id ? 'active' : ''}" type="button" data-action="search-provider" data-provider="${p.id}">${esc(p.label)}</button>`).join('')}
         </div>
-        <p class="note">Полные источники открываются на своей площадке; превью iTunes ограничено 30 секундами. Кнопка скачивания появится только когда источник разрешает загрузку.</p>
+        <p class="note">SoundCloud воспроизводится целиком, если площадка предоставляет поток. YouTube открывается в официальном плеере. iTunes даёт только превью до 30 секунд. Скачивание доступно только там, где источник явно разрешает загрузку.</p>
         <div id="search-results">${views.searchResults()}</div>
       </div>`;
   };
