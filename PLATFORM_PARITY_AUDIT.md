@@ -17,6 +17,8 @@ This section supersedes stale capability statements in the 2026-12-19 baseline b
 - **Sleep timer:** all four clients support fixed durations and a separate “stop at the end of the current track” mode. Android, Desktop, iOS and PWA all stop on the natural track-ended event; manual Next remains a separate action. Background/lock-screen acceptance tests are still required.
 - **Google sign-in:** Android uses native Google Credential Manager as the preferred path and PKCE for its browser fallback. Desktop, iOS and PWA use PKCE authorization-code flows. The client implementations do not put access/refresh tokens in callback URLs.
 
+- **Community play analytics:** Android, Desktop, iOS and PWA call the aggregate play-count RPC when the platform player confirms actual playback. Android uses Media3's `isPlaying` event, Desktop uses VLC's `playing` event, iOS waits for AVPlayer `.playing`, and PWA waits for the HTML media `playing` event. Per-attempt gates prevent pause/resume and repeated event callbacks from incrementing the same attempt twice. Android's separate 15–30 second genuine-listen threshold remains only for local listening-history qualification; it no longer delays the public community counter. A PostgREST pre-request rate limit is implemented and verified on staging: guest requests are capped at 60 per 5 minutes / 300 per hour per HMAC-pseudonymized Cloudflare `CF-Connecting-IP`, ignoring client-supplied `X-Forwarded-For`, while signed-in users are capped at 120 per 5 minutes / 600 per hour per user ID. The production database has not yet received this migration.
+
 ### Platform-specific gaps that remain
 
 | Capability | Android | Desktop | PWA | iOS |

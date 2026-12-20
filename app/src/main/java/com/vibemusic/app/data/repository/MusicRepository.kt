@@ -1163,6 +1163,9 @@ class MusicRepository(
         if (id > 0L) communityTrackDao.incrementPlays(id)
     }
 
+    suspend fun getCommunityTrackById(id: Long): CommunityTrackEntity? =
+        id.takeIf { it > 0L }?.let { communityTrackDao.getById(it) }
+
     suspend fun toggleCommunityLike(track: CommunityTrackEntity) {
         val nextLiked = !track.isLikedByMe
         val delta = if (nextLiked) 1 else -1

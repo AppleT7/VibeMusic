@@ -124,11 +124,15 @@ jobs:
           node --test web-pwa/tests/*.test.cjs
           python scripts/test_release_version_sync.py
           python3 -m py_compile scripts/test_library_sync_staging.py
+          python3 -m py_compile scripts/test_community_play_rate_limit_staging.py
+          python3 -m py_compile scripts/deploy_community_play_rate_limit_production.py scripts/test_production_migration_preflight.py
+          python3 -m unittest scripts.test_production_migration_preflight
           python3 scripts/check_library_sync_schema.py
           python3 scripts/check_android_library_migration.py
           python3 scripts/check_android_library_sync_outbox.py
           python3 scripts/check_staging_build_isolation.py
           python3 scripts/check_ios_equalizer_integration.py
+          python3 scripts/check_community_play_rate_limit.py
           python3 scripts/check_desktop_backend_reset.py
           python3 scripts/check_desktop_community_diagnostics.py
           python3 scripts/check_desktop_eq_preset_parity.py

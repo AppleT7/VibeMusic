@@ -1,0 +1,35 @@
+name: Community play limiter · staging HTTP smoke
+
+on:
+  push:
+    branches:
+      - fix/community-play-count-parity-main-sync
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: community-play-rate-limit-staging
+  cancel-in-progress: false
+
+jobs:
+  staging-http-smoke:
+    name: Verify real PostgREST HTTP 429 on staging
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Test trusted guest IP and request threshold
+        env:
+          SUPABASE_STAGING_URL: https://aoajubarqgzoyfnaavhf.supabase.co
+          SUPABASE_STAGING_ANON_KEY: ${{ secrets.SUPABASE_STAGING_ANON_KEY }}
+        run: python3 scripts/test_community_play_rate_limit_staging.py

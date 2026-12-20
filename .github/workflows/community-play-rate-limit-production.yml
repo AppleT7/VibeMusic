@@ -1,0 +1,47 @@
+name: Community play limiter · production HTTP smoke
+
+on:
+  push:
+    branches:
+      - main
+      - fix/community-play-count-parity-main-sync
+    paths:
+      - .github/workflows/community-play-rate-limit-production.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: community-play-rate-limit-production
+  cancel-in-progress: false
+
+jobs:
+  production-http-smoke:
+    name: Verify production PostgREST HTTP 429
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Verify production project and public key are configured
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          test "$SUPABASE_URL" = "https://vzipjvkubxqrnwjslaux.supabase.co"
+          test -n "$SUPABASE_ANON_KEY"
+
+      - name: Verify real production guest limit
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_TARGET_NAME: Production
+        run: python3 scripts/test_community_play_rate_limit_staging.py

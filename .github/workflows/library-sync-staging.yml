@@ -43,6 +43,11 @@ jobs:
           SUPABASE_STAGING_USER_B_EMAIL: ${{ secrets.SUPABASE_STAGING_USER_B_EMAIL }}
           SUPABASE_STAGING_USER_B_PASSWORD: ${{ secrets.SUPABASE_STAGING_USER_B_PASSWORD }}
         run: python3 scripts/test_library_sync_staging.py
+      - name: Smoke-test staging community play rate limit over HTTP
+        env:
+          SUPABASE_STAGING_URL: https://aoajubarqgzoyfnaavhf.supabase.co
+          SUPABASE_STAGING_ANON_KEY: ${{ secrets.SUPABASE_STAGING_ANON_KEY }}
+        run: python3 scripts/test_community_play_rate_limit_staging.py
 
   build-android-staging-apk:
     name: Build Android APK pointed at staging

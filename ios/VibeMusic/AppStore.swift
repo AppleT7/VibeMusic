@@ -382,6 +382,22 @@ final class AppStore: ObservableObject {
         player.onPlaybackStarted = { [weak self] track in
             Task { @MainActor in self?.recordPlayback(track) }
         }
+        player.onGenuinePlaybackStarted = { [weak self] track in
+            guard track.provider == "community",
+                  let trackId = track.providerTrackId,
+                  UUID(uuidString: trackId) != nil else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                do {
+                    try await self.api.incrementCommunityPlay(trackId: trackId)
+                    if let index = self.communityItems.firstIndex(where: { $0.id == trackId }) {
+                        self.communityItems[index].plays += 1
+                    }
+                } catch {
+                    // Aggregate analytics must never interrupt audio playback.
+                }
+            }
+        }
         player.onStopAtEndOfTrack = { [weak self] in
             guard let self, self.sleepTimerStopAtEndOfTrack else { return false }
             self.sleepTimerTask?.cancel()

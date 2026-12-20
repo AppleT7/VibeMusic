@@ -54,6 +54,7 @@ import com.vibemusic.app.data.remote.VibeJamServer
 import com.vibemusic.app.data.remote.WifiTransferServer
 import com.vibemusic.app.data.repository.MusicRepository
 import com.vibemusic.app.data.repository.SocialRepository
+import com.vibemusic.app.data.repository.communityLocalIdFromPlaybackRemoteId
 import com.vibemusic.app.player.AmbientSoundEngine
 import com.vibemusic.app.player.AudioTechInfo
 import com.vibemusic.app.player.AudioTechInspector
@@ -105,8 +106,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch { socialRepository.updateNowPlayingIfEnabled(track) }
         },
         onGenuinePlayQualified = { track ->
+            // Keep the longer listen qualification for local listening history.
             if (track.id > 0) {
                 viewModelScope.launch { repository.markPlayed(track.id) }
+            }
+        },
+        onPlaybackConfirmed = { track ->
+            // Match Desktop, iOS and PWA: count once when the player confirms actual playback,
+            // not after Android's separate 15–30 second local-history threshold.
+            val communityLocalId = communityLocalIdFromPlaybackRemoteId(track.remoteId)
+            if (communityLocalId != null) {
+                viewModelScope.launch {
+                    // Query Room directly instead of depending on a UI-collected StateFlow.
+                    val communityTrack = repository.getCommunityTrackById(communityLocalId) ?: return@launch
+                    repository.incrementCommunityPlays(communityTrack.id)
+                    socialRepository.syncCommunityPlays(communityTrack)
+                }
             }
         },
         onTrackSessionFinished = { track, listenedMs, completed ->
@@ -1377,11 +1392,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         if (queue.isNotEmpty()) {
+            // Community analytics are counted by onPlaybackConfirmed after Media3 reports actual playback.
             playerController.playQueue(queue, idx)
-            viewModelScope.launch {
-                repository.incrementCommunityPlays(track.id)
-                socialRepository.syncCommunityPlays(track)
-            }
         }
     }
 

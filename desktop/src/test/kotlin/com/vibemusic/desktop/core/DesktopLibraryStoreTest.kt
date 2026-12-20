@@ -32,6 +32,17 @@ fun main() {
         InetAddress.getByName("192.0.2.1"), callbackRoute.path, callbackRoute.path
     ))
 
+    // Public community plays are counted once per playback attempt, not on resume.
+    val playGate = CommunityPlayCountGate()
+    val communityId = "550e8400-e29b-41d4-a716-446655440000"
+    check(!playGate.shouldCount(0L, "community", communityId))
+    check(!playGate.shouldCount(1L, "youtube", communityId))
+    check(!playGate.shouldCount(1L, "community", "not-a-uuid"))
+    check(playGate.shouldCount(1L, "community", communityId))
+    check(!playGate.shouldCount(1L, "community", communityId))
+    check(playGate.shouldCount(2L, "community", communityId))
+    check(!playGate.shouldCount(1L, "community", communityId)) // ignore stale callback
+
     val directory = Files.createTempDirectory("vibemusic-library-test")
     try {
         val file = directory.resolve("library.json").toFile()

@@ -1192,7 +1192,31 @@
     if (window.__VM_DESKTOP_OAUTH_BRIDGE__ === true) return;
     VM.applyTheme(state.theme);
     VM.initPlayer();
-    VM.onTrackPlay = (track) => { VM.collection.recordPlay(track); };
+    let lastRecordedPlayAttempt = -1;
+    VM.onTrackPlay = (track) => {
+      const attempt = Number(VM.player && VM.player.playAttempt) || 0;
+      if (!track || attempt <= 0 || attempt === lastRecordedPlayAttempt) return;
+
+      // Playback history and community analytics use the same per-selection gate.
+      // Resume/playing events from the same paused track must not create duplicates.
+      lastRecordedPlayAttempt = attempt;
+      VM.collection.recordPlay(track);
+
+      if (track.provider !== 'community') return;
+      const trackId = String(track.providerTrackId || '').toLowerCase();
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(trackId)) return;
+
+      VM.api('/rest/v1/rpc/increment_community_track_play', {
+        method: 'POST',
+        auth: false,
+        body: { p_track_id: trackId },
+      }).then(() => {
+        const communityTrack = state.community.items.find((item) => String(item.id).toLowerCase() === trackId);
+        if (communityTrack) communityTrack.plays = Math.max(0, Number(communityTrack.plays) || 0) + 1;
+      }).catch(() => {
+        // Public play analytics must never interrupt audio playback.
+      });
+    };
     VM.onPlayerChange = () => { render(); };
     bindEvents();
     registerServiceWorker();

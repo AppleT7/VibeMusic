@@ -34,6 +34,11 @@ final class PlayerService: NSObject, ObservableObject {
     /// Called when the active track changes (used for now-playing sync with Supabase).
     var onTrackChanged: ((VMTrack?) -> Void)?
     var onPlaybackStarted: ((VMTrack) -> Void)?
+    /// Fires once after AVPlayer confirms actual playback for each newly selected queue item.
+    var onGenuinePlaybackStarted: ((VMTrack) -> Void)?
+
+    private var playbackAttempt: Int = 0
+    private var countedPlaybackAttempt: Int = -1
     /// Returns true when the current track must stop instead of advancing the queue.
     var onStopAtEndOfTrack: (() -> Bool)?
 
@@ -155,6 +160,9 @@ final class PlayerService: NSObject, ObservableObject {
 
     func playIndex(_ target: Int, autoplay: Bool = true) async {
         guard target >= 0, target < queue.count else { return }
+        playbackAttempt += 1
+        let thisAttempt = playbackAttempt
+        countedPlaybackAttempt = -1
         index = target
         let track = queue[target]
         current = track
@@ -164,7 +172,7 @@ final class PlayerService: NSObject, ObservableObject {
         do {
             let urlString = try await ITunesAPI.resolveStream(for: track)
             // Ignore resolution if user already selected another track.
-            guard let cur = current, cur.id == track.id else { return }
+            guard let cur = current, cur.id == track.id, playbackAttempt == thisAttempt else { return }
             guard let url = URL(string: urlString) else { throw vmError("Некорректная ссылка на аудио") }
             if target < queue.count && queue[target].id == track.id && queue[target].streamUrl.isEmpty {
                 queue[target].streamUrl = urlString
@@ -182,7 +190,7 @@ final class PlayerService: NSObject, ObservableObject {
                 // Track selection or EQ controls may change while AVFoundation
                 // loads the asset. Discard stale selections and apply the
                 // latest user settings to every newly-created tap before attach.
-                guard let selected = current, selected.id == track.id else { return }
+                guard let selected = current, selected.id == track.id, playbackAttempt == thisAttempt else { return }
                 equalizer.states.forEach {
                     $0.update(gains: equalizerBands, enabled: equalizerEnabled)
                 }
@@ -192,11 +200,11 @@ final class PlayerService: NSObject, ObservableObject {
             } catch {
                 // EQ failure must never prevent ordinary playback. Ignore a
                 // failure that belongs to a track the user has already replaced.
-                guard let selected = current, selected.id == track.id else { return }
+                guard let selected = current, selected.id == track.id, playbackAttempt == thisAttempt else { return }
                 activeEqualizerStates = []
                 equalizerMessage = "Эквалайзер недоступен для этого аудио."
             }
-            guard let selected = current, selected.id == track.id else { return }
+            guard let selected = current, selected.id == track.id, playbackAttempt == thisAttempt else { return }
             player.replaceCurrentItem(with: item)
             player.defaultRate = Float(speed)
             isLoading = false
@@ -209,8 +217,11 @@ final class PlayerService: NSObject, ObservableObject {
             updateNowPlayingInfo(forceArtwork: true)
             onTrackChanged?(current)
         } catch {
+            guard playbackAttempt == thisAttempt, current?.id == track.id else { return }
             isLoading = false
             isPlaying = false
+            // Do not leave the previous queue item playing under the newly selected title.
+            player.pause()
             updateNowPlayingInfo()
         }
     }
@@ -371,7 +382,17 @@ final class PlayerService: NSObject, ObservableObject {
             duration = itemDuration
         }
         let actuallyPlaying = player.timeControlStatus == .playing
-        if actuallyPlaying != isPlaying { isPlaying = actuallyPlaying }
+        if actuallyPlaying {
+            isPlaying = true
+            if !isLoading, countedPlaybackAttempt != playbackAttempt, let current {
+                // Count only after AVPlayer reports .playing. A pause/resume or repeat-one
+                // remains in the same attempt and cannot increment the community counter again.
+                countedPlaybackAttempt = playbackAttempt
+                onGenuinePlaybackStarted?(current)
+            }
+        } else {
+            isPlaying = false
+        }
         updateNowPlayingInfo()
     }
 
