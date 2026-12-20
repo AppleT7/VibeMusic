@@ -17,7 +17,7 @@ VibeMusic uses the same Supabase Auth project for accounts on Android, iOS, Desk
 
 Open **Authentication → URL Configuration → Redirect URLs** and allow these exact client destinations:
 
-- Web/PWA (GitHub Pages): `https://applet7.github.io/VibeMusic/**`
+- Web/PWA (GitHub Pages): `https://applet7.github.io/VibeMusic/`
 - Android and iOS deep link: `vibemusic://auth/callback`
 - Windows/Linux/macOS Desktop loopback callback: `http://127.0.0.1:43821/auth/callback`
 
