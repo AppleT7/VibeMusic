@@ -427,7 +427,7 @@
 
     const verifier = sessionStorage.getItem(GOOGLE_PKCE_VERIFIER_KEY) || '';
     sessionStorage.removeItem(GOOGLE_PKCE_VERIFIER_KEY);
-    const cleanUrl = window.location.pathname + window.location.search.replace(/\?[^#]*/, '') + '#/home';
+    const cleanUrl = window.location.pathname + '#/home';
     const clearCallbackUrl = () => window.history.replaceState(null, document.title, cleanUrl);
 
     if (errorDescription) {
