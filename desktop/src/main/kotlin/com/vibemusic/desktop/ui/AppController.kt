@@ -129,6 +129,7 @@ class AppController {
     var queueIndex by mutableStateOf(-1)
     var resolvingId by mutableStateOf<String?>(null)
     var sleepTimerMinutes by mutableStateOf(0)
+    var sleepTimerStopAtEndOfTrack by mutableStateOf(false)
     private var sleepTimerJob: Job? = null
 
     var showLyrics by mutableStateOf(false)
@@ -176,7 +177,17 @@ class AppController {
     init {
         audio.setVolume(settings.volume)
         audio.setEqualizer(settings.eqBands, 0f, settings.eqEnabled)
-        audio.setOnTrackFinished { next() }
+        audio.setOnTrackFinished {
+            if (sleepTimerStopAtEndOfTrack) {
+                sleepTimerStopAtEndOfTrack = false
+                sleepTimerMinutes = 0
+                sleepTimerJob?.cancel()
+                sleepTimerJob = null
+                notify("Таймер сна: остановлено в конце трека")
+            } else {
+                next()
+            }
+        }
         scope.launch {
             audio.state.collectLatest { st ->
                 st.error?.let { notify(it, true) }
@@ -985,13 +996,20 @@ class AppController {
     fun togglePlay() = audio.togglePlayPause()
 
     fun cycleSleepTimer() {
-        val presets = listOf(0, 15, 30, 60)
-        val currentIndex = presets.indexOf(sleepTimerMinutes).coerceAtLeast(0)
+        // Tap cycle: off → 15 → 30 → 60 → stop at end of current track → off.
+        val presets = listOf(0, 15, 30, 60, -1)
+        val current = if (sleepTimerStopAtEndOfTrack) -1 else sleepTimerMinutes
+        val currentIndex = presets.indexOf(current).coerceAtLeast(0)
         val next = presets[(currentIndex + 1) % presets.size]
 
         sleepTimerJob?.cancel()
         sleepTimerJob = null
-        sleepTimerMinutes = next
+        sleepTimerStopAtEndOfTrack = next == -1
+        sleepTimerMinutes = if (next == -1) 0 else next
+        if (next == -1) {
+            notify("Воспроизведение остановится в конце текущего трека")
+            return
+        }
         if (next == 0) {
             notify("Таймер сна выключен")
             return
@@ -1013,6 +1031,7 @@ class AppController {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
         sleepTimerMinutes = 0
+        sleepTimerStopAtEndOfTrack = false
     }
 
     fun next() {
