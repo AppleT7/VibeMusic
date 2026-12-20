@@ -997,7 +997,7 @@ class AppController {
         val item = activePlaybackItem ?: return
         if (attempt <= 0L) return
 
-        if (recordedPlaybackAttempt != attempt) {
+        if (attempt > recordedPlaybackAttempt) {
             recordedPlaybackAttempt = attempt
             recordPlay(item)
         }
