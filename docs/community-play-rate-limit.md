@@ -1,0 +1,65 @@
+# Community play-count rate limit
+
+The public community playback counter remains available to guests, but the
+PostgREST Data API now checks a per-client rate limit before executing
+`rpc/increment_community_track_play`.
+
+## Limits
+
+| Caller | Five-minute window | One-hour window | Identity |
+| --- | ---: | ---: | --- |
+| Guest (`anon`) | 60 requests | 300 requests | HMAC-SHA256 of the client IP |
+| Signed-in (`authenticated`) | 120 requests | 600 requests | HMAC-SHA256 of the Supabase JWT subject |
+
+The windows are fixed UTC-aligned buckets (five minutes and one hour), not a
+sliding window. A client can therefore use part of its allowance on either side
+of a bucket boundary. These are abuse-throttling limits, not proof that a play
+represents a human listener.
+
+## Privacy and permissions
+
+- A random 32-byte HMAC secret is generated once and retained in the private
+  schema. Client IPs and user IDs are not written to the rate-limit table.
+- The private rate-limit tables have RLS enabled, no client table grants, and
+  are stored outside the schemas exposed by the Data API.
+- The hook itself is in the private schema. PostgREST invokes it after JWT-role
+  impersonation, so the API roles receive `USAGE` on the private schema and
+  `EXECUTE` on this one no-argument function only. They do not receive access
+  to the private tables.
+- The hook returns immediately for all requests except
+  `POST /rpc/increment_community_track_play`.
+- A rejected request returns HTTP 429. Because the rejection rolls back the
+  request transaction, the stored count remains at the threshold and repeated
+  requests continue to be rejected until the next bucket.
+- Old pseudonymous keys are pruned opportunistically after 24 hours.
+
+## Deployment and verification
+
+Migrations, in order:
+
+1. `20261220135131_community_play_rate_limit.sql`
+2. `20261220135422_community_play_rate_limit_rls.sql`
+3. `20261220135554_community_play_rate_limit_private_hook.sql`
+
+The three migrations are applied and verified on the staging Supabase project.
+SQL integration checks run the hook under the actual `anon` and
+`authenticated` database roles and confirm the 60/61 and 120/121 thresholds.
+PostgREST logs confirm that its configuration and schema cache reload
+successfully and that the private hook does not appear in the public RPC list.
+
+**Production has not been migrated.** Apply these migrations to production
+only after reviewing the staging rollout and confirming that its traffic and
+proxy headers behave as expected.
+
+## Rollback
+
+To disable the rate limit without dropping its stored state:
+
+```sql
+alter role authenticator reset pgrst.db_pre_request;
+notify pgrst, 'reload config';
+```
+
+The private function and tables can remain in place for investigation or a
+future re-enable. Do not drop the whole `private` schema: it may contain
+unrelated application objects in a later deployment.
