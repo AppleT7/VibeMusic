@@ -22,3 +22,20 @@ fun chooseFileDialog(title: String, extensions: List<String>): File? {
     }
     return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
 }
+
+fun chooseAudioFilesDialog(): List<File> {
+    val extensions = listOf("mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "wma", "aiff", "aif")
+    val chooser = JFileChooser().apply {
+        dialogTitle = "Импортировать аудиофайлы в VibeMusic"
+        fileSelectionMode = JFileChooser.FILES_ONLY
+        isMultiSelectionEnabled = true
+        fileFilter = FileNameExtensionFilter(
+            "Аудио (${extensions.joinToString(", ") { ".$it" }})",
+            *extensions.toTypedArray()
+        )
+    }
+    return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+        (chooser.selectedFiles?.toList().orEmpty().ifEmpty { listOfNotNull(chooser.selectedFile) })
+            .filter { it.isFile && it.extension.lowercase() in extensions }
+    } else emptyList()
+}
