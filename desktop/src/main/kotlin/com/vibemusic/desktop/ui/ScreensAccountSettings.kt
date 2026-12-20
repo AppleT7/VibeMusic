@@ -225,7 +225,10 @@ private fun SignedInAccount(c: AppController, pal: VibePalette) {
     var confirmDelete by remember { mutableStateOf(false) }
 
     LaunchedEffect(session.userId) {
-        c.refreshProfile(silent = true)
+        while (true) {
+            c.refreshProfile(silent = true)
+            kotlinx.coroutines.delay(30_000)
+        }
     }
     LaunchedEffect(session.username, session.displayName, session.bio, session.shareListening) {
         username = session.username
