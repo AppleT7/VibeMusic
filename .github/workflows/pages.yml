@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "web-pwa/**"
+      - "release-version.txt"
+      - "scripts/sync_release_version.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -26,6 +28,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Synchronize PWA version from release-version.txt
+        run: python3 scripts/sync_release_version.py
 
       - name: Prepare static site (web-pwa)
         env:
