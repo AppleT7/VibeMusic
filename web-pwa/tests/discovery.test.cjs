@@ -37,6 +37,8 @@ test('PWA exposes external source links and only displays permitted download act
   assert.match(app, /item\.canDownload !== true/);
   assert.match(edge, /item\?\.downloadable === true/);
   assert.match(edge, /canDownload: downloadable/);
+  assert.match(edge, /cf-connecting-ip/);
+  assert.match(edge, /recent\.length >= 60/);
   assert.match(app, /open-search-source/);
 });
 
