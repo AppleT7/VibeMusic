@@ -8,6 +8,8 @@
 
 ## Скачать и открыть
 
+**Веб-версия:** [Открыть VibeMusic в браузере](https://applet7.github.io/VibeMusic/)
+
 | Платформа | Как установить |
 |---|---|
 | **Android** | Скачай `.apk` со страницы [GitHub Releases](https://github.com/AppleT7/VibeMusic/releases/latest) и установи на телефон |
