@@ -321,6 +321,8 @@ private fun SignedInAccount(c: AppController, pal: VibePalette) {
 fun SettingsScreen(c: AppController, pal: VibePalette) {
     var downloadDir by remember { mutableStateOf(c.settings.downloadDir) }
     var confirmBackendReset by remember { mutableStateOf(false) }
+    var backendTestMessage by remember { mutableStateOf<String?>(null) }
+    var backendTestError by remember { mutableStateOf(false) }
     val backendHost = runCatching { URI(c.settings.supabaseUrl).host }.getOrNull()
 
     Column(
@@ -365,8 +367,25 @@ fun SettingsScreen(c: AppController, pal: VibePalette) {
                     color = pal.textColor.copy(alpha = 0.55f),
                     fontSize = 11.sp
                 )
-                ActionButton("Восстановить сервер приложения", pal) {
-                    confirmBackendReset = true
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionButton("Проверить подключение", pal) {
+                        backendTestMessage = "Проверяем подключение…"
+                        backendTestError = false
+                        c.testSupabase(c.settings.supabaseUrl, c.settings.supabaseAnonKey) { message, error ->
+                            backendTestMessage = message
+                            backendTestError = error
+                        }
+                    }
+                    ActionButton("Восстановить сервер приложения", pal) {
+                        confirmBackendReset = true
+                    }
+                }
+                backendTestMessage?.let {
+                    Text(
+                        it,
+                        color = if (backendTestError) Color(0xFFF87171) else pal.accentColor,
+                        fontSize = 11.sp
+                    )
                 }
             }
         }
@@ -402,8 +421,17 @@ fun SettingsScreen(c: AppController, pal: VibePalette) {
                     onClick = {
                         confirmBackendReset = false
                         if (c.restoreBundledSupabaseConfig()) {
-                            c.notify("Адрес сервера VibeMusic восстановлен. Перезапустите загрузку общего чарта.")
+                            backendTestMessage = "Сервер восстановлен. Проверяем подключение…"
+                            backendTestError = false
+                            c.refreshCommunity()
+                            c.testSupabase(c.settings.supabaseUrl, c.settings.supabaseAnonKey) { message, error ->
+                                backendTestMessage = message
+                                backendTestError = error
+                            }
+                            c.notify("Адрес сервера восстановлен; повторная проверка началась.")
                         } else {
+                            backendTestMessage = "Встроенный сервер не настроен в этой сборке."
+                            backendTestError = true
                             c.notify("В этой сборке не настроен сервер Supabase.", true)
                         }
                     }
