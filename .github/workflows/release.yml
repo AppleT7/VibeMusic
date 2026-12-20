@@ -2,8 +2,12 @@ name: Build & Release VibeMusic
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
+    paths:
+      - "release-version.txt"
   workflow_dispatch:
   pull_request:
     branches: [main]
@@ -85,12 +89,6 @@ jobs:
           name: VibeMusic-Android-APK
           path: VibeMusic-Android.apk
 
-      - name: Publish GitHub Release on Tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
-        with:
-          files: VibeMusic-Android.apk
-          generate_release_notes: true
 
   build-windows:
     if: github.event_name != 'pull_request' || github.head_ref == 'release/v1.2.2-windows-runtime-packaging'
@@ -230,13 +228,6 @@ jobs:
           name: VibeMusic-Windows
           path: dist/*
 
-      - name: Publish Windows installers on Tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
-        with:
-          files: |
-            dist/*.msi
-            dist/*.exe
 
   build-linux:
     if: github.event_name != 'pull_request' || github.head_ref == 'release/v1.2.2-windows-runtime-packaging'
@@ -299,13 +290,6 @@ jobs:
           name: VibeMusic-Linux
           path: dist/*
 
-      - name: Publish Linux packages on Tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
-        with:
-          files: |
-            dist/*.deb
-            dist/*.AppImage
 
   build-ios:
     if: github.event_name != 'pull_request' || github.head_ref == 'release/v1.2.2-windows-runtime-packaging'
@@ -377,10 +361,68 @@ jobs:
           name: VibeMusic-iOS-unsigned
           path: VibeMusic-iOS-unsigned.ipa
 
-      - name: Publish iOS IPA on Tag
-        if: startsWith(github.ref, 'refs/tags/v')
+  publish-release:
+    if: github.event_name != 'pull_request'
+    needs:
+      - build-android
+      - build-windows
+      - build-linux
+      - build-ios
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Resolve release tag
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            tag="${GITHUB_REF_NAME}"
+          else
+            version="$(tr -d '[:space:]' < release-version.txt)"
+            version="${version#v}"
+            if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::release-version.txt must contain a stable semantic version such as 1.2.2"
+              exit 1
+            fi
+            tag="v$version"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Publishing VibeMusic release: $tag"
+
+      - name: Download all platform packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: VibeMusic-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify release package set
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s release-assets/VibeMusic-Android.apk
+          test -n "$(find release-assets -maxdepth 1 -type f -name '*.msi' -print -quit)"
+          test -n "$(find release-assets -maxdepth 1 -type f -name '*.exe' -print -quit)"
+          test -n "$(find release-assets -maxdepth 1 -type f -name '*.deb' -print -quit)"
+          test -n "$(find release-assets -maxdepth 1 -type f -name '*.AppImage' -print -quit)"
+          test -s release-assets/VibeMusic-iOS-unsigned.ipa
+          echo "Verified release assets:"
+          ls -lh release-assets
+
+      - name: Create or update one cross-platform GitHub Release
         uses: softprops/action-gh-release@v3
         with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ steps.release.outputs.tag }}
+          generate_release_notes: true
+          make_latest: true
+          fail_on_unmatched_files: true
           files: |
-            VibeMusic-iOS-unsigned.ipa
+            release-assets/*
             ios/SIDELOAD_IOS.md
