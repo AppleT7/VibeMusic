@@ -459,12 +459,15 @@
   }
 
   function cycleSleepTimer() {
-    const seq = [0, 15, 30, 60];
+    // Tap cycle: off → 15 → 30 → 60 → stop at end of current track → off.
+    const seq = [0, 15, 30, 60, -1];
     const idx = seq.indexOf(state.sleepMinutes);
     const next = seq[(idx + 1) % seq.length];
     if (state.sleepTimeout) { clearTimeout(state.sleepTimeout); state.sleepTimeout = null; }
     state.sleepMinutes = next;
-    if (next > 0) {
+    if (next === -1) {
+      VM.toast('Воспроизведение остановится в конце текущего трека');
+    } else if (next > 0) {
       state.sleepTimeout = setTimeout(() => {
         try { VM.getAudio().pause(); } catch (_) {}
         state.sleepMinutes = 0; state.sleepTimeout = null;
