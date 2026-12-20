@@ -1,5 +1,8 @@
 package com.vibemusic.desktop.core
 
+import com.vibemusic.desktop.net.isTrustedGoogleOAuthCallback
+import com.vibemusic.desktop.net.newGoogleOAuthCallbackRoute
+import java.net.InetAddress
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.nio.file.Files
@@ -9,6 +12,26 @@ import java.nio.file.Files
  * and the durable, account-scoped sync metadata.
  */
 fun main() {
+    // Desktop Google OAuth uses a fresh loopback callback path per attempt. It must
+    // reject a guessed base path, a different nonce, and requests from non-loopback hosts.
+    val callbackRoute = newGoogleOAuthCallbackRoute()
+    val secondCallbackRoute = newGoogleOAuthCallbackRoute()
+    check(callbackRoute.path.startsWith("/auth/callback/"))
+    check(callbackRoute.path != secondCallbackRoute.path)
+    check(callbackRoute.redirectUri == "http://127.0.0.1:43821${callbackRoute.path}")
+    check(isTrustedGoogleOAuthCallback(
+        InetAddress.getByName("127.0.0.1"), callbackRoute.path, callbackRoute.path
+    ))
+    check(!isTrustedGoogleOAuthCallback(
+        InetAddress.getByName("127.0.0.1"), "/auth/callback", callbackRoute.path
+    ))
+    check(!isTrustedGoogleOAuthCallback(
+        InetAddress.getByName("127.0.0.1"), secondCallbackRoute.path, callbackRoute.path
+    ))
+    check(!isTrustedGoogleOAuthCallback(
+        InetAddress.getByName("192.0.2.1"), callbackRoute.path, callbackRoute.path
+    ))
+
     val directory = Files.createTempDirectory("vibemusic-library-test")
     try {
         val file = directory.resolve("library.json").toFile()

@@ -34,6 +34,8 @@ import com.vibemusic.desktop.core.paletteFor
 import com.vibemusic.desktop.net.ChartsClient
 import com.vibemusic.desktop.net.DesktopLibrarySyncClient
 import com.vibemusic.desktop.net.EmailDomainValidator
+import com.vibemusic.desktop.net.isTrustedGoogleOAuthCallback
+import com.vibemusic.desktop.net.newGoogleOAuthCallbackRoute
 import com.vibemusic.desktop.net.SupabaseClient
 import com.vibemusic.desktop.net.YtDlpService
 import com.sun.net.httpserver.HttpServer
@@ -84,7 +86,6 @@ data class PlayItem(
 )
 
 class AppController {
-    private val googleOAuthRedirectUri = "http://127.0.0.1:43821/auth/callback"
     @Volatile private var googleOAuthServer: HttpServer? = null
     private val communityUuidRegex = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
@@ -1192,12 +1193,16 @@ class AppController {
         val verifier = Base64.getUrlEncoder().withoutPadding().encodeToString(verifierBytes)
         val challengeBytes = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(StandardCharsets.US_ASCII))
         val challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(challengeBytes)
-        val stateBytes = ByteArray(24).also { random.nextBytes(it) }
-        val expectedState = Base64.getUrlEncoder().withoutPadding().encodeToString(stateBytes)
+        val callbackRoute = newGoogleOAuthCallbackRoute(random)
 
         server.createContext("/auth/callback") { exchange ->
-            if (!exchange.remoteAddress.address.isLoopbackAddress) {
-                val forbidden = "Only local callbacks are accepted.".toByteArray(StandardCharsets.UTF_8)
+            val routeMatches = isTrustedGoogleOAuthCallback(
+                remoteAddress = exchange.remoteAddress.address,
+                requestPath = exchange.requestURI.path,
+                expectedPath = callbackRoute.path
+            )
+            if (!routeMatches || exchange.requestMethod != "GET") {
+                val forbidden = "This VibeMusic authorization callback is invalid.".toByteArray(StandardCharsets.UTF_8)
                 exchange.sendResponseHeaders(403, forbidden.size.toLong())
                 exchange.responseBody.use { it.write(forbidden) }
                 return@createContext
@@ -1213,8 +1218,7 @@ class AppController {
                 }.toMap()
             val authCode = params["code"].orEmpty()
             val callbackError = params["error_description"] ?: params["error"]
-            val stateMatches = params["state"] == expectedState
-            val html = if (authCode.isNotBlank() && stateMatches && callbackError.isNullOrBlank()) {
+            val html = if (authCode.isNotBlank() && callbackError.isNullOrBlank()) {
                 "<!doctype html><meta charset=\"utf-8\"><title>VibeMusic</title><h2>Авторизация завершена</h2><p>Вернитесь в приложение VibeMusic для завершения входа.</p>"
             } else {
                 "<!doctype html><meta charset=\"utf-8\"><title>VibeMusic</title><h2>Не удалось завершить вход</h2><p>Вернитесь в VibeMusic и повторите попытку.</p>"
@@ -1229,10 +1233,10 @@ class AppController {
             server.stop(0)
 
             scope.launch {
-                if (authCode.isBlank() || !stateMatches || !callbackError.isNullOrBlank()) {
+                if (authCode.isBlank() || !callbackError.isNullOrBlank()) {
                     busy = false
                     busyLabel = ""
-                    notify(callbackError ?: "Проверка OAuth state не прошла. Запустите вход ещё раз.", true)
+                    notify(callbackError ?: "Google не вернул код авторизации. Запустите вход ещё раз.", true)
                     return@launch
                 }
                 busy = true
@@ -1249,11 +1253,11 @@ class AppController {
         googleOAuthServer = server
         busy = true
         busyLabel = "Ожидаем подтверждение Google в браузере…"
-        val redirect = URLEncoder.encode(googleOAuthRedirectUri, "UTF-8")
+        val redirect = URLEncoder.encode(callbackRoute.redirectUri, "UTF-8")
         val oauthUrl = "${cfg.url.trimEnd('/')}/auth/v1/authorize" +
             "?provider=google&redirect_to=$redirect" +
             "&code_challenge=$challenge&code_challenge_method=s256" +
-            "&state=$expectedState&prompt=select_account"
+            "&prompt=select_account"
         try {
             Desktop.getDesktop().browse(URI(oauthUrl))
             notify("Завершите вход через Google в браузере…")
