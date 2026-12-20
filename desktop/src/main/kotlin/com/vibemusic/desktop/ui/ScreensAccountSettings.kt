@@ -649,11 +649,12 @@ fun CustomizationScreen(c: AppController, pal: VibePalette) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val presets = mapOf(
-                        "Плоский" to List(10) { 0f },
-                        "Бас" to listOf(7f, 6f, 4f, 2f, 0f, 0f, 1f, 2f, 3f, 3f),
-                        "Вокал" to listOf(-2f, -1f, 0f, 2f, 4f, 4f, 2f, 1f, 0f, -1f),
-                        "Электроника" to listOf(5f, 4f, 2f, 0f, -1f, 1f, 3f, 4f, 5f, 5f),
-                        "Рок" to listOf(4f, 3f, 1f, -1f, -1f, 1f, 3f, 4f, 4f, 4f)
+                        "Ровный" to List(10) { 0f },
+                        "Бас" to listOf(5f, 4f, 3f, 1f, 0f, 0f, 0f, 0f, 1f, 1f),
+                        "Меньше баса" to listOf(-5f, -4f, -3f, -1f, 0f, 0f, 0f, 0f, 0f, 0f),
+                        "Вокал" to listOf(-2f, -1f, 0f, 2f, 4f, 4f, 2f, 0f, -1f, -2f),
+                        "Рок" to listOf(4f, 3f, -1f, -3f, -1f, 2f, 4f, 4f, 2f, 2f),
+                        "Высокие" to listOf(-1f, -1f, -1f, 0f, 0f, 1f, 2f, 3f, 4f, 5f)
                     )
                     presets.forEach { (name, values) ->
                         ActionButton(name, pal) {
