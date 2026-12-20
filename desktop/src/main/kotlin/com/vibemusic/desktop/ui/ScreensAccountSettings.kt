@@ -99,7 +99,7 @@ fun AccountScreen(c: AppController, pal: VibePalette) {
             Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Аккаунт VibeMusic", color = pal.textColor, fontSize = 22.sp, fontWeight = FontWeight.Black)
                 Text(
-                    "Вход защищён паролем и кодом подтверждения на почту. Пароль не короче 6 символов.",
+                    "Вход через Google или почту с обязательным кодом подтверждения. Пароль — не короче 6 символов.",
                     color = pal.textColor.copy(alpha = 0.62f), fontSize = 12.sp
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -195,6 +195,14 @@ fun AccountScreen(c: AppController, pal: VibePalette) {
                     Text("Ваш публичный ID вида VM-XXXXXX создаётся автоматически.", color = pal.textColor.copy(alpha = 0.5f), fontSize = 11.sp)
                 }
 
+                if (!otpStep) {
+                    ActionButton(
+                        if (c.busy) "Открываем Google…" else "Продолжить с Google",
+                        pal,
+                        enabled = !c.busy
+                    ) { c.startGoogleOAuth() }
+                }
+
                 info?.let { Text(it, color = pal.accentColor, fontSize = 12.sp) }
                 error?.let { Text(it, color = Color(0xFFF87171), fontSize = 12.sp, fontWeight = FontWeight.Medium) }
                 Spacer(Modifier.height(4.dp))
@@ -281,7 +289,7 @@ private fun SignedInAccount(c: AppController, pal: VibePalette) {
         GlassCard(pal, Modifier.width(720.dp), pal.cardRadius.dp) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionTitle("Безопасность и поддержка", pal)
-                Text("Вход: почта + пароль, затем код подтверждения на почту.\nGoogle-вход доступен в Android-версии; на ПК и в PWA используется вход по почте.\nУдаление аккаунта безвозвратно удаляет профиль и данные.", color = pal.textColor.copy(alpha = 0.7f), fontSize = 12.sp)
+                Text("Вход: Google OAuth или почта + пароль и код подтверждения.\nОдин аккаунт VibeMusic работает на всех платформах.\nУдаление аккаунта безвозвратно удаляет профиль и данные.", color = pal.textColor.copy(alpha = 0.7f), fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionButton("Чат поддержки в Telegram", pal) { openUrl(SUPPORT_TELEGRAM_URL) }
                     ActionButton("Поддержать автора", pal) { openUrl(DONATE_URL) }
