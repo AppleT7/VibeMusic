@@ -48,7 +48,7 @@ jobs:
           key = (os.environ.get("SUPABASE_ANON_KEY") or "").strip()
           version = pathlib.Path("release-version.txt").read_text(encoding="utf-8").strip().removeprefix("v")
           pathlib.Path("_site/version.json").write_text(
-              json.dumps({"version": version}, ensure_ascii=False) + "\\n",
+              json.dumps({"version": version}, ensure_ascii=False) + "\n",
               encoding="utf-8",
           )
           cfg = {
