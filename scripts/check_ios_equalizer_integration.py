@@ -39,6 +39,8 @@ require("VMAudioEqualizer.makeAudioMix" in service,
         "the native player must create the EQ audio mix")
 require("activeEqualizerStates.forEach { $0.update(gains:" in service,
         "live UI changes must reach every audio-track processing state")
+require("equalizer.states.forEach {" in service and "$0.update(gains: equalizerBands, enabled: equalizerEnabled)" in service,
+        "EQ changes made during async audio-mix setup must be applied before attaching the new item")
 require("states: [VMAudioEQTapState]" in eq and "let state = VMAudioEQTapState(gains: gains, enabled: enabled)" in eq,
         "each audio track must own an independent DSP state")
 require("EQ failure must never prevent ordinary playback" in service,
