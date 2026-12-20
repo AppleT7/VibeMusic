@@ -372,6 +372,41 @@ final class SupabaseService {
         saveSession()
     }
 
+    func googleOAuthURL() throws -> URL {
+        let base = try baseURL()
+        let redirect = enc(AppConfig.authCallback)
+        guard let url = URL(string: "\(base)/auth/v1/authorize?provider=google&redirect_to=\(redirect)&prompt=select_account") else {
+            throw vmError("Не удалось подготовить вход через Google")
+        }
+        return url
+    }
+
+    func completeGoogleOAuth(accessToken: String, refreshToken: String, expiresIn: Int = 3600) async throws -> VMProfile {
+        guard !accessToken.isEmpty, !refreshToken.isEmpty else {
+            throw vmError("Google вернул неполную сессию. Попробуйте войти ещё раз.")
+        }
+        let user = try await request(
+            "/auth/v1/user",
+            bearer: accessToken,
+            useSession: false
+        ) as? [String: Any] ?? [:]
+        guard !user.str("id").isEmpty else {
+            throw vmError("Не удалось подтвердить Google-аккаунт")
+        }
+        let email = user.str("email")
+        let payload: [String: Any] = [
+            "access_token": accessToken,
+            "refresh_token": refreshToken,
+            "expires_in": max(60, expiresIn),
+            "user": user,
+        ]
+        try applyAuthPayload(payload, email: email)
+        let metadata = user["user_metadata"] as? [String: Any] ?? [:]
+        let username = metadata.str("username", email.split(separator: "@").first.map(String.init) ?? "user")
+        let displayName = metadata.str("display_name", metadata.str("full_name", metadata.str("name", username)))
+        return try await ensureProfile(username: username, displayName: displayName)
+    }
+
     func refreshSession() async -> Bool {
         guard let s = session, !s.refreshToken.isEmpty else { return false }
         do {
