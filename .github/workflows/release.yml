@@ -139,9 +139,10 @@ jobs:
           # yt-dlp: official standalone Windows binary + official SHA-256 manifest.
           $ytBase = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/"
           $ytManifest = (Invoke-WebRequest -Uri ($ytBase + "SHA2-256SUMS") -UseBasicParsing).Content
-          $ytLine = $ytManifest -split "\`r?\`n" | Where-Object { $_ -match '^\s*([0-9a-fA-F]{64})\s+\*?yt-dlp\.exe$' } | Select-Object -First 1
+          $ytLine = $ytManifest -split "`r?`n" | Where-Object { $_ -match "yt-dlp\.exe" } | Select-Object -First 1
           if (-not $ytLine) { throw "yt-dlp.exe SHA-256 not found in official manifest" }
           $ytExpected = [regex]::Match($ytLine, '[0-9a-fA-F]{64}').Value
+          if (-not $ytExpected) { throw 'yt-dlp.exe manifest entry does not contain a SHA-256 hash' }
           Invoke-WebRequest -Uri ($ytBase + "yt-dlp.exe") -OutFile "desktop/resources/bin/yt-dlp.exe"
           $ytActual = (Get-FileHash "desktop/resources/bin/yt-dlp.exe" -Algorithm SHA256).Hash
           if ($ytActual -ne $ytExpected) { throw "yt-dlp.exe SHA-256 mismatch" }
@@ -150,9 +151,10 @@ jobs:
           $ffBase = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/"
           $ffAsset = "ffmpeg-master-latest-win64-lgpl-shared.zip"
           $ffManifest = (Invoke-WebRequest -Uri ($ffBase + "checksums.sha256") -UseBasicParsing).Content
-          $ffLine = $ffManifest -split "\`r?\`n" | Where-Object { $_ -match '^\s*([0-9a-fA-F]{64})\s+\*?ffmpeg-master-latest-win64-lgpl-shared\.zip$' } | Select-Object -First 1
+          $ffLine = $ffManifest -split "`r?`n" | Where-Object { $_ -match "ffmpeg-master-latest-win64-lgpl-shared\.zip" } | Select-Object -First 1
           if (-not $ffLine) { throw "FFmpeg LGPL archive SHA-256 not found in official manifest" }
           $ffExpected = [regex]::Match($ffLine, '[0-9a-fA-F]{64}').Value
+          if (-not $ffExpected) { throw 'FFmpeg manifest entry does not contain a SHA-256 hash' }
           Invoke-WebRequest -Uri ($ffBase + $ffAsset) -OutFile "ffmpeg.zip"
           $ffActual = (Get-FileHash "ffmpeg.zip" -Algorithm SHA256).Hash
           if ($ffActual -ne $ffExpected) { throw "FFmpeg archive SHA-256 mismatch" }
