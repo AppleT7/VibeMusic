@@ -24,7 +24,7 @@ fun chooseFileDialog(title: String, extensions: List<String>): File? {
 }
 
 fun chooseAudioFilesDialog(): List<File> {
-    val extensions = listOf("mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "wma", "aiff", "aif")
+    val extensions = listOf("mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "webm", "wma", "aiff", "aif")
     val chooser = JFileChooser().apply {
         dialogTitle = "Импортировать аудиофайлы в VibeMusic"
         fileSelectionMode = JFileChooser.FILES_ONLY
