@@ -55,6 +55,11 @@ SQL integration checks run the hook under the actual `anon` and
 PostgREST logs confirm that its configuration and schema cache reload
 successfully and that the private hook does not appear in the public RPC list.
 
+For repeatable role-level checks, run `supabase/tests/community_play_rate_limit.sql`
+in the staging SQL Editor or through the Supabase SQL tool. It uses reserved
+documentation IP ranges and wraps every fixture in a transaction ending with
+`ROLLBACK`, so it leaves no test counter rows behind.
+
 **Production has not been migrated.** Apply these migrations to production
 only after reviewing the staging rollout and confirming that its traffic and
 proxy headers behave as expected.
