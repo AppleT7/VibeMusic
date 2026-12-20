@@ -69,6 +69,10 @@ def parse_frequency(label: str) -> float:
 
 
 vlc_freqs = [parse_frequency(label) for label in labels]
+require("const EQ_FREQUENCIES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]" in pwa,
+        "PWA target frequency grid changed unexpectedly")
+require("private static let frequencies: [Double] = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]" in ios,
+        "iOS target frequency grid changed unexpectedly")
 require(vlc_freqs == [60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000],
         f"Unexpected VLC band centres: {vlc_freqs}")
 
