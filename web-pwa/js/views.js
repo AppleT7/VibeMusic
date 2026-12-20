@@ -234,18 +234,34 @@
 
   views.search = () => {
     const s = VM.state.search;
+    const providerStatus = (s.providers || []).map((p) => {
+      const label = (VM.SEARCH_PROVIDERS || []).find((x) => x.id === p.id)?.label || p.id;
+      return `<span class="search-source ${p.error ? 'is-error' : 'is-ok'}"><i></i>${esc(label)} ${p.error ? '· недоступен' : '· ' + Number(p.count || 0)}</span>`;
+    }).join('');
     return `
-      <div class="stack">
-        <h1>Поиск</h1>
-        <form class="row" data-form="search-form" autocomplete="off">
-          <input class="input" id="search-input" name="q" type="search" enterkeyhint="search"
-            value="${esc(s.query)}" placeholder="Трек, артист, альбом…" aria-label="Поиск музыки">
-          <button class="btn primary" type="submit" aria-label="Найти">${icon('search')}</button>
-        </form>
-        <div class="chips">
-          ${(VM.SEARCH_PROVIDERS || []).map((p) => `<button class="chip ${s.provider === p.id ? 'active' : ''}" type="button" data-action="search-provider" data-provider="${p.id}">${esc(p.label)}</button>`).join('')}
-        </div>
-        <p class="note">SoundCloud воспроизводится целиком, если площадка предоставляет поток. YouTube открывается в официальном плеере. iTunes даёт только превью до 30 секунд. Скачивание доступно только там, где источник явно разрешает загрузку.</p>
+      <div class="stack search-page">
+        <section class="hero search-hero">
+          <div class="search-kicker">${icon('sparkles')} VIBEMUSIC DISCOVERY</div>
+          <h1>Найди свою музыку</h1>
+          <p>Ищи треки сразу на нескольких площадках, слушай доступные версии и сохраняй музыку, которую разрешено скачивать.</p>
+          <form class="search-form" data-form="search-form" autocomplete="off">
+            <label class="search-input-wrap">
+              ${icon('search')}
+              <input class="input" id="search-input" name="q" type="search" enterkeyhint="search"
+                value="${esc(s.query)}" placeholder="Название трека или исполнитель…" aria-label="Поиск музыки">
+            </label>
+            <button class="btn primary search-submit" type="submit">${icon('search')} Найти</button>
+          </form>
+          <div class="search-provider-chips">
+            ${(VM.SEARCH_PROVIDERS || []).map((p) => `<button class="chip ${s.provider === p.id ? 'active' : ''}" type="button" data-action="search-provider" data-provider="${p.id}">${esc(p.label)}</button>`).join('')}
+          </div>
+          <div class="search-source-legend">
+            <span>SoundCloud — полные потоки, когда доступны</span>
+            <span>YouTube — официальный плеер</span>
+            <span>iTunes — только 30-секундные превью</span>
+          </div>
+        </section>
+        ${providerStatus ? `<div class="search-source-status">${providerStatus}</div>` : ''}
         <div id="search-results">${views.searchResults()}</div>
       </div>`;
   };
