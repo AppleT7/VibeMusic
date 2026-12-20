@@ -17,7 +17,7 @@ internal fun interpretOAuthProviderStatus(
         )
     }
 
-    return providerEnabled?.let(OAuthProviderStatusResult::Available)
+    return providerEnabled?.let { OAuthProviderStatusResult.Available(it) }
         ?: OAuthProviderStatusResult.Failed(
             "Supabase не вернул статус внешнего OAuth-провайдера."
         )
