@@ -27,5 +27,6 @@ test('PWA standard and custom player layouts both expose the lyrics viewer', () 
   assert.match(views, /data-action="player-lyrics"/);
   assert.match(views, /class="lyrics-panel"/);
   assert.match(views, /class="lyrics-text"/);
+  assert.match(views, /class="lyrics-panel lyrics-hud"/);
   assert.match(app, /case 'player-lyrics': await VM\.toggleLyrics\(\)/);
 });
