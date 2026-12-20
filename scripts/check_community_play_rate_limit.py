@@ -16,6 +16,9 @@ HOOK_SQL = (ROOT / "supabase/migrations/20261220135554_community_play_rate_limit
 TRUSTED_IP_SQL = (ROOT / "supabase/migrations/20261220140213_community_play_rate_limit_trusted_ip_header.sql").read_text(
     encoding="utf-8"
 )
+TEST_SQL = (ROOT / "supabase/tests/community_play_rate_limit.sql").read_text(
+    encoding="utf-8"
+)
 
 
 def require(condition: bool, message: str) -> None:
@@ -71,5 +74,15 @@ require("drop function if exists public.community_play_rate_limit_pre_request()"
 require("delete from private.community_play_rate_limits" in HOOK_SQL
         and "updated_at < v_now - interval '24 hours'" in HOOK_SQL,
         "expired pseudonymous rate-limit keys must be pruned")
+
+require("set local role anon" in TEST_SQL and "set local role authenticated" in TEST_SQL,
+        "SQL integration test must exercise actual guest and authenticated roles")
+require("request 61" in TEST_SQL or "1..60" in TEST_SQL,
+        "SQL integration test must exercise the guest threshold")
+require("1..120" in TEST_SQL and "CF-Connecting-IP" in TEST_SQL
+        and "X-Forwarded-For" in TEST_SQL,
+        "SQL integration test must cover authenticated limits and spoofed forwarded IP")
+require("rollback;" in TEST_SQL,
+        "SQL integration test must roll back all fixture counters")
 
 print("Community play-rate-limit static checks passed")
