@@ -165,12 +165,16 @@ jobs:
           if (-not ($ffmpegFiles | Where-Object { $_.Name -ieq "ffmpeg.exe" })) { throw "ffmpeg.exe not found in verified archive" }
           $ffmpegFiles | Copy-Item -Destination "desktop/resources/bin" -Force
           # Official VideoLAN portable ZIP + its published SHA-256 sidecar.
-          $vlcBase = "https://get.videolan.org/vlc/3.0.24/win64/"
+          $vlcBase = "https://mirror.clarkson.edu/videolan/vlc/3.0.24/win64/"
           $vlcAsset = "vlc-3.0.24-win64.zip"
           $vlcExpected = "fcf30850371ad10c9373cc4f0f4501e7dee49e3e9ae9f20c72fb2661a1ca6323"
           if ($vlcExpected.Length -ne 64) { throw "VideoLAN VLC ZIP SHA-256 is invalid" }
-          Invoke-WebRequest -Uri ($vlcBase + $vlcAsset) -OutFile "vlc.zip"
+          curl.exe -fsSL --retry 3 --retry-delay 2 ($vlcBase + $vlcAsset) -o "vlc.zip"
+          $vlcSize = (Get-Item "vlc.zip").Length
           $vlcActual = (Get-FileHash "vlc.zip" -Algorithm SHA256).Hash
+          Write-Host "VLC archive bytes: $vlcSize"
+          Write-Host "VLC expected SHA-256: $vlcExpected"
+          Write-Host "VLC actual SHA-256:   $vlcActual"
           if ($vlcActual -ne $vlcExpected) { throw "VLC archive SHA-256 mismatch" }
           Expand-Archive -Path "vlc.zip" -DestinationPath "vlc-extract" -Force
           $vlcRoot = Get-ChildItem "vlc-extract" -Directory | Select-Object -First 1
