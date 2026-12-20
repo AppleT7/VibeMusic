@@ -83,7 +83,7 @@ self.addEventListener('fetch', (event) => {
   // Never cache Supabase auth/API/storage responses.
   if (url.hostname.endsWith('.supabase.co')) return;
 
-  // Navigation: network first with offline fallback to cached app shell.
+  // Navigation: network first with offline fallback to this worker's own shell.
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)
@@ -92,7 +92,10 @@ self.addEventListener('fetch', (event) => {
           caches.open(VERSION).then((cache) => cache.put('./index.html', copy)).catch(() => {});
           return resp;
         })
-        .catch(() => caches.match('./index.html').then((r) => r || caches.match('./')))
+        .catch(async () => {
+          const activeCache = await caches.open(VERSION);
+          return (await activeCache.match('./index.html')) || activeCache.match('./');
+        })
     );
     return;
   }
@@ -107,7 +110,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Supabase endpoint/key are deployment-time configuration. Prefer the live
-  // value on every launch; use the last known config only when fully offline.
+  // value on every launch; use only this worker's last known config offline.
   if (sameOrigin && url.pathname.endsWith('/config.js')) {
     event.respondWith(
       fetch(req, { cache: 'no-store' })
@@ -118,26 +121,33 @@ self.addEventListener('fetch', (event) => {
           }
           return resp;
         })
-        .catch(() => caches.match(req))
+        .catch(async () => {
+          const activeCache = await caches.open(VERSION);
+          return activeCache.match(req);
+        })
     );
     return;
   }
 
-  // App assets: cache first, update in background.
+  // App assets: cache first, update in background. Scope reads to VERSION:
+  // a failed installation may leave a partial cache with another name, which
+  // must never leak files into the currently active app.
   if (sameOrigin) {
     event.respondWith(
-      caches.match(req).then((cached) => {
-        const network = fetch(req)
-          .then((resp) => {
-            if (resp && resp.ok) {
-              const copy = resp.clone();
-              caches.open(VERSION).then((cache) => cache.put(req, copy)).catch(() => {});
-            }
-            return resp;
-          })
-          .catch(() => cached);
-        return cached || network;
-      })
+      caches.open(VERSION).then((activeCache) =>
+        activeCache.match(req).then((cached) => {
+          const network = fetch(req)
+            .then((resp) => {
+              if (resp && resp.ok) {
+                const copy = resp.clone();
+                activeCache.put(req, copy).catch(() => {});
+              }
+              return resp;
+            })
+            .catch(() => cached);
+          return cached || network;
+        })
+      )
     );
     return;
   }
@@ -146,18 +156,20 @@ self.addEventListener('fetch', (event) => {
   if (req.headers.has('range')) return;
   if (req.destination === 'image' || /mzstatic|itunes|apple/i.test(url.hostname)) {
     event.respondWith(
-      caches.match(req).then((cached) => {
-        const network = fetch(req)
-          .then((resp) => {
-            if (resp && resp.ok && resp.type !== 'opaque') {
-              const copy = resp.clone();
-              caches.open(VERSION + '-media').then((cache) => cache.put(req, copy)).catch(() => {});
-            }
-            return resp;
-          })
-          .catch(() => cached);
-        return cached || network;
-      })
+      caches.open(VERSION + '-media').then((mediaCache) =>
+        mediaCache.match(req).then((cached) => {
+          const network = fetch(req)
+            .then((resp) => {
+              if (resp && resp.ok && resp.type !== 'opaque') {
+                const copy = resp.clone();
+                mediaCache.put(req, copy).catch(() => {});
+              }
+              return resp;
+            })
+            .catch(() => cached);
+          return cached || network;
+        })
+      )
     );
   }
 });
