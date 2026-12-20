@@ -276,7 +276,7 @@ enum VMAudioEqualizer {
             }
         )
 
-        var tap: Unmanaged<MTAudioProcessingTap>?
+        var tap: MTAudioProcessingTap?
         let status = MTAudioProcessingTapCreate(
             kCFAllocatorDefault,
             &callbacks,
@@ -284,7 +284,7 @@ enum VMAudioEqualizer {
             &tap
         )
 
-        guard status == noErr, let createdTap = tap?.takeRetainedValue() else {
+        guard status == noErr, let createdTap = tap else {
             retainedState.release()
             return nil
         }
