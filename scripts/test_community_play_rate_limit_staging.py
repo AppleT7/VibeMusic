@@ -32,11 +32,28 @@ def main() -> int:
     if not ANON_KEY.startswith("sb_publishable_"):
         headers["Authorization"] = f"Bearer {ANON_KEY}"
 
-    blocked_at = None
-    # The 61st request must be rejected for a fresh guest bucket. If the
-    # runner's egress IP was already used by an earlier attempt, an earlier
-    # 429 is also valid evidence that the actual HTTP hook is active.
-    for attempt in range(1, 62):
+    # A missing CF-Connecting-IP also fails closed with 429. Require the
+    # first request to succeed so that such a configuration error cannot be
+    # mistaken for a working rate limit. Then request 61 must be rejected.
+    first_request = urllib.request.Request(url, data=payload, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(first_request, timeout=20) as response:
+            body = response.read().decode("utf-8").strip()
+            if response.status not in (200, 204):
+                raise RuntimeError(f"unexpected HTTP status {response.status}")
+            if body and json.loads(body) is not None:
+                raise RuntimeError("nonexistent track unexpectedly returned a counter value")
+    except urllib.error.HTTPError as error:
+        raise SystemExit(
+            "Staging smoke test could not pass its first guest request "
+            f"(HTTP {error.code}); check CF-Connecting-IP and retry after the next five-minute bucket"
+        ) from None
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as error:
+        raise SystemExit(
+            f"Staging community play-count smoke test failed on first request: {type(error).__name__}"
+        ) from None
+
+    for attempt in range(2, 62):
         request = urllib.request.Request(url, data=payload, headers=headers, method="POST")
         try:
             with urllib.request.urlopen(request, timeout=20) as response:
@@ -48,8 +65,9 @@ def main() -> int:
         except urllib.error.HTTPError as error:
             # Do not print request headers, response bodies, or credentials.
             if error.code == 429:
-                blocked_at = attempt
-                break
+                print("Staging PostgREST rate-limit smoke test passed (first request allowed, request "
+                      f"{attempt} rejected with HTTP 429; no track rows changed)")
+                return 0
             raise SystemExit(
                 f"Staging community play-count smoke test failed on request {attempt}: "
                 f"HTTP {error.code}"
@@ -60,8 +78,7 @@ def main() -> int:
                 f"{type(error).__name__}"
             ) from None
 
-    if blocked_at is None:
-        raise SystemExit("Staging rate limiter did not return HTTP 429 within 61 guest requests")
+    raise SystemExit("Staging rate limiter did not return HTTP 429 by guest request 61")
 
     print(f"Staging PostgREST rate-limit smoke test passed (HTTP 429 on guest request {blocked_at}; no track rows changed)")
     return 0
