@@ -380,7 +380,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val updateFilter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(updateDownloadReceiver, updateFilter, Context.RECEIVER_EXPORTED)
+            registerReceiver(updateDownloadReceiver, updateFilter, Context.RECEIVER_NOT_EXPORTED)
         } else {
             @Suppress("DEPRECATION")
             registerReceiver(updateDownloadReceiver, updateFilter)
