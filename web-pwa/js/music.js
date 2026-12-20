@@ -354,6 +354,8 @@
         // through its AudioContext even with flat EQ gains. Resume that graph
         // on every local playback to avoid silence after background suspension.
         if (eqContext && eqContext.state === 'suspended') { try { await eqContext.resume(); } catch (_) {} }
+        // A newer selection may have started while resume() was pending.
+        if (player.current !== track || VM.getAudio() !== a) return;
         if (eqSource) applyEqFilters();
       }
       a.volume = player.volume; a.muted = player.muted; a.playbackRate = player.speed;
@@ -456,6 +458,17 @@
 
   VM.playSingle = (track) => VM.playQueue([track], 0);
 
+  async function playActiveAudio() {
+    const a = VM.getAudio();
+    if (!a) return;
+    if (a === localAudioEl && eqContext && eqContext.state === 'suspended') {
+      try { await eqContext.resume(); } catch (_) {}
+    }
+    // Do not resume/play an element that was replaced during the async resume.
+    if (VM.getAudio() !== a || !player.current) return;
+    try { await a.play(); } catch (_) { VM.toast('Ошибка воспроизведения', true); }
+  }
+
   VM.togglePlay = async () => {
     const a = VM.getAudio();
     if (!player.current) {
@@ -463,9 +476,7 @@
       return;
     }
     if (!a.src) { playIndex(Math.max(0, player.index)); return; }
-    try {
-      if (a.paused) { await a.play(); } else { a.pause(); }
-    } catch (e) { VM.toast('Ошибка воспроизведения', true); }
+    if (a.paused) { await playActiveAudio(); } else { a.pause(); }
   };
 
   VM.next = () => {
@@ -609,7 +620,7 @@
     if ('mediaSession' in navigator) {
       const ms = navigator.mediaSession;
       const handlers = {
-        play: () => { VM.getAudio().play().catch(() => {}); },
+        play: () => { playActiveAudio(); },
         pause: () => { VM.getAudio().pause(); },
         stop: () => { const current = VM.getAudio(); current.pause(); try { current.currentTime = 0; } catch (_) {} },
         previoustrack: () => VM.prev(),
