@@ -894,6 +894,17 @@ final class SupabaseService {
 
     // MARK: Community shared chart
 
+    func incrementCommunityPlay(trackId: String) async throws {
+        let cleanId = trackId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard UUID(uuidString: cleanId) != nil else { return }
+        _ = try await request(
+            "/rest/v1/rpc/increment_community_track_play",
+            method: "POST",
+            body: ["p_track_id": cleanId],
+            useSession: false
+        )
+    }
+
     func fetchCommunity() async throws -> [CommunityTrack] {
         guard AppConfig.isConfigured else { return [] }
         let res = try await request(
