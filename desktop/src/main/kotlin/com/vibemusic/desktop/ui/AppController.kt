@@ -157,7 +157,7 @@ class AppController {
     // history and community play increments for that same attempt.
     private var playbackStartAttempt: Long = 0L
     private var recordedPlaybackAttempt: Long = -1L
-    private var countedCommunityPlayAttempt: Long = -1L
+    private val communityPlayCountGate = com.vibemusic.desktop.core.CommunityPlayCountGate()
     private var activePlaybackItem: PlayItem? = null
     private val streamCacheDir: File by lazy {
         DesktopAppPaths.streamCacheDir
@@ -713,12 +713,8 @@ class AppController {
             recordPlay(item)
         }
 
-        if (item.provider != "community" || countedCommunityPlayAttempt == attempt) return
-        val trackId = item.providerTrackId
-            ?.takeIf { communityUuidRegex.matches(it) }
-            ?.lowercase()
-            ?: return
-        countedCommunityPlayAttempt = attempt
+        val trackId = item.providerTrackId?.lowercase() ?: return
+        if (!communityPlayCountGate.shouldCount(attempt, item.provider, trackId)) return
 
         val cfg = prefs.supabaseConfig()
         if (!cfg.isConfigured) return
