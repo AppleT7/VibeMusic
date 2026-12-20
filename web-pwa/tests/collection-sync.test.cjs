@@ -435,8 +435,9 @@ test('device-local audio can be favorited and added to playlists without enterin
   assert.equal(f.collection.getFavorites()[0].localFileId, localFileId);
   assert.equal(f.collection.getFavorites()[0].streamUrl, '');
 
-  const playlistId = f.collection.createPlaylist('Local audio');
-  assert.ok(playlistId);
+  const playlist = f.collection.createPlaylist('Local audio');
+  assert.ok(playlist && playlist.id);
+  const playlistId = playlist.id;
   const pendingAfterPlaylistCreate = f.sync.getSummary().pending;
   assert.equal(pendingAfterPlaylistCreate, 1);
   assert.equal(f.collection.addToPlaylist(playlistId, localTrack), true);
