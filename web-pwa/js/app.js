@@ -55,8 +55,8 @@
     playerReturn: 'home',
     scroll: {},
     theme: loadTheme(),
-    charts: { region: 'Мир', items: [], loading: false, error: '' },
-    search: { query: '', items: [], loading: false, error: '', searched: false },
+    charts: { region: 'Мир', platform: 'all', items: [], loading: false, error: '' },
+    search: { query: '', provider: 'all', items: [], providers: [], loading: false, error: '', searched: false },
     community: { items: [], loading: false, loaded: false, error: '' },
     social: freshSocial(),
     modal: null,
@@ -142,15 +142,17 @@
 
   // ---------- Data loading ----------
   let chartReq = 0;
-  async function loadCharts(region) {
+  async function loadCharts(region, platform) {
     region = region || state.charts.region || 'Мир';
+    platform = platform || state.charts.platform || 'all';
     const req = ++chartReq;
     state.charts.region = region;
+    state.charts.platform = platform;
     state.charts.loading = true;
     state.charts.error = '';
     render();
     try {
-      const items = await VM.fetchChart(region);
+      const items = await VM.fetchChart(region, platform);
       if (req !== chartReq) return;
       state.charts.items = items;
       state.charts.loading = false;
@@ -159,6 +161,7 @@
     } catch (e) {
       if (req !== chartReq) return;
       state.charts.loading = false;
+      state.charts.items = [];
       state.charts.error = e.message || 'Не удалось загрузить чарт';
       render();
     }
@@ -274,7 +277,7 @@
     const q = String(state.search.query || '').trim();
     if (!q) {
       searchSeq++;
-      state.search.items = []; state.search.loading = false; state.search.error = ''; state.search.searched = false;
+      state.search.items = []; state.search.providers = []; state.search.loading = false; state.search.error = ''; state.search.searched = false;
       updateSearchResultsDom();
       return;
     }
@@ -284,13 +287,15 @@
     state.search.error = '';
     updateSearchResultsDom();
     try {
-      const items = await VM.searchItunes(q);
+      const response = await VM.searchOnline(q, state.search.provider || 'all');
       if (seq !== searchSeq) return;
-      state.search.items = items;
+      state.search.items = response.results || [];
+      state.search.providers = response.providers || [];
       state.search.loading = false;
     } catch (e) {
       if (seq !== searchSeq) return;
       state.search.items = [];
+      state.search.providers = [];
       state.search.loading = false;
       state.search.error = e.message || 'Ошибка поиска';
     }
@@ -543,8 +548,18 @@
       case 'copy-vmu': await copyVmu(); break;
 
       // Charts & search
-      case 'chart-region': loadCharts(el.dataset.region || 'Мир'); break;
-      case 'refresh-charts': loadCharts(state.charts.region); break;
+      case 'search-provider': {
+        const provider = el.dataset.provider || 'all';
+        if (provider !== state.search.provider) {
+          state.search.provider = provider;
+          render();
+          if (state.search.searched && state.search.query.trim()) await runSearch();
+        }
+        break;
+      }
+      case 'chart-region': loadCharts(el.dataset.region || 'Мир', state.charts.platform); break;
+      case 'chart-platform': loadCharts(state.charts.region, el.dataset.platform || 'all'); break;
+      case 'refresh-charts': loadCharts(state.charts.region, state.charts.platform); break;
       case 'play-chart': {
         const list = state.route === 'home' ? state.charts.items.slice(0, 5) : state.charts.items;
         playFromList(list, parseInt(el.dataset.index || '0', 10));
