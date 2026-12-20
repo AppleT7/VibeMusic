@@ -1046,7 +1046,20 @@ class AppController {
     }
 
     fun playOnline(track: OnlineTrack) {
-        playQueue(listOf(track.toPlayItem()), 0)
+        scope.launch {
+            val playable = if (track.provider == "soundcloud" && track.streamUrl.isNullOrBlank()) {
+                val config = prefs.supabaseConfig()
+                if (!config.isConfigured) {
+                    notify("Для воспроизведения SoundCloud нужно подключение VibeMusic.", true)
+                    return@launch
+                }
+                discovery.resolveSoundCloud(config, track).getOrElse {
+                    notify(it.message ?: "Не удалось получить поток SoundCloud", true)
+                    return@launch
+                }
+            } else track
+            playQueue(listOf(playable.toPlayItem()), 0)
+        }
     }
 
     fun playCommunity(track: CommunityTrack) {
