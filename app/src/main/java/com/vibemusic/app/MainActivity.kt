@@ -192,12 +192,14 @@ class MainActivity : ComponentActivity() {
             val authCode = uri.getQueryParameter("code").orEmpty()
             when {
                 !error.isNullOrBlank() -> {
+                    activityVm.cancelGoogleOAuthAttempt()
                     activityVm.showMessage("Ошибка авторизации: $error")
                 }
                 authCode.isNotBlank() && authCode.length <= 2048 -> {
                     activityVm.completeGoogleOAuth(authCode)
                 }
                 else -> {
+                    activityVm.cancelGoogleOAuthAttempt()
                     activityVm.showMessage("Google не вернул код авторизации. Запустите вход ещё раз.")
                 }
             }
