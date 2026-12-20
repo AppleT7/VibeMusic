@@ -115,7 +115,98 @@ begin
 end;
 $authenticated_count$;
 
--- Spoof-resistance: changing X-Forwarded-For must not change the guest identity.
+-- Exercise hourly caps by advancing only the synthetic five-minute bucket.
+-- The whole SQL test is transactional and will be rolled back at the end.
+select set_config('request.method', 'POST', true);
+select set_config('request.path', 'rpc/increment_community_track_play', true);
+select set_config('request.jwt.claims', '{"role":"anon"}', true);
+select set_config('request.headers', '{"cf-connecting-ip":"192.0.2.104"}', true);
+
+do $guest_hourly_limit$
+declare
+    v_secret bytea;
+    v_key bytea;
+    v_count_1h integer;
+    v_blocked boolean := false;
+    i integer;
+begin
+    select hmac_secret into strict v_secret
+      from private.community_play_rate_limit_secret
+     where singleton = true;
+    v_key := extensions.hmac('ip:192.0.2.104', encode(v_secret, 'hex'), 'sha256');
+
+    for i in 1..300 loop
+        perform private.community_play_rate_limit_pre_request();
+        update private.community_play_rate_limits
+           set bucket_5m = bucket_5m - interval '5 minutes',
+               count_5m = 0
+         where client_key = v_key;
+    end loop;
+
+    begin
+        perform private.community_play_rate_limit_pre_request();
+    exception when sqlstate 'PGRST' then
+        v_blocked := true;
+    end;
+
+    select count_1h into v_count_1h
+      from private.community_play_rate_limits
+     where client_key = v_key;
+
+    if not v_blocked or v_count_1h <> 300 then
+        raise exception 'FAIL: guest hourly limit should block request 301 and remain at 300; blocked=%, count=%',
+            v_blocked, v_count_1h;
+    end if;
+end;
+$guest_hourly_limit$;
+
+select set_config('request.jwt.claims',
+    '{"role":"authenticated","sub":"550e8400-e29b-41d4-a716-446655440102"}', true);
+select set_config('request.headers', '{"cf-connecting-ip":"192.0.2.105"}', true);
+
+do $authenticated_hourly_limit$
+declare
+    v_secret bytea;
+    v_key bytea;
+    v_count_1h integer;
+    v_blocked boolean := false;
+    i integer;
+begin
+    select hmac_secret into strict v_secret
+      from private.community_play_rate_limit_secret
+     where singleton = true;
+    v_key := extensions.hmac(
+        'user:550e8400-e29b-41d4-a716-446655440102',
+        encode(v_secret, 'hex'),
+        'sha256'
+    );
+
+    for i in 1..600 loop
+        perform private.community_play_rate_limit_pre_request();
+        update private.community_play_rate_limits
+           set bucket_5m = bucket_5m - interval '5 minutes',
+               count_5m = 0
+         where client_key = v_key;
+    end loop;
+
+    begin
+        perform private.community_play_rate_limit_pre_request();
+    exception when sqlstate 'PGRST' then
+        v_blocked := true;
+    end;
+
+    select count_1h into v_count_1h
+      from private.community_play_rate_limits
+     where client_key = v_key;
+
+    if not v_blocked or v_count_1h <> 600 then
+        raise exception 'FAIL: authenticated hourly limit should block request 601 and remain at 600; blocked=%, count=%',
+            v_blocked, v_count_1h;
+    end if;
+end;
+$authenticated_hourly_limit$;
+
+-- Spoof-resistance: changing X-Forwarded-For must not change the guest identity. changing X-Forwarded-For must not change the guest identity.
 set local role anon;
 select set_config('request.method', 'POST', true);
 select set_config('request.path', 'rpc/increment_community_track_play', true);
