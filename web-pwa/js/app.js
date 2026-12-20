@@ -294,29 +294,10 @@
       state.search.loading = false;
     } catch (e) {
       if (seq !== searchSeq) return;
-      if (state.search.provider === 'all' || state.search.provider === 'itunes') {
-        try {
-          const fallback = await VM.searchItunes(q);
-          if (seq !== searchSeq) return;
-          state.search.items = fallback;
-          state.search.providers = [{
-            id: 'itunes',
-            count: fallback.length,
-            error: 'Мульти-поиск временно недоступен; показан резервный каталог iTunes.',
-          }];
-          state.search.loading = false;
-        } catch (fallbackError) {
-          state.search.items = [];
-          state.search.providers = [];
-          state.search.loading = false;
-          state.search.error = (fallbackError && fallbackError.message) || e.message || 'Ошибка поиска';
-        }
-      } else {
-        state.search.items = [];
-        state.search.providers = [];
-        state.search.loading = false;
-        state.search.error = e.message || 'Ошибка поиска';
-      }
+      state.search.items = [];
+      state.search.providers = [];
+      state.search.loading = false;
+      state.search.error = e.message || 'Сервис мульти-поиска временно недоступен. Повторите поиск позже.';
     }
     updateSearchResultsDom();
   }
@@ -447,7 +428,8 @@
     const track = list[idx];
     if (VM.player.current && VM.player.current.id === track.id && VM.player.current === track) { VM.togglePlay(); return; }
     if (VM.player.current && VM.player.current.id === track.id) { VM.togglePlay(); return; }
-    if (!track.streamUrl && track.webpageUrl) {
+    if (!track.streamUrl && track.webpageUrl &&
+        track.provider !== 'soundcloud' && track.provider !== 'youtube' && track.provider !== 'youtube_music') {
       VM.openLink(track.webpageUrl);
       VM.toast('Открываю источник трека');
       return;
@@ -600,9 +582,19 @@
         VM.playQueue(playable, 0);
         break;
       }
-      case 'play-search': playFromList(state.search.items, parseInt(el.dataset.index || '0', 10)); break;
+      case 'play-search': {
+        const index = parseInt(el.dataset.index || '0', 10);
+        const item = state.search.items[index];
+        if (item && (item.provider === 'youtube' || item.provider === 'youtube_music')) {
+          if (item.webpageUrl) { VM.openLink(item.webpageUrl); VM.toast('Открываю официальный плеер YouTube'); }
+          else VM.toast('Ссылка YouTube недоступна', true);
+        } else {
+          playFromList(state.search.items, index);
+        }
+        break;
+      }
       case 'play-search-all': {
-        const playable = state.search.items.filter((item) => item.streamUrl);
+        const playable = state.search.items.filter((item) => item.streamUrl || item.provider === 'soundcloud');
         if (!playable.length) {
           const first = state.search.items.find((item) => item.webpageUrl);
           if (first) { VM.openLink(first.webpageUrl); VM.toast('Полное воспроизведение откроется на исходной площадке'); }

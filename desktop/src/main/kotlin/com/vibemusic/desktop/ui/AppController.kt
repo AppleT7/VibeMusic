@@ -571,12 +571,11 @@ class AppController {
             } else {
                 val config = prefs.supabaseConfig()
                 if (config.isConfigured) {
-                    discovery.search(config, query).recoverCatching { error ->
-                        notify("Мульти-поиск недоступен, использую резервный каталог: ${error.message}", true)
-                        charts.searchItunes(query).getOrThrow()
-                    }
+                    discovery.search(config, query)
                 } else {
-                    charts.searchItunes(query)
+                    Result.failure(IllegalStateException(
+                        "Мульти-поиск не настроен. Проверьте подключение Supabase в параметрах приложения."
+                    ))
                 }
             }
             result.onSuccess { onlineResults = it }
@@ -1047,7 +1046,20 @@ class AppController {
     }
 
     fun playOnline(track: OnlineTrack) {
-        playQueue(listOf(track.toPlayItem()), 0)
+        scope.launch {
+            val playable = if (track.provider == "soundcloud" && track.streamUrl.isNullOrBlank()) {
+                val config = prefs.supabaseConfig()
+                if (!config.isConfigured) {
+                    notify("Для воспроизведения SoundCloud нужно подключение VibeMusic.", true)
+                    return@launch
+                }
+                discovery.resolveSoundCloud(config, track).getOrElse {
+                    notify(it.message ?: "Не удалось получить поток SoundCloud", true)
+                    return@launch
+                }
+            } else track
+            playQueue(listOf(playable.toPlayItem()), 0)
+        }
     }
 
     fun playCommunity(track: CommunityTrack) {
@@ -1407,6 +1419,11 @@ class AppController {
     }
 
     fun downloadOnline(track: OnlineTrack) {
+        if (track.provider == "youtube" || track.provider == "youtube_music" ||
+            track.source.startsWith("YouTube", ignoreCase = true)) {
+            notify("YouTube не разрешает стороннее скачивание аудио. Откройте трек в YouTube и используйте официальные возможности офлайн-доступа.", true)
+            return
+        }
         if (track.provider == "soundcloud") {
             val permitted = track.downloadUrl?.takeIf { track.canDownload && it.startsWith("https://") }
             if (permitted == null) {

@@ -66,6 +66,33 @@ class MusicDiscoveryClient {
             }
         }
 
+    suspend fun resolveSoundCloud(config: SupabaseConfig, track: OnlineTrack): Result<OnlineTrack> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                require(track.provider == "soundcloud" && !track.providerTrackId.isNullOrBlank()) {
+                    "Некорректный трек SoundCloud"
+                }
+                val body = buildJsonObject {
+                    put("action", "resolve")
+                    put("provider", "soundcloud")
+                    put("trackId", track.providerTrackId!!)
+                }
+                val root = post(config, body)
+                val stream = root.text("streamUrl")
+                require(stream.startsWith("https://")) { "SoundCloud не вернул доступный поток" }
+                track.copy(
+                    title = root.text("title").ifBlank { track.title },
+                    artist = root.text("artist").ifBlank { track.artist },
+                    artworkUrl = root.text("artworkUrl").ifBlank { track.artworkUrl },
+                    streamUrl = stream,
+                    durationMs = root.number("durationMs").takeIf { it > 0L } ?: track.durationMs,
+                    webpageUrl = root.text("webpageUrl").ifBlank { track.webpageUrl },
+                    canDownload = root["canDownload"]?.jsonPrimitive?.booleanOrNull == true,
+                    downloadUrl = root.text("downloadUrl").ifBlank { null }
+                )
+            }
+        }
+
     suspend fun charts(
         config: SupabaseConfig,
         region: String,

@@ -45,5 +45,24 @@ test('PWA exposes external source links and only displays permitted download act
 test('PWA shell cache changes when discovery client code changes', () => {
   const match = serviceWorker.match(/const VERSION = '([^']+)'/);
   assert.ok(match);
-  assert.equal(match[1], 'vibemusic-pwa-v1.3.14');
+  assert.equal(match[1], 'vibemusic-pwa-v1.3.16');
+});
+
+test('PWA resolves SoundCloud tracks on demand and never substitutes unrelated iTunes previews', () => {
+  assert.match(music, /action: 'resolve', provider: 'soundcloud'/);
+  assert.equal(music.includes('searchItunes(track.title'), false);
+  assert.doesNotMatch(app, /Мульти-поиск временно недоступен; показан резервный каталог iTunes/);
+  assert.match(edge, /resolveSoundCloudTrack/);
+  assert.match(edge, /displayTitle/);
+});
+
+test('PWA bulk playback includes unresolved SoundCloud results for lazy resolution', () => {
+  assert.match(app, /state\.search\.items\.filter\(\(item\) => item\.streamUrl \|\| item\.provider === 'soundcloud'\)/);
+});
+
+test('SoundCloud resolver exposes only progressive streams to the HTML audio player', () => {
+  const resolver = edge.match(/async function resolveSoundCloudTrack[\s\S]*?\n}\n/);
+  assert.ok(resolver, 'SoundCloud resolver function should exist');
+  assert.match(resolver[0], /t\?\.format\?\.protocol === "progressive"/);
+  assert.doesNotMatch(resolver[0], /candidates = transcodings\.filter\([\s\S]{0,180}\.sort\(/);
 });
