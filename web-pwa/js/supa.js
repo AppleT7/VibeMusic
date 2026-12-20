@@ -390,48 +390,70 @@
   };
 
   // Google OAuth uses the same Supabase Auth project and returns to this PWA origin.
-  VM.startGoogleOAuth = () => {
+  const GOOGLE_PKCE_VERIFIER_KEY = 'vm.googleOAuth.codeVerifier';
+
+  function base64Url(bytes) {
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  }
+
+  VM.startGoogleOAuth = async () => {
     if (!VM.isConfigured()) throw new Error('Вход через Google временно недоступен: сервис не настроен.');
+    if (!window.crypto || !window.crypto.subtle) throw new Error('Для защищённого входа через Google нужен HTTPS и современный браузер.');
+    const random = new Uint8Array(32);
+    window.crypto.getRandomValues(random);
+    const verifier = base64Url(random);
+    const digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+    const challenge = base64Url(new Uint8Array(digest));
+    sessionStorage.setItem(GOOGLE_PKCE_VERIFIER_KEY, verifier);
+
     const redirectTo = window.location.origin + window.location.pathname + window.location.search;
     const authorize = new URL('/auth/v1/authorize', VM.config.supabaseUrl);
     authorize.searchParams.set('provider', 'google');
     authorize.searchParams.set('redirect_to', redirectTo);
+    authorize.searchParams.set('code_challenge', challenge);
+    authorize.searchParams.set('code_challenge_method', 's256');
     authorize.searchParams.set('prompt', 'select_account');
     window.location.assign(authorize.toString());
   };
 
-  // Supabase's implicit OAuth callback returns access/refresh tokens in the URL fragment.
-  // Consume them once, exchange the access token for the verified user, then remove tokens
-  // from browser history before rendering the signed-in application.
+  // PKCE returns a short-lived one-time code, not reusable access tokens in the URL.
   VM.consumeGoogleOAuthCallback = async () => {
-    const params = new URLSearchParams(String(window.location.hash || '').replace(/^#/, ''));
-    const accessToken = params.get('access_token') || '';
+    const params = new URLSearchParams(window.location.search || '');
+    const code = params.get('code') || '';
     const errorDescription = params.get('error_description') || params.get('error') || '';
-    if (!accessToken && !errorDescription) return false;
+    if (!code && !errorDescription) return false;
 
-    const cleanUrl = window.location.pathname + window.location.search + '#/home';
+    const verifier = sessionStorage.getItem(GOOGLE_PKCE_VERIFIER_KEY) || '';
+    sessionStorage.removeItem(GOOGLE_PKCE_VERIFIER_KEY);
+    const cleanUrl = window.location.pathname + window.location.search.replace(/\?[^#]*/, '') + '#/home';
     const clearCallbackUrl = () => window.history.replaceState(null, document.title, cleanUrl);
 
     if (errorDescription) {
       clearCallbackUrl();
       throw new Error(errorDescription.replace(/\+/g, ' '));
     }
-
-    const refreshToken = params.get('refresh_token') || '';
-    if (!refreshToken) {
+    if (!verifier) {
       clearCallbackUrl();
-      throw new Error('Google вернул неполную сессию. Попробуйте войти ещё раз.');
+      throw new Error('Не найден проверочный код OAuth. Запустите вход через Google ещё раз.');
     }
 
     try {
-      const user = await api('/auth/v1/user', { auth: false, token: accessToken });
+      const tokens = await api('/auth/v1/token?grant_type=pkce', {
+        method: 'POST',
+        auth: false,
+        body: { auth_code: code, code_verifier: verifier },
+      });
+      if (!tokens || !tokens.access_token || !tokens.refresh_token) {
+        throw new Error('Supabase не вернул сессию Google.');
+      }
+      let user = tokens.user;
+      if (!user || !user.id) {
+        user = await api('/auth/v1/user', { auth: false, token: tokens.access_token });
+      }
       if (!user || !user.id) throw new Error('Не удалось подтвердить Google-аккаунт.');
-      applyAuthPayload({
-        access_token: accessToken,
-        refresh_token: refreshToken,
-        expires_in: Number(params.get('expires_in') || 3600),
-        user,
-      }, user.email || '');
+      applyAuthPayload(Object.assign({}, tokens, { user }), user.email || '');
 
       const userMeta = user.user_metadata || {};
       const emailName = String(user.email || '').split('@')[0];
