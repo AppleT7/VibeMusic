@@ -229,9 +229,30 @@ struct ChartsView: View {
                 Text("Чарты")
                     .font(.system(size: 26, weight: .heavy))
                     .foregroundColor(store.theme.textColor)
-                Text("Топ-50 iTunes / Apple Music. Превью 30 секунд, полные треки — в «Общем чарте».")
+                Text("Объединённые рейтинги и чарты отдельных музыкальных площадок.")
                     .font(.system(size: 12))
                     .foregroundColor(store.theme.mutedColor)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(MusicDiscoveryAPI.chartPlatforms, id: \.id) { platform in
+                            let active = store.chartPlatform == platform.id
+                            Button {
+                                Task { await store.loadCharts(platform: platform.id) }
+                            } label: {
+                                Text(platform.label)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(active ? Color.black : store.theme.textColor)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(active ? store.theme.accentColor : store.theme.cardColor)
+                                    .clipShape(Capsule())
+                                    .overlay(Capsule().stroke(active ? Color.clear : store.theme.lineColor, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -239,7 +260,7 @@ struct ChartsView: View {
                             let region = ITunesAPI.regions[ri]
                             let active = store.chartRegion == region.label
                             Button {
-                                Task { await store.loadCharts(region: region.label) }
+                                Task { await store.loadCharts(region: region.label, platform: store.chartPlatform) }
                             } label: {
                                 Text(region.label)
                                     .font(.system(size: 13, weight: .semibold))
@@ -257,9 +278,14 @@ struct ChartsView: View {
 
                 HStack(spacing: 8) {
                     Button {
-                        store.playTracks(store.chartItems, at: 0)
+                        let playable = store.chartItems.filter { !$0.streamUrl.isEmpty }
+                        if !playable.isEmpty {
+                            store.playTracks(playable, at: 0)
+                        } else if let first = store.chartItems.first {
+                            store.openSource(first)
+                        }
                     } label: {
-                        Label("Слушать весь чарт", systemImage: "play.fill")
+                        Label("Слушать доступные", systemImage: "play.fill")
                             .font(.system(size: 13, weight: .bold))
                     }
                     .buttonStyle(.borderedProminent)
@@ -279,7 +305,7 @@ struct ChartsView: View {
 
                 if store.chartsLoading && store.chartItems.isEmpty { LoadingRow() }
                 if !store.chartsError.isEmpty { ErrorBanner(text: store.chartsError) }
-                if !store.chartsLoading && store.chartsError.isEmpty && store.chartItems.isEmpty {
+                if !store.chartsLoading && store.chartItems.isEmpty {
                     EmptyStateView(icon: "chart.bar", title: "Чарт пуст")
                 }
                 VStack(spacing: 8) {
@@ -290,7 +316,8 @@ struct ChartsView: View {
                             rank: idx + 1,
                             subtitle: track.source + (track.isPreview ? " • превью 30 сек" : ""),
                             onPlay: { store.playTracks(store.chartItems, at: idx) },
-                            onShare: { shareTrack = track }
+                            onShare: { shareTrack = track },
+                            onOpenSource: { store.openSource(track) }
                         )
                     }
                 }
@@ -347,19 +374,50 @@ struct SearchView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .disabled(store.searchLoading)
                 }
-                Text("Онлайн-поиск iTunes: 30-секундные превью. Поделиться треком с другом можно кнопкой справа.")
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(MusicDiscoveryAPI.searchProviders, id: \.id) { provider in
+                            let active = store.searchProvider == provider.id
+                            Button {
+                                store.searchProvider = provider.id
+                                if store.searchPerformed {
+                                    Task { await store.runSearch() }
+                                }
+                            } label: {
+                                Text(provider.label)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(active ? Color.black : store.theme.textColor)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(active ? store.theme.accentColor : store.theme.cardColor)
+                                    .clipShape(Capsule())
+                                    .overlay(Capsule().stroke(active ? Color.clear : store.theme.lineColor, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                Text("YouTube Music, YouTube, SoundCloud и iTunes. Полные треки могут открываться на исходной площадке; скачивание доступно только по разрешению источника.")
                     .font(.system(size: 12))
                     .foregroundColor(store.theme.mutedColor)
+
+                if !store.searchSourceNotice.isEmpty {
+                    Text(store.searchSourceNotice)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(store.theme.mutedColor)
+                }
 
                 if store.searchLoading {
                     LoadingRow()
                 } else if !store.searchError.isEmpty {
                     ErrorBanner(text: store.searchError)
                 } else if !store.searchPerformed {
-                    EmptyStateView(icon: "magnifyingglass", title: "Введите название трека или имя артиста", subtitle: "Поиск идёт через iTunes")
+                    EmptyStateView(icon: "magnifyingglass", title: "Введите название трека или имя артиста", subtitle: "Поиск по нескольким музыкальным площадкам")
                 } else if store.searchItems.isEmpty {
-                    EmptyStateView(icon: "music.note", title: "Ничего не найдено", subtitle: "Попробуйте другой запрос")
+                    EmptyStateView(icon: "music.note", title: "Ничего не найдено", subtitle: "Попробуйте другой запрос или источник")
                 } else {
                     HStack {
                         Text("Найдено: \(store.searchItems.count)")
@@ -367,9 +425,14 @@ struct SearchView: View {
                             .foregroundColor(store.theme.textColor)
                         Spacer()
                         Button {
-                            store.playTracks(store.searchItems, at: 0)
+                            let playable = store.searchItems.filter { !$0.streamUrl.isEmpty }
+                            if !playable.isEmpty {
+                                store.playTracks(playable, at: 0)
+                            } else if let first = store.searchItems.first {
+                                store.openSource(first)
+                            }
                         } label: {
-                            Label("Слушать всё", systemImage: "play.fill")
+                            Label("Слушать доступные", systemImage: "play.fill")
                                 .font(.system(size: 12, weight: .bold))
                         }
                         .buttonStyle(.borderedProminent)
@@ -383,7 +446,9 @@ struct SearchView: View {
                                 track: track,
                                 subtitle: track.source + (track.album.isEmpty ? "" : " • " + track.album),
                                 onPlay: { store.playTracks(store.searchItems, at: idx) },
-                                onShare: { shareTrack = track }
+                                onShare: { shareTrack = track },
+                                onOpenSource: { store.openSource(track) },
+                                onDownload: track.canDownload == true ? { store.downloadTrack(track) } : nil
                             )
                         }
                     }
