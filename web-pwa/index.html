@@ -90,6 +90,7 @@
       };
 
       if (rawTarget || rawChallenge) {
+        window.__VM_DESKTOP_OAUTH_BRIDGE__ = true;
         if (!isTrustedTarget(rawTarget) || !/^[A-Za-z0-9_-]{43}$/.test(rawChallenge)) {
           showBrandedReturn("Не удалось начать вход", "Ссылка возврата недействительна. Вернитесь в VibeMusic и повторите вход.", "");
           return;
@@ -119,6 +120,7 @@
       const error = params.get("error_description") || params.get("error") || "";
       if (!callbackTarget || !isTrustedTarget(callbackTarget) || !callbackChallenge || (!code && !error)) return;
 
+      window.__VM_DESKTOP_OAUTH_BRIDGE__ = true;
       sessionStorage.removeItem(key);
       sessionStorage.removeItem(challengeKey);
       const target = new URL(callbackTarget);
