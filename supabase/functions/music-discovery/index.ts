@@ -186,17 +186,17 @@ async function getSoundCloudClientId(): Promise<string> {
   if (cachedSoundCloudClientId && Date.now() < soundCloudClientIdExpiresAt) return cachedSoundCloudClientId;
   const html = await getText("https://soundcloud.com/", { "User-Agent": "Mozilla/5.0" }, 5000);
   const scripts = [...html.matchAll(/src=["'](https:\/\/a-v2\.sndcdn\.com\/assets\/[^"']+\.js)["']/g)]
-    .map((m) => m[1]).reverse().slice(0, 6);
-  for (const url of scripts) {
-    try {
-      const js = await getText(url, { "User-Agent": "Mozilla/5.0" }, 4500);
-      const match = /client_id\s*[:=]\s*["']([a-z0-9]{32})["']/i.exec(js);
-      if (match?.[1]) {
-        cachedSoundCloudClientId = match[1];
-        soundCloudClientIdExpiresAt = Date.now() + 6 * 60 * 60 * 1000;
-        return cachedSoundCloudClientId;
-      }
-    } catch { /* try next current SoundCloud asset */ }
+    .map((m) => m[1]).reverse().slice(0, 5);
+  const assets = await Promise.all(scripts.map((url) =>
+    getText(url, { "User-Agent": "Mozilla/5.0" }, 4000).catch(() => "")
+  ));
+  for (const js of assets) {
+    const match = /client_id\s*[:=]\s*["']([a-z0-9]{32})["']/i.exec(js);
+    if (match?.[1]) {
+      cachedSoundCloudClientId = match[1];
+      soundCloudClientIdExpiresAt = Date.now() + 6 * 60 * 60 * 1000;
+      return cachedSoundCloudClientId;
+    }
   }
   throw new Error("SoundCloud public search token is unavailable");
 }
@@ -226,19 +226,21 @@ async function searchSoundCloud(query: string): Promise<any[]> {
         const aProg = a?.format?.protocol === "progressive" ? 0 : 1;
         const bProg = b?.format?.protocol === "progressive" ? 0 : 1;
         return aProg - bProg;
-      });
-      for (const tr of candidates.slice(0, 2)) {
+      }).slice(0, 4);
+      const resolved = await Promise.all(candidates.map(async (tr: any) => {
         try {
-          const transcode = await getJson(String(tr.url) + (String(tr.url).includes("?") ? "&" : "?") + "client_id=" + encodeURIComponent(clientId), { "User-Agent": "Mozilla/5.0" });
+          const endpoint = String(tr.url) + (String(tr.url).includes("?") ? "&" : "?") + "client_id=" + encodeURIComponent(clientId);
+          const transcode = await getJson(endpoint, { "User-Agent": "Mozilla/5.0" }, 3500);
           const candidate = clean(transcode?.url, 2000);
-          if (/^https:\/\//i.test(candidate)) { streamUrl = candidate; break; }
-        } catch { /* track can still be opened on SoundCloud */ }
-      }
+          return /^https:\/\//i.test(candidate) ? candidate : "";
+        } catch { return ""; }
+      }));
+      streamUrl = resolved.find(Boolean) || "";
     }
     const permalink = clean(item?.permalink_url, 1500);
     const downloadable = item?.downloadable === true && /^https:\/\//i.test(String(item?.download_url || ""));
     out.push(sourceResult({
-      id: "sc:" + id, title: titleRaw, artist, durationMs: duration,
+      id: "sc:" + id, providerTrackId: String(id), title: titleRaw, artist, durationMs: duration,
       artworkUrl: clean(item?.artwork_url || user?.avatar_url, 1200).replace("-large.", "-t500x500."),
       streamUrl, webpageUrl: permalink, source: "SoundCloud · " + artist,
       provider: "soundcloud", isPreview: false,
