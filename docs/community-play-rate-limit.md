@@ -64,6 +64,23 @@ documentation IP ranges and wraps every fixture in a transaction ending with
 only after reviewing the staging rollout and confirming that its traffic and
 proxy headers behave as expected.
 
+### Production migration preflight
+
+The production project was inspected read-only on 2026-12-20:
+
+- `public.community_tracks` and `public.increment_community_track_play(uuid)` exist.
+- The `private` schema, private rate-limit hook, and `pgrst.db_pre_request`
+  setting do not exist yet.
+- Production's recorded migration versions differ from the repository/staging
+  migration versions (some production entries store the execution timestamp
+  separately from the original migration filename).
+
+Do not run a blind `supabase db push` or copy staging migration records into
+production. First reconcile the production migration history with the actual
+schema and decide which existing migrations are already represented. Then
+apply the four rate-limit migrations in order, verify the Cloudflare header on
+live PostgREST traffic, and check the Security Advisor and PostgREST logs.
+
 ## Rollback
 
 To disable the rate limit without dropping its stored state:
