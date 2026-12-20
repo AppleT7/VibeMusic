@@ -51,7 +51,10 @@ Migrations, in order:
 
 All four migrations are applied and verified on the staging Supabase project.
 SQL integration checks run the hook under the actual `anon` and
-`authenticated` database roles and confirm the 60/61 and 120/121 thresholds.
+`authenticated` database roles and confirm the 60/61 and 300/301 guest
+thresholds and the 120/121 and 600/601 authenticated thresholds. They also
+verify spoofed `X-Forwarded-For`, fail-closed behavior without the trusted
+header, and transaction rollback.
 PostgREST logs confirm that its configuration and schema cache reload
 successfully and that the private hook does not appear in the public RPC list.
 
