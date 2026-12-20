@@ -271,8 +271,7 @@ async function resolveSoundCloudTrack(trackId: string): Promise<any> {
   const fullDurationMs = Number(item?.full_duration || durationMs);
   if (String(item?.policy || "").toUpperCase() === "SNIP" || String(item?.monetization_model || "").toUpperCase() === "SUB_HIGH_TIER" || (durationMs > 0 && fullDurationMs > durationMs + 15000)) throw new Error("SoundCloud предоставляет только ограниченный фрагмент этого трека");
   const transcodings = Array.isArray(item?.media?.transcodings) ? item.media.transcodings : [];
-  const candidates = transcodings.filter((t: any) => !t?.snipped && t?.url && !String(t.url).includes("/preview/"))
-    .sort((a: any, b: any) => (a?.format?.protocol === "progressive" ? 0 : 1) - (b?.format?.protocol === "progressive" ? 0 : 1)).slice(0, 4);
+  const candidates = transcodings.filter((t: any) => !t?.snipped && t?.url && t?.format?.protocol === "progressive" && !String(t.url).includes("/preview/")).slice(0, 4);
   const resolved = await Promise.all(candidates.map(async (tr: any) => {
     try {
       const endpoint = String(tr.url) + (String(tr.url).includes("?") ? "&" : "?") + "client_id=" + encodeURIComponent(clientId);
