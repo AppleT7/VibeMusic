@@ -1,6 +1,7 @@
 package com.vibemusic.desktop.audio
 
 import com.vibemusic.desktop.core.AppBuildInfo
+import com.vibemusic.desktop.core.DesktopAppPaths
 import com.vibemusic.desktop.core.AudioState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,9 +47,32 @@ class DesktopAudioEngine {
     val isAvailable: Boolean get() = player != null
 
     init {
-        initVlc()
+        scope.launch {
+            if (isWindows() && findBundledVlcDir() == null) {
+                val systemVlcAvailable = runCatching { NativeDiscovery().discover() }.getOrDefault(false)
+                if (!systemVlcAvailable) {
+                    _state.update { it.copy(engine = "Подготавливаем аудиодвижок…", error = null) }
+                    val installError = runCatching { BundledVlcInstaller.ensureInstalled() }.exceptionOrNull()
+                    initVlc()
+                    if (player == null && installError != null) {
+                        _state.update {
+                            it.copy(
+                                engine = "VLC недоступен",
+                                error = "Не удалось автоматически подготовить аудиодвижок: ${installError.message ?: "ошибка загрузки"}"
+                            )
+                        }
+                    }
+                } else {
+                    initVlc()
+                }
+            } else {
+                initVlc()
+            }
+        }
         pollLoop()
     }
+
+    private fun isWindows(): Boolean = System.getProperty("os.name").lowercase().contains("win")
 
     private fun findBundledVlcDir(): File? {
         val candidates = buildList {
@@ -57,6 +81,7 @@ class DesktopAudioEngine {
                 add(File(res, "vlc/linux"))
                 add(File(res, "vlc"))
             }
+            add(File(DesktopAppPaths.toolsDir, "vlc/win64"))
             add(File("resources/vlc/win64"))
             add(File("resources/vlc/linux"))
         }
