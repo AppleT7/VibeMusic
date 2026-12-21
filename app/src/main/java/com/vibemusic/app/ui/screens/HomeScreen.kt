@@ -1036,7 +1036,8 @@ fun HomeScreen(
                         }
                     }
                 }
-            } else if (layoutConfig.isSectionVisible("quick_actions")) {
+            } else {
+                if (layoutConfig.isSectionVisible("quick_actions")) {
                 // 2x2 Lush Gradient Quick Action Tiles
                 item {
                     Column(
@@ -1092,6 +1093,8 @@ fun HomeScreen(
                     Spacer(Modifier.height(20.dp))
                 }
 
+                }
+
                 // Daily Mixes Carousel
                 if (prefs.homeShowMixes && layoutConfig.isSectionVisible("mixes") && filteredMixes.isNotEmpty()) {
                     item {
@@ -1131,7 +1134,7 @@ fun HomeScreen(
                     }
                 }
 
-                if (downloadedTracks.isNotEmpty()) {
+                if (layoutConfig.isSectionVisible("recent") && downloadedTracks.isNotEmpty()) {
                     item {
                         SectionCarousel(
                             title = "Скачано для офлайна",
@@ -1146,7 +1149,7 @@ fun HomeScreen(
                     }
                 }
 
-                item {
+                if (layoutConfig.isSectionVisible("recent")) item {
                     SectionCarousel(
                         title = "Недавно добавленные",
                         subtitle = "Свежие поступления в медиатеке",
