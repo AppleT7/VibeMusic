@@ -7,7 +7,8 @@ import kotlinx.serialization.json.Json
 import java.util.UUID
 
 enum class StudioVisualizerMode { OFF, BARS, MIRRORED_BARS, SOUNDCLOUD_WAVE, SMOOTH_WAVE, RING, GLOW_PULSE, DOTS }
-enum class StudioVisualizerColorMode { ACCENT, COVER, GRADIENT, WHITE, CUSTOM }
+enum class StudioVisualizerColorMode { ACCENT, COVER, GRADIENT, WHITE, CUSTOM, RAINBOW }
+enum class StudioVisualizerPlacement { BELOW_COVER, BEHIND_COVER, FULL_BACKGROUND, AROUND_COVER }
 
 @Serializable
 data class StudioVisualizerConfig(
@@ -21,11 +22,22 @@ data class StudioVisualizerConfig(
     val opacity: Float = 0.92f,
     val bassBoost: Float = 0.8f,
     val primaryHex: Long = 0xFF1ED760,
-    val secondaryHex: Long = 0xFF38BDF8
+    val secondaryHex: Long = 0xFF38BDF8,
+    val placement: String = StudioVisualizerPlacement.BELOW_COVER.name,
+    val heightDp: Float = 120f,
+    val barGapDp: Float = 2f,
+    val autoGain: Boolean = false,
+    val peakCaps: Boolean = false,
+    val glow: Boolean = false,
+    val mirrorReflection: Boolean = false,
+    val centerOutSymmetry: Boolean = false
 ) {
     fun normalized() = copy(
         mode = runCatching { StudioVisualizerMode.valueOf(mode).name }.getOrDefault(StudioVisualizerMode.SOUNDCLOUD_WAVE.name),
         colorMode = runCatching { StudioVisualizerColorMode.valueOf(colorMode).name }.getOrDefault(StudioVisualizerColorMode.ACCENT.name),
+        placement = runCatching { StudioVisualizerPlacement.valueOf(placement).name }.getOrDefault(StudioVisualizerPlacement.BELOW_COVER.name),
+        heightDp = heightDp.finite(120f, 36f, 220f),
+        barGapDp = barGapDp.finite(2f, 0f, 8f),
         barCount = barCount.coerceIn(12, 64),
         sensitivity = sensitivity.finite(1.2f, 0.4f, 2.5f),
         smoothing = smoothing.finite(0.55f, 0f, 0.92f),
@@ -49,7 +61,8 @@ object StudioVisualizerPresets {
         StudioVisualizerPreset("spotify", "Spotify", StudioVisualizerConfig(mode = "BARS", colorMode = "CUSTOM", primaryHex = 0xFF1DB954), true),
         StudioVisualizerPreset("yandex", "Яндекс Музыка", StudioVisualizerConfig(mode = "SMOOTH_WAVE", colorMode = "GRADIENT", primaryHex = 0xFFFFCC00, secondaryHex = 0xFFFF5A1F), true),
         StudioVisualizerPreset("apple-music", "Apple Music", StudioVisualizerConfig(mode = "RING", colorMode = "CUSTOM", primaryHex = 0xFFFA243C), true),
-        StudioVisualizerPreset("deezer", "Deezer", StudioVisualizerConfig(mode = "DOTS", colorMode = "GRADIENT", primaryHex = 0xFFA238FF, secondaryHex = 0xFF38BDF8), true)
+        StudioVisualizerPreset("deezer", "Deezer", StudioVisualizerConfig(mode = "DOTS", colorMode = "GRADIENT", primaryHex = 0xFFA238FF, secondaryHex = 0xFF38BDF8), true),
+        StudioVisualizerPreset("club-background", "Клуб / Фон", StudioVisualizerConfig(mode = "BARS", colorMode = "RAINBOW", placement = StudioVisualizerPlacement.FULL_BACKGROUND.name, heightDp = 180f, autoGain = true, peakCaps = true, glow = true, mirrorReflection = true, centerOutSymmetry = true, opacity = 0.82f), true)
     )
 }
 
