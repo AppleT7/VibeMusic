@@ -40,7 +40,18 @@ object TrackMetadataCleaner {
         "miagi" to "miyagi",
         "dominik fike" to "dominic fike",
         "roddy rich" to "roddy ricch",
-        "gorilla glu" to "gorilla glue"
+        "gorilla glu" to "gorilla glue",
+        "пятерка" to "5opka",
+        "пятёрка" to "5opka",
+        "5орка" to "5opka",
+        "мелшер" to "mellsher",
+        "меллшер" to "mellsher",
+        "мазеллов" to "mzlff",
+        "слава марлоу" to "slava marlow",
+        "кишлак" to "kishlak",
+        "мадкид" to "madk1d",
+        "ог буда" to "og buda",
+        "сода лав" to "soda luv"
     )
 
     private val versionMarkers = listOf(
@@ -198,9 +209,10 @@ object TrackMetadataCleaner {
 
         if (spacedSep != null) {
             val dashIdx = title.indexOfAny(charArrayOf('-', '—', '–'), spacedSep.range.first)
+            val dashChar = title[dashIdx]
             val left = title.substring(0, dashIdx).trim()
             val right = title.substring(dashIdx + 1).trim()
-            val split = resolveLeftRight(left, right, artist, knownArtistTokens)
+            val split = resolveLeftRight(left, right, artist, knownArtistTokens, dashChar)
             if (split != null) return split
         } else if (tightSep != null) {
             val left = tightSep.groupValues[1].trim()
@@ -221,11 +233,62 @@ object TrackMetadataCleaner {
         return title.ifBlank { rawTitle.trim() } to artist.ifBlank { rawArtist.trim() }
     }
 
+    fun normalizeSwappedTitleArtist(
+        title: String,
+        artist: String,
+        knownArtistTokens: Set<String>
+    ): Pair<String, String> {
+        val cleanT = title.trim()
+        val cleanA = artist.trim()
+        if (cleanT.isBlank() || cleanA.isBlank()) return cleanT to cleanA
+        if (isUnknownOrSpamArtist(cleanA)) return cleanT to cleanA
+        val trailingTags = Regex("""((?:\s*(?:\([^)]*\)|\[[^\]]*\]))+)\s*$""").find(cleanT)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        val titleCore = cleanT
+            .replace(Regex("""\s*\([^)]*\)"""), "")
+            .replace(Regex("""\s*\[[^\]]*\]"""), "")
+            .trim()
+        if (titleCore.isBlank()) return cleanT to cleanA
+        val titleMatchesKnown = matchesKnownArtist(titleCore, knownArtistTokens)
+        val artistMatchesKnown = matchesKnownArtist(cleanA, knownArtistTokens)
+        if (titleMatchesKnown && !artistMatchesKnown) {
+            val nextTitle = if (trailingTags.isNotBlank()) "$cleanA $trailingTags" else cleanA
+            return nextTitle to cleanFeatFromArtist(titleCore)
+        }
+        return cleanT to cleanA
+    }
+
+    private fun looksLikeCollabArtists(text: String): Boolean {
+        val low = text.lowercase()
+        return low.contains(", ") ||
+            low.contains(" & ") ||
+            low.contains(" × ") ||
+            Regex("""\s+(?:x|х|и|feat\.?|ft\.?|featuring|при\s+уч\.?)\s+""", RegexOption.IGNORE_CASE).containsMatchIn(low)
+    }
+
+    private fun matchesKnownArtist(text: String, knownArtistTokens: Set<String>): Boolean {
+        val tokens = extractArtistTokens(text)
+        if (tokens.isEmpty()) return false
+        val aliasKeys = artistAliases.keys.map { transliterateRuToEn(it).replace(Regex("[^a-z0-9]+"), "") }.toSet()
+        val aliasVals = artistAliases.values.map { it.replace(Regex("[^a-z0-9]+"), "") }.toSet()
+        return tokens.any { tok ->
+            knownArtistTokens.contains(tok) || aliasKeys.contains(tok) || aliasVals.contains(tok)
+        }
+    }
+
+    private fun isLikelyShortNickname(text: String): Boolean {
+        val words = text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.isEmpty() || words.size > 2) return false
+        val hasCyrillic = text.any { it in 'а'..'я' || it in 'А'..'Я' || it == 'ё' || it == 'Ё' }
+        val hasLatinOrDigit = text.any { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }
+        return !hasCyrillic && hasLatinOrDigit && text.length in 2..20
+    }
+
     private fun resolveLeftRight(
         left: String,
         right: String,
         currentArtist: String,
-        knownArtistTokens: Set<String>
+        knownArtistTokens: Set<String>,
+        dashChar: Char = '-'
     ): Pair<String, String>? {
         if (left.length !in 2..65 || right.length < 2) return null
         val rightLower = right.lowercase()
@@ -238,17 +301,22 @@ object TrackMetadataCleaner {
             .replace(Regex("""\s*\([^)]*\)"""), "")
             .replace(Regex("""\s*\[[^\]]*\]"""), "")
             .trim()
-        val rightTokens = extractArtistTokens(rightCore)
-        val leftTokens = extractArtistTokens(left)
-
-        val rightKnown = rightTokens.isNotEmpty() && rightTokens.any { knownArtistTokens.contains(it) }
-        val leftKnown = leftTokens.isNotEmpty() && leftTokens.any { knownArtistTokens.contains(it) }
+        val leftCore = left
+            .replace(Regex("""\s*\([^)]*\)"""), "")
+            .replace(Regex("""\s*\[[^\]]*\]"""), "")
+            .trim()
+        val rightKnown = rightCore.isNotBlank() && matchesKnownArtist(rightCore, knownArtistTokens)
+        val leftKnown = leftCore.isNotBlank() && matchesKnownArtist(leftCore, knownArtistTokens)
         val currentMatchesLeft = artistsMatch(currentArtist, left)
         val currentMatchesRight = rightCore.isNotBlank() && artistsMatch(currentArtist, rightCore)
 
-        // Case A: Reversed "Title - Artist" (e.g., "All Star - Smash Mouth", "Rap God - Eminem", "XXL — 5opka, MellSher")
-        val rightLooksLikeCollabArtists = rightCore.contains(", ") || rightCore.contains(" & ")
-        if (((rightKnown || rightLooksLikeCollabArtists) && !leftKnown && !currentMatchesLeft) ||
+        // Case A: Reversed "Title - Artist" (e.g., "All Star - Smash Mouth", "XXL — 5opka, MellSher", "Киношка - MellSher x 5opka", "Хайп — 5opka")
+        val rightLooksLikeCollab = looksLikeCollabArtists(rightCore)
+        val leftLooksLikeCollab = looksLikeCollabArtists(leftCore)
+        val leftHasCyrillic = leftCore.any { it in 'а'..'я' || it in 'А'..'Я' || it == 'ё' || it == 'Ё' }
+        val emDashCyrillicTitleToNick = (dashChar == '—' || dashChar == '–') &&
+            leftHasCyrillic && isLikelyShortNickname(rightCore)
+        if (((rightKnown || (rightLooksLikeCollab && !leftLooksLikeCollab) || emDashCyrillicTitleToNick) && !leftKnown && !currentMatchesLeft) ||
             (currentMatchesRight && !currentMatchesLeft && !leftKnown)
         ) {
             val trailingTags = Regex("""((?:\s*(?:\([^)]*\)|\[[^\]]*\]))+)\s*$""").find(right)?.groupValues?.getOrNull(1)?.trim().orEmpty()
@@ -312,7 +380,7 @@ object TrackMetadataCleaner {
     private fun cleanFeatFromArtist(artistRaw: String): String =
         artistRaw
             .replace(" & ", ", ")
-            .replace(Regex("""\s+(feat\.?|ft\.?)\s+""", RegexOption.IGNORE_CASE), ", ")
+            .replace(Regex("""\s+(?:feat\.?|ft\.?|x|х|×)\s+""", RegexOption.IGNORE_CASE), ", ")
             .replace(Regex("""\s+"""), " ")
             .trim()
 

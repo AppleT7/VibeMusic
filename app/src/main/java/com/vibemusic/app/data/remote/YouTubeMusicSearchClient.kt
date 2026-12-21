@@ -144,8 +144,29 @@ class YouTubeMusicSearchClient {
                 val ytmSongs = ytmDeferred.await()
                 val scDirect = scDeferred.await()
                 val scAlt = scAltDeferred?.await() ?: emptyList()
-                val scResults = (scDirect + scAlt).distinctBy { it.videoId }
                 val itunesResults = itunesDeferred.await()
+
+                val authoritativeArtistTokens = mutableSetOf<String>()
+                ytmSongs.forEach { authoritativeArtistTokens.addAll(TrackMetadataCleaner.extractArtistTokens(it.artist)) }
+                itunesResults.forEach { authoritativeArtistTokens.addAll(TrackMetadataCleaner.extractArtistTokens(it.artist)) }
+                val scRaw = (scDirect + scAlt).distinctBy { it.videoId }
+                scRaw.forEach { item ->
+                    if (item.title.indexOfAny(charArrayOf('-', '—', '–')) < 0 &&
+                        !TrackMetadataCleaner.isUnknownOrSpamArtist(item.artist)
+                    ) {
+                        authoritativeArtistTokens.addAll(TrackMetadataCleaner.extractArtistTokens(item.artist))
+                    }
+                }
+                val scResults = scRaw.map { item ->
+                    val (fixedTitle, fixedArtist) = TrackMetadataCleaner.normalizeSwappedTitleArtist(
+                        item.title,
+                        item.artist,
+                        authoritativeArtistTokens
+                    )
+                    if (fixedTitle != item.title || fixedArtist != item.artist) {
+                        item.copy(title = fixedTitle, artist = fixedArtist)
+                    } else item
+                }
 
                 val combined = (scResults + ytmSongs + itunesResults)
                     .distinctBy { it.videoId }

@@ -74,10 +74,25 @@ class SoundCloudClient {
                     if (!resp.isSuccessful) return@runCatching emptyList()
                     val collection = JSONObject(resp.body?.string().orEmpty()).optJSONArray("collection")
                         ?: return@runCatching emptyList()
+                    val batchKnownArtistTokens = mutableSetOf<String>()
+                    for (i in 0 until collection.length()) {
+                        val item = collection.optJSONObject(i) ?: continue
+                        val rawTitle = item.optCleanString("title")
+                        val pubArtist = item.optJSONObject("publisher_metadata")?.optCleanString("artist").orEmpty()
+                        val uploader = item.optJSONObject("user")?.optCleanString("username").orEmpty()
+                        if (pubArtist.isNotBlank() && !TrackMetadataCleaner.isUnknownOrSpamArtist(pubArtist)) {
+                            batchKnownArtistTokens.addAll(TrackMetadataCleaner.extractArtistTokens(pubArtist))
+                        } else if (rawTitle.isNotBlank() &&
+                            rawTitle.indexOfAny(charArrayOf('-', '—', '–')) < 0 &&
+                            !TrackMetadataCleaner.isUnknownOrSpamArtist(uploader)
+                        ) {
+                            batchKnownArtistTokens.addAll(TrackMetadataCleaner.extractArtistTokens(uploader))
+                        }
+                    }
                     val out = mutableListOf<OnlineTrackResult>()
                     for (i in 0 until collection.length()) {
                         val item = collection.optJSONObject(i) ?: continue
-                        parseTrackJson(item)?.let { out.add(it) }
+                        parseTrackJson(item, batchKnownArtistTokens)?.let { out.add(it) }
                     }
                     out
                 }
@@ -112,14 +127,16 @@ class SoundCloudClient {
         }.getOrNull()
     }
 
-    private fun parseTrackJson(item: JSONObject): OnlineTrackResult? {
+    private fun parseTrackJson(item: JSONObject, knownArtistTokens: Set<String> = emptySet()): OnlineTrackResult? {
         val id = item.optLong("id", 0L)
         if (id <= 0L) return null
         val rawTitle = item.optCleanString("title")
         if (rawTitle.isBlank()) return null
+        val pubArtist = item.optJSONObject("publisher_metadata")?.optCleanString("artist").orEmpty()
         val uploader = item.optJSONObject("user")?.optCleanString("username").orEmpty().ifBlank { "SoundCloud" }
+        val effectiveArtist = pubArtist.ifBlank { uploader }
 
-        val (title, artist) = TrackMetadataCleaner.cleanTitleAndArtist(rawTitle, uploader)
+        val (title, artist) = TrackMetadataCleaner.cleanTitleAndArtist(rawTitle, effectiveArtist, knownArtistTokens)
         val durationMs = item.optLong("duration", 0L)
         val fullDurationMs = item.optLong("full_duration", durationMs)
         val policy = item.optCleanString("policy")
