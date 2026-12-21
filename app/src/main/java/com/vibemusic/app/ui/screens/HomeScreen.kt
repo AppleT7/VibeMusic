@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -107,6 +108,12 @@ import com.vibemusic.app.data.local.DailyMixGenerator
 import com.vibemusic.app.data.local.TrackEntity
 import com.vibemusic.app.data.local.TrackMetadataCleaner
 import com.vibemusic.app.data.prefs.AppPreferences
+import com.vibemusic.app.data.prefs.LayoutHeaderStyle
+import com.vibemusic.app.data.prefs.LayoutCardStyle
+import com.vibemusic.app.data.prefs.LayoutScreen
+import com.vibemusic.app.data.prefs.orderedSections
+import com.vibemusic.app.data.prefs.isSectionVisible
+import com.vibemusic.app.data.prefs.rememberScreenLayoutConfig
 import com.vibemusic.app.data.prefs.AppStylePreset
 import com.vibemusic.app.data.prefs.LogoShape
 import com.vibemusic.app.data.prefs.UserPreferencesState
@@ -216,6 +223,8 @@ fun HomeScreen(
     onToggleHideAiTracks: (Boolean) -> Unit = {},
     onSyncCloudCommunityTracks: () -> Unit = {}
 ) {
+    val layoutConfig = rememberScreenLayoutConfig()
+
     val greeting = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
         in 5..11 -> "Доброе утро"
         in 12..17 -> "Добрый день"
@@ -308,16 +317,25 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 165.dp)
         ) {
+            val homeSectionRenderers: Map<String, LazyListScope.() -> Unit> = mapOf(
+                "greeting" to {
             // Header (adapts per AppStylePreset)
-            item {
+            if (layoutConfig.isSectionVisible("greeting")) item(key = "layout_greeting") {
                 val isApple = prefs.stylePreset == AppStylePreset.APPLE
                 val isSpotify = prefs.stylePreset == AppStylePreset.SPOTIFY
                 val isSoundCloud = prefs.stylePreset == AppStylePreset.SOUNDCLOUD
-                Column {
+                Column(
+                    horizontalAlignment = if (layoutConfig.headerStyle == LayoutHeaderStyle.CENTERED) Alignment.CenterHorizontally else Alignment.Start
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = if (isApple) 18.dp else 14.dp),
+                            .padding(horizontal = 16.dp, vertical = when (layoutConfig.headerStyle) {
+                                LayoutHeaderStyle.LARGE -> if (isApple) 18.dp else 14.dp
+                                LayoutHeaderStyle.COMPACT -> 8.dp
+                                LayoutHeaderStyle.CENTERED -> 18.dp
+                                LayoutHeaderStyle.MINIMAL -> 6.dp
+                            }),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -346,10 +364,11 @@ fun HomeScreen(
                             Column {
                                 Text(
                                     text = if (isApple) "Слушать сейчас" else greeting,
-                                    style = if (isApple) {
-                                        MaterialTheme.typography.displayMedium.copy(fontSize = 24.sp, fontWeight = FontWeight.Black)
-                                    } else {
-                                        MaterialTheme.typography.displaySmall
+                                    style = when (layoutConfig.headerStyle) {
+                                        LayoutHeaderStyle.LARGE -> if (isApple) MaterialTheme.typography.displayMedium.copy(fontSize = 24.sp, fontWeight = FontWeight.Black) else MaterialTheme.typography.displaySmall
+                                        LayoutHeaderStyle.COMPACT -> MaterialTheme.typography.titleLarge
+                                        LayoutHeaderStyle.CENTERED -> MaterialTheme.typography.headlineSmall
+                                        LayoutHeaderStyle.MINIMAL -> MaterialTheme.typography.titleMedium
                                     },
                                     color = SpotifyTextPrimary,
                                     maxLines = 1,
@@ -464,8 +483,11 @@ fun HomeScreen(
                 }
             }
 
+
+                },
+                "recent" to {
             // Spotify Signature 2x3 Compact Grid above Wave/Mixes
-            if (prefs.stylePreset == AppStylePreset.SPOTIFY && allTracks.isNotEmpty()) {
+            if (layoutConfig.isSectionVisible("recent") && prefs.stylePreset == AppStylePreset.SPOTIFY && allTracks.isNotEmpty()) {
                 item {
                     val spotifyGridTracks = remember(recentTracks, allTracks) {
                         (recentTracks + allTracks).distinctBy { it.id }.take(6)
@@ -523,8 +545,55 @@ fun HomeScreen(
                 }
             }
 
+
+                val carouselCardWidth = if (prefs.stylePreset == AppStylePreset.APPLE) 172.dp else 142.dp
+                if (prefs.homeShowRecent && layoutConfig.isSectionVisible("recent") && recentTracks.isNotEmpty()) {
+                    item {
+                        SectionCarousel(
+                            title = "Недавно слушали",
+                            subtitle = "Быстрый возврат к трекам",
+                            tracks = recentTracks,
+                            currentPlayingUri = currentPlayingUri,
+                            isPlaybackPlaying = isPlaybackPlaying,
+                            cardWidth = carouselCardWidth,
+                            onPlayTracks = onPlayTracks
+                        )
+                        Spacer(Modifier.height(20.dp))
+                    }
+                }
+
+                if (layoutConfig.isSectionVisible("recent") && downloadedTracks.isNotEmpty()) {
+                    item {
+                        SectionCarousel(
+                            title = "Скачано для офлайна",
+                            subtitle = "${downloadedTracks.size} треков без интернета",
+                            tracks = downloadedTracks,
+                            currentPlayingUri = currentPlayingUri,
+                            isPlaybackPlaying = isPlaybackPlaying,
+                            cardWidth = carouselCardWidth,
+                            onPlayTracks = onPlayTracks
+                        )
+                        Spacer(Modifier.height(20.dp))
+                    }
+                }
+
+                if (layoutConfig.isSectionVisible("recent")) item {
+                    SectionCarousel(
+                        title = "Недавно добавленные",
+                        subtitle = "Свежие поступления в медиатеке",
+                        tracks = allTracks.take(15),
+                        currentPlayingUri = currentPlayingUri,
+                        isPlaybackPlaying = isPlaybackPlaying,
+                        cardWidth = carouselCardWidth,
+                        onPlayTracks = onPlayTracks
+                    )
+                }
+
+
+                },
+                "my_wave" to {
             // "Моя волна" Hero Stage (adapts to YANDEX centerpiece / DEEZER Flow / SPOTIFY compact / APPLE / VIBEMUSIC)
-            if (prefs.homeShowWave) {
+            if (prefs.homeShowWave && layoutConfig.isSectionVisible("my_wave")) {
             item {
                 var showWaveCustomize by remember { mutableStateOf(false) }
                 var showWaveStats by remember { mutableStateOf(false) }
@@ -540,7 +609,17 @@ fun HomeScreen(
                 val isYandexShell = prefs.stylePreset == AppStylePreset.YANDEX
                 val isDeezerShell = prefs.stylePreset == AppStylePreset.DEEZER
                 val isSoundCloudShell = prefs.stylePreset == AppStylePreset.SOUNDCLOUD
-                val heroShape = RoundedCornerShape(if (isSoundCloudShell) 10.dp else if (isYandexShell) 28.dp else 24.dp)
+                val heroShape = if (layoutConfig.presetId == "vibemusic") {
+                    RoundedCornerShape(if (isSoundCloudShell) 10.dp else if (isYandexShell) 28.dp else 24.dp)
+                } else {
+                    RoundedCornerShape(when (layoutConfig.cardStyle) {
+                        LayoutCardStyle.ORIGINAL -> 8.dp
+                        LayoutCardStyle.FLAT -> 4.dp
+                        LayoutCardStyle.ROUNDED -> 24.dp
+                        LayoutCardStyle.COMPACT -> 8.dp
+                        LayoutCardStyle.COVER_FIRST -> 18.dp
+                    })
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -980,7 +1059,10 @@ fun HomeScreen(
             }
             }
 
-            if (allTracks.isEmpty()) {
+
+                },
+                "quick_actions" to {
+            if (allTracks.isEmpty() && layoutConfig.isSectionVisible("quick_actions")) {
                 item {
                     VibeGlassCard(
                         modifier = Modifier
@@ -1023,6 +1105,7 @@ fun HomeScreen(
                     }
                 }
             } else {
+                if (layoutConfig.isSectionVisible("quick_actions")) {
                 // 2x2 Lush Gradient Quick Action Tiles
                 item {
                     Column(
@@ -1078,8 +1161,13 @@ fun HomeScreen(
                     Spacer(Modifier.height(20.dp))
                 }
 
+                }
+                }
+
+                },
+                "mixes" to {
                 // Daily Mixes Carousel
-                if (prefs.homeShowMixes && filteredMixes.isNotEmpty()) {
+                if (prefs.homeShowMixes && layoutConfig.isSectionVisible("mixes") && filteredMixes.isNotEmpty()) {
                     item {
                         VibeSectionHeader(
                             title = "Миксы дня",
@@ -1101,52 +1189,11 @@ fun HomeScreen(
                     }
                 }
 
-                val carouselCardWidth = if (prefs.stylePreset == AppStylePreset.APPLE) 172.dp else 142.dp
-                if (prefs.homeShowRecent && recentTracks.isNotEmpty()) {
-                    item {
-                        SectionCarousel(
-                            title = "Недавно слушали",
-                            subtitle = "Быстрый возврат к трекам",
-                            tracks = recentTracks,
-                            currentPlayingUri = currentPlayingUri,
-                            isPlaybackPlaying = isPlaybackPlaying,
-                            cardWidth = carouselCardWidth,
-                            onPlayTracks = onPlayTracks
-                        )
-                        Spacer(Modifier.height(20.dp))
-                    }
-                }
 
-                if (downloadedTracks.isNotEmpty()) {
-                    item {
-                        SectionCarousel(
-                            title = "Скачано для офлайна",
-                            subtitle = "${downloadedTracks.size} треков без интернета",
-                            tracks = downloadedTracks,
-                            currentPlayingUri = currentPlayingUri,
-                            isPlaybackPlaying = isPlaybackPlaying,
-                            cardWidth = carouselCardWidth,
-                            onPlayTracks = onPlayTracks
-                        )
-                        Spacer(Modifier.height(20.dp))
-                    }
-                }
-
-                item {
-                    SectionCarousel(
-                        title = "Недавно добавленные",
-                        subtitle = "Свежие поступления в медиатеке",
-                        tracks = allTracks.take(15),
-                        currentPlayingUri = currentPlayingUri,
-                        isPlaybackPlaying = isPlaybackPlaying,
-                        cardWidth = carouselCardWidth,
-                        onPlayTracks = onPlayTracks
-                    )
-                }
-            }
-
+                },
+                "recommendations" to {
             // Online Wave Recommendations
-            if (visibleWaveRecs.isNotEmpty()) {
+            if (layoutConfig.isSectionVisible("recommendations") && visibleWaveRecs.isNotEmpty()) {
                 item {
                     Spacer(Modifier.height(22.dp))
                     VibeSectionHeader(
@@ -1215,8 +1262,11 @@ fun HomeScreen(
                 }
             }
 
+
+                },
+                "charts" to {
             // Flagship Charts Section (or Community Uploaded Tracks)
-            if (prefs.homeShowCharts && (isOnline || chartPlatform == ChartPlatform.COMMUNITY)) {
+            if (prefs.homeShowCharts && layoutConfig.isSectionVisible("charts") && (isOnline || chartPlatform == ChartPlatform.COMMUNITY)) {
                 item {
                     Spacer(Modifier.height(24.dp))
                     Row(
@@ -1823,6 +1873,13 @@ fun HomeScreen(
                 }
                 }
             }
+                }
+            )
+            layoutConfig.orderedSections(LayoutScreen.HOME).forEach { sectionId ->
+                homeSectionRenderers[sectionId]?.invoke(this)
+            }
+
+
         }
 
         val selectedMix = inspectedMix

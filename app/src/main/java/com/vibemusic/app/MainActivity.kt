@@ -105,6 +105,11 @@ import com.vibemusic.app.data.local.TrackEntity
 import com.vibemusic.app.data.local.TrackMetadataCleaner
 import com.vibemusic.app.data.prefs.AppPreferences
 import com.vibemusic.app.data.prefs.NavBarStyle
+import com.vibemusic.app.data.prefs.LayoutActionCommand
+import com.vibemusic.app.data.prefs.LayoutNavigationStyle
+import com.vibemusic.app.data.prefs.LayoutScreen
+import com.vibemusic.app.data.prefs.isSectionVisible
+import com.vibemusic.app.data.prefs.rememberScreenLayoutConfig
 import com.vibemusic.app.data.remote.NativeGoogleSignInHelper
 import com.vibemusic.app.data.remote.isGoogleOAuthCallback
 import com.vibemusic.app.player.ShakeDetector
@@ -474,6 +479,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
     val context = LocalContext.current
+    val layoutConfig = rememberScreenLayoutConfig()
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var isCheckingAppUpdate by remember { mutableStateOf(false) }
     var appUpdateStatus by remember { mutableStateOf<String?>(null) }
@@ -888,18 +894,82 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                         onClick = { showNowPlaying = true },
                         onPlayPause = { vm.playerController.togglePlayPause() },
                         onNext = { vm.playerController.skipNext() },
-                        onPrevious = { vm.playerController.skipPrevious(forceTrackSwitch = true) }
+                        onPrevious = { vm.playerController.skipPrevious(forceTrackSwitch = true) },
+                        customActions = layoutConfig.actions,
+                        onCustomAction = { action ->
+                            when (action) {
+                                LayoutActionCommand.TOGGLE_FAVORITE -> playbackState.currentTrack?.let { vm.toggleFavorite(it) }
+                                LayoutActionCommand.SHUFFLE_LIBRARY -> if (allTracks.isNotEmpty()) vm.playTracks(allTracks.shuffled(), 0)
+                                LayoutActionCommand.NEXT_TRACK -> vm.playerController.skipNext()
+                                LayoutActionCommand.PREVIOUS_TRACK -> vm.playerController.skipPrevious(forceTrackSwitch = true)
+                                LayoutActionCommand.OPEN_HOME -> {
+                                    showSettings = false
+                                    showCustomization = false
+                                    showStats = false
+                                    showAccount = false
+                                    showSocialHub = false
+                                    selectedPlaylistId = null
+                                    selectedArtist = null
+                                    currentTab = BottomTab.HOME
+                                }
+                                LayoutActionCommand.OPEN_SEARCH -> {
+                                    showSettings = false
+                                    showCustomization = false
+                                    showStats = false
+                                    showAccount = false
+                                    showSocialHub = false
+                                    selectedPlaylistId = null
+                                    selectedArtist = null
+                                    currentTab = BottomTab.SEARCH
+                                }
+                                LayoutActionCommand.OPEN_LIBRARY -> {
+                                    showSettings = false
+                                    showCustomization = false
+                                    showStats = false
+                                    showAccount = false
+                                    showSocialHub = false
+                                    selectedPlaylistId = null
+                                    selectedArtist = null
+                                    currentTab = BottomTab.LIBRARY
+                                }
+                                LayoutActionCommand.OPEN_PLAYER -> showNowPlaying = true
+                                LayoutActionCommand.OPEN_EQUALIZER -> showEqualizer = true
+                                LayoutActionCommand.OPEN_AUDIO_OUTPUT -> showAudioOutput = true
+                                LayoutActionCommand.OPEN_SLEEP_TIMER -> showSleepTimer = true
+                            }
+                        }
                     )
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .then(if (layoutConfig.navigationStyle == LayoutNavigationStyle.FLOATING) Modifier.padding(horizontal = 10.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF1A1B23)) else Modifier)
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val isHomeRoot = !showSettings && !showCustomization && !showStats && !showAccount && !showSocialHub && selectedPlaylistId == null && selectedArtist == null
-                        BottomTab.entries.forEach { tab ->
+                        val navigationOrder = layoutConfig.sectionOrder[LayoutScreen.NAVIGATION].orEmpty()
+                        BottomTab.entries
+                            .filter { tab ->
+                                val id = when (tab) {
+                                    BottomTab.HOME -> "home_tab"
+                                    BottomTab.SEARCH -> "search_tab"
+                                    BottomTab.LIBRARY -> "library_tab"
+                                    BottomTab.PROFILE -> "profile_tab"
+                                }
+                                layoutConfig.isSectionVisible(id)
+                            }
+                            .sortedBy { tab ->
+                                val id = when (tab) {
+                                    BottomTab.HOME -> "home_tab"
+                                    BottomTab.SEARCH -> "search_tab"
+                                    BottomTab.LIBRARY -> "library_tab"
+                                    BottomTab.PROFILE -> "profile_tab"
+                                }
+                                navigationOrder.indexOf(id).let { if (it < 0) Int.MAX_VALUE else it }
+                            }
+                            .forEach { tab ->
                             val selected = currentTab == tab && isHomeRoot
                             val icon = when (tab) {
                                 BottomTab.HOME -> Icons.Default.Home
@@ -938,7 +1008,7 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(14.dp))
                                         .background(
-                                            if (selected && prefsState.navBarStyle == NavBarStyle.PILL) {
+                                            if (selected && (prefsState.navBarStyle == NavBarStyle.PILL || layoutConfig.navigationStyle == LayoutNavigationStyle.PILL || layoutConfig.navigationStyle == LayoutNavigationStyle.FLOATING)) {
                                                 SpotifyGreen.copy(alpha = 0.16f)
                                             } else Color.Transparent
                                         )
@@ -952,7 +1022,7 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                         modifier = Modifier.size(22.dp)
                                     )
                                 }
-                                Text(
+                                if (layoutConfig.navigationStyle != LayoutNavigationStyle.ICONS_ONLY) Text(
                                     text = tab.label,
                                     color = if (selected) SpotifyGreen else SpotifyTextSecondary,
                                     fontSize = 11.sp,
