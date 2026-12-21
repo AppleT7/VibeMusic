@@ -504,8 +504,12 @@ fun StudioVisualizerCanvas(
                     val top = size.height - h
                     if (safe.glow) drawRoundRect(colorFor(i).copy(alpha = alpha * 0.18f), androidx.compose.ui.geometry.Offset(left - 2.dp.toPx(), top - 2.dp.toPx()), androidx.compose.ui.geometry.Size(width + 4.dp.toPx(), h + 4.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(corner + 3.dp.toPx()))
                     drawRoundRect(brush = gradient, topLeft = androidx.compose.ui.geometry.Offset(left, top), size = androidx.compose.ui.geometry.Size(width, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner.coerceAtMost(width / 2f)), alpha = alpha)
-                    if (safe.peakCaps) drawRoundRect(colorFor(i).copy(alpha = alpha), androidx.compose.ui.geometry.Offset(left, top - 3.dp.toPx()), androidx.compose.ui.geometry.Size(width, 3.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
-                    if (safe.mirrorReflection) drawRoundRect(colorFor(i).copy(alpha = alpha * 0.16f), androidx.compose.ui.geometry.Offset(left, size.height - 1f), androidx.compose.ui.geometry.Size(width, h * 0.28f), androidx.compose.ui.geometry.CornerRadius(corner.coerceAtMost(width / 2f)))
+                    if (safe.peakCaps) {
+                        val peakLevel = (0.25f + 0.65f * abs(sin(phase * 0.38f + i * 0.29f))).coerceIn(0.12f, 0.96f)
+                        val capY = size.height * (1f - peakLevel)
+                        drawRoundRect(colorFor(i).copy(alpha = alpha), androidx.compose.ui.geometry.Offset(left, capY - 2.dp.toPx()), androidx.compose.ui.geometry.Size(width, 3.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+                    }
+                    if (safe.mirrorReflection) drawRoundRect(colorFor(i).copy(alpha = alpha * 0.12f), androidx.compose.ui.geometry.Offset(left, 0f), androidx.compose.ui.geometry.Size(width, h * 0.24f), androidx.compose.ui.geometry.CornerRadius(corner.coerceAtMost(width / 2f)))
                 }
             }
             "MIRRORED_BARS" -> {
