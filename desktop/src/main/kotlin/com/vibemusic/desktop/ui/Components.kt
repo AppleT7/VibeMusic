@@ -2,6 +2,7 @@ package com.vibemusic.desktop.ui
 
 import com.vibemusic.desktop.core.DesktopRepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -74,6 +75,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -83,8 +87,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vibemusic.desktop.core.AppBuildInfo
 import com.vibemusic.desktop.core.AudioState
+import com.vibemusic.desktop.core.StudioVisualizerConfig
 import com.vibemusic.desktop.core.VibePalette
-import com.vibemusic.desktop.core.VisualizerStyle
 import com.vibemusic.desktop.net.LyricsClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -107,6 +111,35 @@ object ArtworkCache {
         .build()
 
     fun peek(source: String?): ImageBitmap? = if (source.isNullOrBlank()) null else cache[source]
+
+    fun dominantColor(source: String?): Color? = runCatching {
+        val bitmap = peek(source) ?: return@runCatching null
+        val sampleWidth = bitmap.width.coerceAtMost(8)
+        val sampleHeight = bitmap.height.coerceAtMost(8)
+        val pixels = bitmap.toPixelMap(
+            startX = ((bitmap.width - sampleWidth) / 2).coerceAtLeast(0),
+            startY = ((bitmap.height - sampleHeight) / 2).coerceAtLeast(0),
+            width = sampleWidth,
+            height = sampleHeight
+        )
+        var red = 0f
+        var green = 0f
+        var blue = 0f
+        var samples = 0
+        for (y in 0 until pixels.height) {
+            for (x in 0 until pixels.width) {
+                val color = pixels[x, y]
+                val luminance = color.red * 0.2126f + color.green * 0.7152f + color.blue * 0.0722f
+                if (color.alpha > 0.5f && luminance in 0.04f..0.96f) {
+                    red += color.red
+                    green += color.green
+                    blue += color.blue
+                    samples++
+                }
+            }
+        }
+        if (samples == 0) null else Color(red / samples, green / samples, blue / samples)
+    }.getOrNull()
 
     suspend fun load(source: String?): ImageBitmap? {
         if (source.isNullOrBlank()) return null
@@ -398,59 +431,196 @@ fun TopBar(controller: AppController, pal: VibePalette, title: String) {
     }
 }
 
-// ---------- Visualizer ----------
+// ---------- Visualizer Studio renderer ----------
 
 @Composable
-fun MiniVisualizer(pal: VibePalette, audio: AudioState, modifier: Modifier = Modifier) {
-    if (pal.visualizer == VisualizerStyle.OFF) return
-    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "vis")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 6.28318f * 4f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = androidx.compose.animation.core.tween(4000, easing = androidx.compose.animation.core.LinearEasing),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-        ),
-        label = "visPhase"
-    )
-    androidx.compose.foundation.Canvas(modifier = modifier) {
-        val p = phase
-        val amp = if (audio.isPlaying) 1f else 0.25f
-        val n = 20
-        when (pal.visualizer) {
-            VisualizerStyle.BARS -> {
-                val w = size.width / (n * 1.5f)
-                for (i in 0 until n) {
-                    val v = (0.25f + 0.75f * abs(sin(p * 1.7f + i * 0.7f))) * amp
-                    val h = size.height * v
-                    drawRoundRect(
-                        color = pal.accentColor.copy(alpha = 0.85f),
-                        topLeft = androidx.compose.ui.geometry.Offset(i * w * 1.5f, size.height - h),
-                        size = androidx.compose.ui.geometry.Size(w, h),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2, w / 2)
-                    )
-                }
-            }
-            VisualizerStyle.WAVE, VisualizerStyle.RING -> {
-                val baseY = size.height * 0.6f
-                var prevX = 0f
-                var prevY = baseY
-                for (i in 0..n) {
-                    val x = size.width * i / n
-                    val y = baseY + sin(p + i * 0.6f) * size.height * 0.28f * amp
-                    drawLine(
-                        color = pal.accentColor,
-                        start = androidx.compose.ui.geometry.Offset(prevX, prevY),
-                        end = androidx.compose.ui.geometry.Offset(x, y),
-                        strokeWidth = 2.5f
-                    )
-                    prevX = x
-                    prevY = y
-                }
-            }
-            else -> Unit
+fun StudioVisualizerCanvas(
+    config: StudioVisualizerConfig,
+    pal: VibePalette,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier,
+    coverSource: String? = null
+) {
+    var coverColor by remember(coverSource) { mutableStateOf(ArtworkCache.dominantColor(coverSource)) }
+    LaunchedEffect(coverSource) {
+        if (coverSource.isNullOrBlank()) coverColor = null
+        else {
+            ArtworkCache.load(coverSource)
+            coverColor = ArtworkCache.dominantColor(coverSource)
         }
     }
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "studioVisualizer")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (Math.PI.toFloat() * 8f),
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(4200, easing = androidx.compose.animation.core.LinearEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+        ),
+        label = "studioVisualizerPhase"
+    )
+    val safe = config.normalized()
+    if (safe.mode == "OFF") return
+
+    Canvas(modifier = modifier) {
+        if (size.width <= 0f || size.height <= 0f) return@Canvas
+        val primary = when (safe.colorMode) {
+            "WHITE" -> Color.White
+            "COVER" -> coverColor ?: pal.accentColor
+            "ACCENT" -> pal.accentColor
+            else -> Color(safe.primaryHex)
+        }
+        val secondary = when (safe.colorMode) {
+            "WHITE" -> Color.White
+            "ACCENT", "COVER", "CUSTOM" -> primary
+            else -> Color(safe.secondaryHex)
+        }
+        val gradient = Brush.horizontalGradient(listOf(primary, secondary))
+        val alpha = safe.opacity.coerceIn(0.18f, 1f)
+        val count = safe.barCount.coerceIn(12, 64)
+        val energy = if (isPlaying) 1f else 0.24f
+        val stroke = safe.thicknessDp.dp.toPx().coerceAtLeast(1f)
+        val corner = safe.cornerRadiusDp.dp.toPx()
+        fun level(index: Int): Float {
+            val low = abs(sin(phase * 1.17f + index * 0.59f))
+            val high = abs(sin(phase * 0.71f + index * 0.23f + 1.3f))
+            val bass = abs(sin(phase * 0.43f + index * 0.12f))
+            val raw = 0.12f + low * 0.46f + high * 0.24f + bass * safe.bassBoost * 0.12f
+            val softened = 0.28f + abs(sin(phase * 0.36f + index * 0.17f)) * 0.72f
+            val smoothed = raw * (1f - safe.smoothing * 0.42f) + softened * (safe.smoothing * 0.42f)
+            return (smoothed * safe.sensitivity * energy).coerceIn(0.035f, 1f)
+        }
+        when (safe.mode) {
+            "BARS" -> {
+                val gap = (size.width / count * 0.28f).coerceAtLeast(1f)
+                val width = (size.width - gap * (count - 1)) / count
+                for (i in 0 until count) {
+                    val h = size.height * level(i)
+                    drawRoundRect(
+                        brush = gradient,
+                        topLeft = androidx.compose.ui.geometry.Offset(i * (width + gap), size.height - h),
+                        size = androidx.compose.ui.geometry.Size(width, h),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner.coerceAtMost(width / 2f))
+                    )
+                }
+            }
+            "MIRRORED_BARS" -> {
+                val gap = (size.width / count * 0.28f).coerceAtLeast(1f)
+                val width = (size.width - gap * (count - 1)) / count
+                for (i in 0 until count) {
+                    val h = size.height * 0.48f * level(i)
+                    drawRoundRect(
+                        brush = gradient,
+                        topLeft = androidx.compose.ui.geometry.Offset(i * (width + gap), size.height / 2f - h),
+                        size = androidx.compose.ui.geometry.Size(width, h * 2f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner.coerceAtMost(width / 2f))
+                    )
+                }
+            }
+            "SOUNDCLOUD_WAVE" -> {
+                val path = Path()
+                val mid = size.height / 2f
+                for (i in 0..count) {
+                    val x = size.width * i / count
+                    val value = level(i.coerceAtMost(count - 1))
+                    val top = mid - size.height * 0.46f * value
+                    val bottom = mid + size.height * 0.46f * value
+                    if (i == 0) path.moveTo(x, top) else path.lineTo(x, top)
+                    if (i == count) {
+                        path.lineTo(x, bottom)
+                    }
+                }
+                for (i in count downTo 0) {
+                    val x = size.width * i / count
+                    val value = level(i.coerceAtMost(count - 1))
+                    path.lineTo(x, mid + size.height * 0.46f * value)
+                }
+                path.close()
+                drawPath(path, brush = gradient, alpha = alpha * 0.76f)
+            }
+            "SMOOTH_WAVE" -> {
+                val path = Path()
+                var previousX = 0f
+                var previousY = size.height / 2f
+                path.moveTo(previousX, previousY)
+                for (i in 0..count) {
+                    val x = size.width * i / count
+                    val y = size.height / 2f - (level(i.coerceAtMost(count - 1)) - 0.45f) * size.height * 0.82f
+                    val midX = (previousX + x) / 2f
+                    path.quadraticTo(midX, previousY, x, y)
+                    previousX = x
+                    previousY = y
+                }
+                drawPath(path, color = primary.copy(alpha = alpha), style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, cap = StrokeCap.Round))
+                val secondPath = Path()
+                previousX = 0f
+                previousY = size.height / 2f
+                secondPath.moveTo(previousX, previousY)
+                for (i in 0..count) {
+                    val x = size.width * i / count
+                    val y = size.height / 2f + (level(i.coerceAtMost(count - 1)) - 0.45f) * size.height * 0.82f
+                    secondPath.quadraticTo((previousX + x) / 2f, previousY, x, y)
+                    previousX = x
+                    previousY = y
+                }
+                drawPath(secondPath, color = secondary.copy(alpha = alpha * 0.78f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = (stroke * 0.78f).coerceAtLeast(1f), cap = StrokeCap.Round))
+            }
+            "RING" -> {
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val baseRadius = size.minDimension * 0.22f
+                val maxLength = size.minDimension * 0.24f
+                for (i in 0 until count) {
+                    val angle = (2.0 * Math.PI * i / count - Math.PI / 2.0).toFloat()
+                    val length = maxLength * level(i)
+                    val x1 = cx + kotlin.math.cos(angle) * baseRadius
+                    val y1 = cy + kotlin.math.sin(angle) * baseRadius
+                    val x2 = cx + kotlin.math.cos(angle) * (baseRadius + length)
+                    val y2 = cy + kotlin.math.sin(angle) * (baseRadius + length)
+                    drawLine(
+                        color = androidx.compose.ui.graphics.lerp(primary, secondary, i.toFloat() / count).copy(alpha = alpha),
+                        start = androidx.compose.ui.geometry.Offset(x1, y1),
+                        end = androidx.compose.ui.geometry.Offset(x2, y2),
+                        strokeWidth = stroke,
+                        cap = StrokeCap.Round
+                    )
+                }
+                drawCircle(primary.copy(alpha = alpha * 0.42f), radius = baseRadius * 0.72f, center = androidx.compose.ui.geometry.Offset(cx, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke))
+            }
+            "GLOW_PULSE" -> {
+                val avg = (0 until count.coerceAtMost(16)).map { level(it) }.average().toFloat().coerceIn(0.05f, 1f)
+                val radius = size.minDimension * (0.32f + avg * 0.16f)
+                val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
+                drawCircle(
+                    brush = Brush.radialGradient(listOf(primary.copy(alpha = alpha * 0.72f), secondary.copy(alpha = alpha * 0.3f), Color.Transparent), center = center, radius = radius * 1.65f),
+                    radius = radius * 1.65f,
+                    center = center
+                )
+                drawCircle(primary.copy(alpha = alpha * 0.85f), radius = radius * 0.62f, center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke * 1.5f))
+            }
+            "DOTS" -> {
+                val step = size.width / count
+                val radius = (stroke * 0.8f).coerceIn(2.dp.toPx(), 7.dp.toPx())
+                for (i in 0 until count) {
+                    val x = step * (i + 0.5f)
+                    val y = size.height * (1f - level(i) * 0.86f)
+                    val color = androidx.compose.ui.graphics.lerp(primary, secondary, i.toFloat() / count)
+                    drawCircle(color.copy(alpha = alpha), radius, androidx.compose.ui.geometry.Offset(x, y))
+                    drawCircle(color.copy(alpha = alpha * 0.18f), radius * 1.8f, androidx.compose.ui.geometry.Offset(x, y))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MiniVisualizer(
+    pal: VibePalette,
+    audio: AudioState,
+    modifier: Modifier = Modifier,
+    config: StudioVisualizerConfig = StudioVisualizerConfig()
+) {
+    StudioVisualizerCanvas(config = config, pal = pal, isPlaying = audio.isPlaying, modifier = modifier, coverSource = audio.currentArtwork)
 }
 
 // ---------- Now Playing Bar ----------
@@ -498,7 +668,8 @@ fun NowPlayingBar(controller: AppController, pal: VibePalette) {
                     source = st.currentArtwork,
                     size = if (wide) 54.dp else 46.dp,
                     pal = pal,
-                    cornerRadius = 10.dp
+                    cornerRadius = 10.dp,
+                    modifier = Modifier.clickable { controller.navigate("player") }
                 )
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -521,6 +692,9 @@ fun NowPlayingBar(controller: AppController, pal: VibePalette) {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (!wide) {
+                        MiniVisualizer(pal, st, Modifier.fillMaxWidth().height(20.dp), controller.visualizerConfig)
+                    }
                     if (wide && queue.isNotEmpty() && idx in queue.indices) {
                         Text(
                             "Трек ${idx + 1} из ${queue.size}",
@@ -558,7 +732,7 @@ fun NowPlayingBar(controller: AppController, pal: VibePalette) {
                 }
                 if (wide) {
                     Spacer(Modifier.width(8.dp))
-                    MiniVisualizer(pal, st, Modifier.size(78.dp, 38.dp))
+                    MiniVisualizer(pal, st, Modifier.size(78.dp, 38.dp), controller.visualizerConfig)
                     Spacer(Modifier.width(8.dp))
                     Icon(Icons.Default.VolumeUp, null, tint = pal.textColor.copy(alpha = 0.75f), modifier = Modifier.size(19.dp))
                     Slider(

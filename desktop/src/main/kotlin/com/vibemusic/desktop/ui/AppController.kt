@@ -34,6 +34,9 @@ import com.vibemusic.desktop.core.LocalTrack
 import com.vibemusic.desktop.core.OnlineTrack
 import com.vibemusic.desktop.core.SearchProviders
 import com.vibemusic.desktop.core.ShellPreset
+import com.vibemusic.desktop.core.StudioVisualizerConfig
+import com.vibemusic.desktop.core.StudioVisualizerPreset
+import com.vibemusic.desktop.core.StudioVisualizerPresetStore
 import com.vibemusic.desktop.core.VibePalette
 import com.vibemusic.desktop.core.Vm2ThemeCodec
 import com.vibemusic.desktop.core.paletteFor
@@ -481,6 +484,33 @@ class AppController {
     fun applyPalette(p: VibePalette) {
         settings = prefs.applyPalette(p)
     }
+    val visualizerConfig: StudioVisualizerConfig
+        get() = StudioVisualizerPresetStore.decodeConfig(settings.visualizerStudioJson)
+
+    val visualizerPresets: List<StudioVisualizerPreset>
+        get() = StudioVisualizerPresetStore.decode(settings.visualizerPresetsJson)
+
+    fun applyVisualizerConfig(config: StudioVisualizerConfig) {
+        updateSettings { it.copy(visualizerStudioJson = StudioVisualizerPresetStore.encodeConfig(config)) }
+    }
+
+    fun saveVisualizerPreset(name: String) {
+        val next = StudioVisualizerPresetStore.save(visualizerPresets, name, visualizerConfig)
+        updateSettings { it.copy(visualizerPresetsJson = StudioVisualizerPresetStore.encode(next)) }
+        notify("Пресет визуализатора сохранён")
+    }
+
+    fun renameVisualizerPreset(id: String, name: String) {
+        val next = StudioVisualizerPresetStore.rename(visualizerPresets, id, name)
+        updateSettings { it.copy(visualizerPresetsJson = StudioVisualizerPresetStore.encode(next)) }
+    }
+
+    fun deleteVisualizerPreset(id: String) {
+        val next = StudioVisualizerPresetStore.delete(visualizerPresets, id)
+        updateSettings { it.copy(visualizerPresetsJson = StudioVisualizerPresetStore.encode(next)) }
+        notify("Пресет визуализатора удалён")
+    }
+
 
     fun exportVm2(name: String = ""): String =
         Vm2ThemeCodec.export(palette, profileName = name, author = session?.displayName ?: "VibeMusic Desktop")

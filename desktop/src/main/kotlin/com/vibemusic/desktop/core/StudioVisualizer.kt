@@ -55,6 +55,12 @@ object StudioVisualizerPresets {
 
 object StudioVisualizerPresetStore {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    fun decodeConfig(raw: String): StudioVisualizerConfig = runCatching {
+        if (raw.isBlank()) StudioVisualizerConfig() else json.decodeFromString<StudioVisualizerConfig>(raw).normalized()
+    }.getOrDefault(StudioVisualizerConfig())
+
+    fun encodeConfig(config: StudioVisualizerConfig): String = json.encodeToString(config.normalized())
+
     fun decode(raw: String): List<StudioVisualizerPreset> = runCatching {
         json.decodeFromString<List<StudioVisualizerPreset>>(raw)
             .filterNot { it.builtIn }
