@@ -429,6 +429,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             _isOnline.value = true
+            if (_charts.value.isEmpty() && !_isLoadingCharts.value) {
+                loadCharts()
+            }
         }
 
         override fun onLost(network: Network) {

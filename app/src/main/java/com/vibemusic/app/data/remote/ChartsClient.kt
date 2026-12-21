@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -60,8 +61,9 @@ data class AggregatedChartTrack(
 class ChartsClient {
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .callTimeout(7, TimeUnit.SECONDS)
         .followRedirects(true)
         .retryOnConnectionFailure(true)
         .build()
@@ -92,52 +94,56 @@ class ChartsClient {
 
                 if (!isHistorical) {
                     if (platform == ChartPlatform.YANDEX || (useYandex && includeRu)) {
-                        tasks += async { fetchYandexChart() }
+                        tasks += async { withTimeoutOrNull(7_500L) { fetchYandexChart() } ?: emptyList() }
                     }
 
                     if (useApple) {
                         if (includeRu) {
                             tasks += async {
-                                if (maxDays <= 14) fetchAppleRss("ru", "most-played", "Apple RU")
-                                else fetchItunesRss("ru", "iTunes RU")
+                                withTimeoutOrNull(7_500L) {
+                                    if (maxDays <= 14) fetchAppleRss("ru", "most-played", "Apple RU")
+                                    else fetchItunesRss("ru", "iTunes RU")
+                                } ?: emptyList()
                             }
                         }
                         if (includeWorld) {
                             tasks += async {
-                                if (maxDays <= 14) fetchAppleRss("us", "most-played", "Apple US")
-                                else fetchItunesRss("us", "iTunes US")
+                                withTimeoutOrNull(7_500L) {
+                                    if (maxDays <= 14) fetchAppleRss("us", "most-played", "Apple US")
+                                    else fetchItunesRss("us", "iTunes US")
+                                } ?: emptyList()
                             }
-                            tasks += async { fetchAppleRss("gb", "most-played", "Apple UK") }
+                            tasks += async { withTimeoutOrNull(7_500L) { fetchAppleRss("gb", "most-played", "Apple UK") } ?: emptyList() }
                         }
                     }
 
                     if (useSpotify) {
                         if (includeWorld) {
-                            tasks += async { fetchSpotifyPublicCharts() }
-                            tasks += async { fetchKworbSpotifyChart("global", "Spotify Мир") }
+                            tasks += async { withTimeoutOrNull(7_500L) { fetchSpotifyPublicCharts() } ?: emptyList() }
+                            tasks += async { withTimeoutOrNull(7_500L) { fetchKworbSpotifyChart("global", "Spotify Мир") } ?: emptyList() }
                             when {
-                                maxDays <= 3 -> tasks += async { fetchSpotifyPlaylist("37i9dQZEVXbMDoHDwVN2tF", "Spotify Top 50") }
-                                maxDays <= 21 -> tasks += async { fetchSpotifyPlaylist("37i9dQZEVXbLiRSasKsGH9", "Spotify Viral") }
-                                else -> tasks += async { fetchSpotifyPlaylist("37i9dQZF1DX4JAvHpjipBk", "Spotify New") }
+                                maxDays <= 3 -> tasks += async { withTimeoutOrNull(7_500L) { fetchSpotifyPlaylist("37i9dQZEVXbMDoHDwVN2tF", "Spotify Top 50") } ?: emptyList() }
+                                maxDays <= 21 -> tasks += async { withTimeoutOrNull(7_500L) { fetchSpotifyPlaylist("37i9dQZEVXbLiRSasKsGH9", "Spotify Viral") } ?: emptyList() }
+                                else -> tasks += async { withTimeoutOrNull(7_500L) { fetchSpotifyPlaylist("37i9dQZF1DX4JAvHpjipBk", "Spotify New") } ?: emptyList() }
                             }
                         }
                         if (includeRu) {
                             // CIS countries where Russian-speaking Spotify audience concentrates (since RU is restricted)
-                            tasks += async { fetchKworbSpotifyChart("kz", "Spotify СНГ (KZ)") }
-                            tasks += async { fetchKworbSpotifyChart("by", "Spotify СНГ (BY)") }
-                            tasks += async { fetchKworbSpotifyChart("ua", "Spotify СНГ (UA)") }
-                            tasks += async { fetchSpotifyPlaylist("37i9dQZEVXbM472oKxfKzS", "Spotify Казахстан") }
-                            tasks += async { fetchSpotifyPlaylist("37i9dQZEVXbIYfjSLbWr4V", "Spotify Беларусь") }
+                            tasks += async { withTimeoutOrNull(7_500L) { fetchKworbSpotifyChart("kz", "Spotify СНГ (KZ)") } ?: emptyList() }
+                            tasks += async { withTimeoutOrNull(7_500L) { fetchKworbSpotifyChart("by", "Spotify СНГ (BY)") } ?: emptyList() }
+                            tasks += async { withTimeoutOrNull(7_500L) { fetchKworbSpotifyChart("ua", "Spotify СНГ (UA)") } ?: emptyList() }
+                            tasks += async { withTimeoutOrNull(7_500L) { fetchSpotifyPlaylist("37i9dQZEVXbM472oKxfKzS", "Spotify Казахстан") } ?: emptyList() }
+                            tasks += async { withTimeoutOrNull(7_500L) { fetchSpotifyPlaylist("37i9dQZEVXbIYfjSLbWr4V", "Spotify Беларусь") } ?: emptyList() }
                         }
                     }
 
                     if (useDeezer) {
                         if (includeWorld || platform == ChartPlatform.DEEZER) {
-                            tasks += async { fetchDeezerChart(index = 0) }
-                            tasks += async { fetchDeezerChart(index = 100) }
+                            tasks += async { withTimeoutOrNull(7_500L) { fetchDeezerChart(index = 0) } ?: emptyList() }
+                            tasks += async { withTimeoutOrNull(7_500L) { fetchDeezerChart(index = 100) } ?: emptyList() }
                         }
                         if (includeRu) {
-                            tasks += async { fetchDeezerPlaylist("1116189381", "Deezer Top") }
+                            tasks += async { withTimeoutOrNull(7_500L) { fetchDeezerPlaylist("1116189381", "Deezer Top") } ?: emptyList() }
                         }
                     }
                 } else {
@@ -146,22 +152,27 @@ class ChartsClient {
                     val endYear = (currentYear - (fromDays / 365)).coerceIn(startYear, currentYear)
 
                     if (includeRu && (useYandex || useApple || platform == ChartPlatform.ALL)) {
-                        tasks += async { fetchHistoricalHits("ru", startYear, endYear, "Топ РФ $startYear–$endYear") }
+                        tasks += async { withTimeoutOrNull(7_500L) { fetchHistoricalHits("ru", startYear, endYear, "Топ РФ $startYear–$endYear") } ?: emptyList() }
                     }
                     if (includeWorld && (useApple || useSpotify || useDeezer || platform == ChartPlatform.ALL)) {
-                        tasks += async { fetchHistoricalHits("us", startYear, endYear, "Топ Мир $startYear–$endYear") }
+                        tasks += async { withTimeoutOrNull(7_500L) { fetchHistoricalHits("us", startYear, endYear, "Топ Мир $startYear–$endYear") } ?: emptyList() }
                     }
                     if (useSpotify && includeWorld) {
-                        tasks += async { fetchSpotifyPlaylist("37i9dQZF1DXcBWIGoYBM5M", "Spotify Hits") }
-                        tasks += async { fetchSpotifyPlaylist("37i9dQZF1DX5Ejj0EkURtP", "Spotify 2010s") }
+                        tasks += async { withTimeoutOrNull(7_500L) { fetchSpotifyPlaylist("37i9dQZF1DXcBWIGoYBM5M", "Spotify Hits") } ?: emptyList() }
+                        tasks += async { withTimeoutOrNull(7_500L) { fetchSpotifyPlaylist("37i9dQZF1DX5Ejj0EkURtP", "Spotify 2010s") } ?: emptyList() }
                     }
                     if (useSpotify && includeRu) {
-                        tasks += async { fetchKworbSpotifyChart("kz", "Spotify СНГ (KZ)") }
-                        tasks += async { fetchKworbSpotifyChart("by", "Spotify СНГ (BY)") }
+                        tasks += async { withTimeoutOrNull(7_500L) { fetchKworbSpotifyChart("kz", "Spotify СНГ (KZ)") } ?: emptyList() }
+                        tasks += async { withTimeoutOrNull(7_500L) { fetchKworbSpotifyChart("by", "Spotify СНГ (BY)") } ?: emptyList() }
                     }
                 }
 
-                tasks.flatMap { it.await() }
+                tasks.flatMap { it.await() }.ifEmpty {
+                    if (platform == ChartPlatform.ALL || platform == ChartPlatform.APPLE) {
+                        val fallbackCountry = if (region == ChartRegion.RU) "ru" else "us"
+                        fetchItunesRss(fallbackCountry, "iTunes ${fallbackCountry.uppercase()}")
+                    } else emptyList()
+                }
             }
 
             // Enrich standalone Spotify charts (Kworb entries have blank covers/year/genre) using lightweight metadata lookup
@@ -264,6 +275,7 @@ class ChartsClient {
             val req = Request.Builder()
                 .url("https://api.music.yandex.net/landing3/chart")
                 .header("User-Agent", "Mozilla/5.0")
+                .header("Accept-Language", "ru-RU,ru;q=0.9")
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return emptyList()
@@ -323,13 +335,13 @@ class ChartsClient {
     }
 
     private fun fetchAppleRss(country: String, feedType: String, label: String): List<ChartEntryRaw> {
-        return runCatching {
+        val primary = runCatching {
             val url = "https://rss.marketingtools.apple.com/api/v2/$country/music/$feedType/100/songs.json"
             val req = Request.Builder().url(url).header("User-Agent", "VibeMusic/1.0").build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return emptyList()
+                if (!resp.isSuccessful) return@use emptyList()
                 val root = JSONObject(resp.body?.string().orEmpty())
-                val results = root.optJSONObject("feed")?.optJSONArray("results") ?: return emptyList()
+                val results = root.optJSONObject("feed")?.optJSONArray("results") ?: return@use emptyList()
                 val out = mutableListOf<ChartEntryRaw>()
                 for (i in 0 until results.length()) {
                     val obj = results.optJSONObject(i) ?: continue
@@ -370,6 +382,7 @@ class ChartsClient {
                 out
             }
         }.getOrDefault(emptyList())
+        return primary.ifEmpty { fetchItunesRss(country, label) }
     }
 
     private fun fetchItunesRss(country: String, label: String): List<ChartEntryRaw> {
