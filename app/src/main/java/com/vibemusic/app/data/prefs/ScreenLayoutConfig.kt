@@ -172,8 +172,8 @@ fun defaultSectionOrder(): Map<LayoutScreen, List<String>> =
 
 fun defaultActions(): List<LayoutAction> = listOf(
     LayoutAction("shuffle", "Перемешать", "shuffle", command = LayoutActionCommand.SHUFFLE_LIBRARY),
-    LayoutAction("favorite", "Любимое", "heart", command = LayoutActionCommand.TOGGLE_FAVORITE),
-    LayoutAction("next", "Следующий", "skip-forward", command = LayoutActionCommand.NEXT_TRACK)
+    LayoutAction("equalizer", "Эквалайзер", "sliders", command = LayoutActionCommand.OPEN_EQUALIZER),
+    LayoutAction("timer", "Таймер сна", "timer", command = LayoutActionCommand.OPEN_SLEEP_TIMER)
 )
 
 fun ScreenLayoutConfig.isSectionVisible(sectionId: String): Boolean = sectionId !in hiddenSections
