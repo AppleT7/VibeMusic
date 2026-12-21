@@ -12,7 +12,7 @@ class ScreenLayoutConfigTest {
             density = LayoutDensity.COMPACT,
             headerStyle = LayoutHeaderStyle.CENTERED,
             navigationStyle = LayoutNavigationStyle.FLOATING,
-            actions = listOf(LayoutAction("custom", "Своя кнопка", "star", false))
+            actions = listOf(LayoutAction("custom", "Своя кнопка", "star", false, LayoutActionCommand.OPEN_EQUALIZER))
         ).normalized()
         assertEquals(original, ScreenLayoutConfig.deserialize(original.serialize()))
     }
@@ -49,6 +49,28 @@ class ScreenLayoutConfigTest {
             assertEquals(sections.map { it.id }.size, sections.map { it.id }.distinct().size)
         }
         assertTrue(defaultActions().isNotEmpty())
+    }
+
+    @Test fun legacyV1ActionsRemainReadable() {
+        val current = ScreenLayoutConfig().serialize().split("|")
+        val encodedAction = listOf("shuffle", "Перемешать", "shuffle", "1")
+            .joinToString(",") {
+                java.util.Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(it.toByteArray(Charsets.UTF_8))
+            }
+        val legacy = (current.take(8) + encodedAction).joinToString("|").replaceFirst("v2", "v1")
+        val restored = ScreenLayoutConfig.deserialize(legacy)
+        assertEquals(LayoutActionCommand.SHUFFLE_LIBRARY, restored.actions.single().command)
+    }
+
+    @Test fun actionsAreClampedToSafeLimits() {
+        val actions = (1..20).map { index ->
+            LayoutAction("id_$index", "Кнопка $index".repeat(12), "icon".repeat(12))
+        }
+        val config = ScreenLayoutConfig(presetId = "p".repeat(100), actions = actions).normalized()
+        assertEquals(48, config.presetId.length)
+        assertEquals(12, config.actions.size)
+        assertTrue(config.actions.all { it.id.length <= 40 && it.title.length <= 48 && it.icon.length <= 32 })
     }
 
     @Test fun malformedSerializationFallsBackSafely() {
