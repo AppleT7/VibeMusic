@@ -1152,7 +1152,7 @@ fun HomeScreen(
                 }
 
                 }
-
+                }
 
                 },
                 "mixes" to {
