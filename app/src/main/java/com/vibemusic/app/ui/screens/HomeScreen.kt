@@ -107,6 +107,10 @@ import com.vibemusic.app.data.local.DailyMixGenerator
 import com.vibemusic.app.data.local.TrackEntity
 import com.vibemusic.app.data.local.TrackMetadataCleaner
 import com.vibemusic.app.data.prefs.AppPreferences
+import com.vibemusic.app.data.prefs.LayoutHeaderStyle
+import com.vibemusic.app.data.prefs.LayoutScreen
+import com.vibemusic.app.data.prefs.isSectionVisible
+import com.vibemusic.app.data.prefs.rememberScreenLayoutConfig
 import com.vibemusic.app.data.prefs.AppStylePreset
 import com.vibemusic.app.data.prefs.LogoShape
 import com.vibemusic.app.data.prefs.UserPreferencesState
@@ -216,6 +220,8 @@ fun HomeScreen(
     onToggleHideAiTracks: (Boolean) -> Unit = {},
     onSyncCloudCommunityTracks: () -> Unit = {}
 ) {
+    val layoutConfig = rememberScreenLayoutConfig()
+
     val greeting = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
         in 5..11 -> "Доброе утро"
         in 12..17 -> "Добрый день"
@@ -309,7 +315,7 @@ fun HomeScreen(
             contentPadding = PaddingValues(bottom = 165.dp)
         ) {
             // Header (adapts per AppStylePreset)
-            item {
+            if (layoutConfig.isSectionVisible("greeting")) item(key = "layout_greeting") {
                 val isApple = prefs.stylePreset == AppStylePreset.APPLE
                 val isSpotify = prefs.stylePreset == AppStylePreset.SPOTIFY
                 val isSoundCloud = prefs.stylePreset == AppStylePreset.SOUNDCLOUD
@@ -465,7 +471,7 @@ fun HomeScreen(
             }
 
             // Spotify Signature 2x3 Compact Grid above Wave/Mixes
-            if (prefs.stylePreset == AppStylePreset.SPOTIFY && allTracks.isNotEmpty()) {
+            if (layoutConfig.isSectionVisible("recent") && prefs.stylePreset == AppStylePreset.SPOTIFY && allTracks.isNotEmpty()) {
                 item {
                     val spotifyGridTracks = remember(recentTracks, allTracks) {
                         (recentTracks + allTracks).distinctBy { it.id }.take(6)
@@ -524,7 +530,7 @@ fun HomeScreen(
             }
 
             // "Моя волна" Hero Stage (adapts to YANDEX centerpiece / DEEZER Flow / SPOTIFY compact / APPLE / VIBEMUSIC)
-            if (prefs.homeShowWave) {
+            if (prefs.homeShowWave && layoutConfig.isSectionVisible("my_wave")) {
             item {
                 var showWaveCustomize by remember { mutableStateOf(false) }
                 var showWaveStats by remember { mutableStateOf(false) }
@@ -980,7 +986,7 @@ fun HomeScreen(
             }
             }
 
-            if (allTracks.isEmpty()) {
+            if (allTracks.isEmpty() && layoutConfig.isSectionVisible("quick_actions")) {
                 item {
                     VibeGlassCard(
                         modifier = Modifier
@@ -1022,7 +1028,7 @@ fun HomeScreen(
                         }
                     }
                 }
-            } else {
+            } else if (layoutConfig.isSectionVisible("quick_actions")) {
                 // 2x2 Lush Gradient Quick Action Tiles
                 item {
                     Column(
@@ -1079,7 +1085,7 @@ fun HomeScreen(
                 }
 
                 // Daily Mixes Carousel
-                if (prefs.homeShowMixes && filteredMixes.isNotEmpty()) {
+                if (prefs.homeShowMixes && layoutConfig.isSectionVisible("mixes") && filteredMixes.isNotEmpty()) {
                     item {
                         VibeSectionHeader(
                             title = "Миксы дня",
@@ -1102,7 +1108,7 @@ fun HomeScreen(
                 }
 
                 val carouselCardWidth = if (prefs.stylePreset == AppStylePreset.APPLE) 172.dp else 142.dp
-                if (prefs.homeShowRecent && recentTracks.isNotEmpty()) {
+                if (prefs.homeShowRecent && layoutConfig.isSectionVisible("recent") && recentTracks.isNotEmpty()) {
                     item {
                         SectionCarousel(
                             title = "Недавно слушали",
@@ -1146,7 +1152,7 @@ fun HomeScreen(
             }
 
             // Online Wave Recommendations
-            if (visibleWaveRecs.isNotEmpty()) {
+            if (layoutConfig.isSectionVisible("recommendations") && visibleWaveRecs.isNotEmpty()) {
                 item {
                     Spacer(Modifier.height(22.dp))
                     VibeSectionHeader(
@@ -1216,7 +1222,7 @@ fun HomeScreen(
             }
 
             // Flagship Charts Section (or Community Uploaded Tracks)
-            if (prefs.homeShowCharts && (isOnline || chartPlatform == ChartPlatform.COMMUNITY)) {
+            if (prefs.homeShowCharts && layoutConfig.isSectionVisible("charts") && (isOnline || chartPlatform == ChartPlatform.COMMUNITY)) {
                 item {
                     Spacer(Modifier.height(24.dp))
                     Row(
