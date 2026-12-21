@@ -51,10 +51,15 @@ data class ScreenLayoutConfig(
             supplied + allowed.filterNot { it in supplied }
         }
         val allowedIds = ScreenLayoutCatalog.sections.values.flatten().map { it.id }.toSet()
+        val sanitizedHidden = hiddenSections.intersect(allowedIds)
+        val safeHidden = LayoutScreen.values().fold(sanitizedHidden) { current, screen ->
+            val ids = ScreenLayoutCatalog.sections.getValue(screen).map { it.id }
+            if (ids.isNotEmpty() && ids.all { it in current }) current - ids.first() else current
+        }
         return copy(
             presetId = presetId.take(48).ifBlank { "custom" },
             sectionOrder = order,
-            hiddenSections = hiddenSections.intersect(allowedIds),
+            hiddenSections = safeHidden,
             actions = actions.take(12).mapIndexedNotNull { index, action ->
                 val id = action.id.trim().take(40)
                 if (id.isBlank()) null else action.copy(id = id, title = action.title.trim().take(48), icon = action.icon.trim().take(32))
