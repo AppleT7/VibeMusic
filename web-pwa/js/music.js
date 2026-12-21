@@ -516,6 +516,503 @@
     }
   }
 
+  // ---------- Multi-source lyrics (mirrors Android LyricsClient) ----------
+  const LYRICS_NOT_FOUND = 'Текст песни не найден';
+  const LYRICS_CACHE_MAX = 128;
+  const LYRICS_STRONG_MATCH_SCORE = 150;
+  const LYRICS_PLAUSIBLE_MATCH_SCORE = 60;
+
+  const LYRICS_GENERIC_ARTISTS = new Set([
+    'неизвестный исполнитель',
+    'неизвестен',
+    'unknown artist',
+    'unknown',
+    '<unknown>',
+    'various artists',
+    'v.a.',
+    'va',
+    'сборник',
+    'разные исполнители',
+  ]);
+
+  const LYRICS_BRACKETED_REGEX = /[\(\[\{][^\)\]\}]*[\)\]\}]/g;
+  const LYRICS_TOPIC_SUFFIX_REGEX = /\s*[-–—]\s*topic\s*$/i;
+  const LYRICS_VEVO_SUFFIX_REGEX = /\s*vevo\s*$/i;
+  const LYRICS_FEAT_CLAUSE_REGEX = /\s*\b(?:feat\.?|ft\.?|featuring|при\s+уч\.?)\b.*$/i;
+  const LYRICS_PROD_CLAUSE_REGEX = /\s*\b(?:prod\.?(?:\s*by)?|produced\s+by)\b.*$/i;
+  const LYRICS_TRAILING_NOISE_REGEX =
+    /\s*[-–—]\s*(?:official\s*(?:music\s*)?(?:video|audio)|official|lyrics?|visualizer|audio|hd|hq)\s*$/i;
+  const LYRICS_MULTI_SPACE_REGEX = /\s+/g;
+  const LYRICS_DASH_SPLIT_REGEX = /\s+[-–—]\s+/;
+  const LYRICS_ARTIST_SPLIT_REGEX = /\s*(?:,|&|\s+[xXхХ×]\s+)\s*/;
+  const LYRICS_FEAT_SPLIT_REGEX = /\s+(?:feat\.?|ft\.?|featuring)\b.*$/i;
+  const LYRICS_MATCH_STRIP_REGEX = /[^\p{L}\p{N}]+/gu;
+
+  const CYRILLIC_TO_LATIN = {
+    'а': 'a', 'б': 'b', 'в': 'v', 'г': 'g', 'д': 'd',
+    'е': 'e', 'ё': 'yo', 'ж': 'zh', 'з': 'z', 'и': 'i',
+    'й': 'y', 'к': 'k', 'л': 'l', 'м': 'm', 'н': 'n',
+    'о': 'o', 'п': 'p', 'р': 'r', 'с': 's', 'т': 't',
+    'у': 'u', 'ф': 'f', 'х': 'kh', 'ц': 'ts', 'ч': 'ch',
+    'ш': 'sh', 'щ': 'shch', 'ъ': '', 'ы': 'y', 'ь': '',
+    'э': 'e', 'ю': 'yu', 'я': 'ya',
+    'і': 'i', 'ї': 'yi', 'є': 'ye', 'ґ': 'g',
+  };
+
+  function lyricsCleanString(value) {
+    if (value === null || value === undefined) return '';
+    const text = String(value).trim();
+    return text.toLowerCase() === 'null' ? '' : text;
+  }
+
+  function lyricsTrimEdges(value) {
+    return String(value || '').replace(/^[-–—|,;\s]+|[-–—|,;\s]+$/g, '');
+  }
+
+  function normalizeLyricsTitle(raw) {
+    const trimmed = String(raw === null || raw === undefined ? '' : raw).trim();
+    if (!trimmed) return '';
+    let value = trimmed.replace(LYRICS_BRACKETED_REGEX, ' ');
+    value = value.replace(LYRICS_FEAT_CLAUSE_REGEX, ' ');
+    value = value.replace(LYRICS_PROD_CLAUSE_REGEX, ' ');
+    value = value.replace(LYRICS_TOPIC_SUFFIX_REGEX, ' ');
+    value = value.replace(LYRICS_TRAILING_NOISE_REGEX, ' ');
+    value = value.replace(LYRICS_MULTI_SPACE_REGEX, ' ').trim();
+    value = lyricsTrimEdges(value);
+    return value || trimmed;
+  }
+
+  function normalizeLyricsArtist(raw) {
+    const trimmed = String(raw === null || raw === undefined ? '' : raw).trim();
+    if (!trimmed) return '';
+    let value = trimmed.replace(LYRICS_BRACKETED_REGEX, ' ');
+    value = value.replace(LYRICS_TOPIC_SUFFIX_REGEX, ' ');
+    value = value.replace(LYRICS_VEVO_SUFFIX_REGEX, ' ');
+    value = value.replace(LYRICS_FEAT_CLAUSE_REGEX, ' ');
+    value = value.replace(LYRICS_PROD_CLAUSE_REGEX, ' ');
+    value = value.replace(LYRICS_TRAILING_NOISE_REGEX, ' ');
+    value = value.replace(LYRICS_MULTI_SPACE_REGEX, ' ').trim();
+    return lyricsTrimEdges(value);
+  }
+
+  function isGenericLyricsArtist(raw) {
+    const normalized = normalizeLyricsArtist(raw).toLowerCase();
+    if (!normalized) return true;
+    const rawLower = String(raw === null || raw === undefined ? '' : raw).trim().toLowerCase();
+    return LYRICS_GENERIC_ARTISTS.has(normalized) || LYRICS_GENERIC_ARTISTS.has(rawLower);
+  }
+
+  function primaryLyricsArtist(rawArtist) {
+    const cleaned = normalizeLyricsArtist(rawArtist);
+    if (!cleaned) return '';
+    const withoutFeat = cleaned.replace(LYRICS_FEAT_SPLIT_REGEX, '').trim();
+    const source = withoutFeat || cleaned;
+    const first = source.split(LYRICS_ARTIST_SPLIT_REGEX, 2)
+      .map((part) => part.trim().replace(/^[-–—\s,;]+|[-–—\s,;]+$/g, ''))
+      .find((part) => part);
+    return first || cleaned;
+  }
+
+  function splitLyricsArtistTitle(title, artist) {
+    const trimmedTitle = String(title === null || title === undefined ? '' : title).trim();
+    const trimmedArtist = String(artist === null || artist === undefined ? '' : artist).trim();
+    if (trimmedArtist && !isGenericLyricsArtist(trimmedArtist)) {
+      return [trimmedTitle, trimmedArtist];
+    }
+    const match = trimmedTitle.match(LYRICS_DASH_SPLIT_REGEX);
+    if (match && match.index !== undefined) {
+      const left = trimmedTitle.slice(0, match.index).trim();
+      const right = trimmedTitle.slice(match.index + match[0].length).trim();
+      if (left && right && !isGenericLyricsArtist(left) && normalizeLyricsTitle(right)) {
+        return [right, left];
+      }
+    }
+    return [trimmedTitle, trimmedArtist];
+  }
+
+  function containsCyrillic(text) {
+    return /[\u0400-\u04FF]/.test(String(text || ''));
+  }
+
+  function transliterateCyrillic(input) {
+    if (!input) return input;
+    let out = '';
+    for (const ch of String(input)) {
+      const lower = ch.toLowerCase();
+      const mapped = CYRILLIC_TO_LATIN[lower];
+      if (mapped === undefined) {
+        out += ch;
+      } else if (ch !== lower && mapped.length) {
+        out += mapped.charAt(0).toUpperCase() + mapped.slice(1);
+      } else {
+        out += mapped;
+      }
+    }
+    return out;
+  }
+
+  function resolveLyricsTrack(title, artist) {
+    const [rawTitle, rawArtist] = splitLyricsArtistTitle(title, artist);
+    const cleanTitle = normalizeLyricsTitle(rawTitle) ||
+      String(title === null || title === undefined ? '' : title).trim();
+    let cleanArtist = normalizeLyricsArtist(rawArtist);
+    if (isGenericLyricsArtist(cleanArtist)) cleanArtist = '';
+    const primary = cleanArtist ? primaryLyricsArtist(cleanArtist) : '';
+    return {
+      title: cleanTitle,
+      artist: cleanArtist,
+      primaryArtist: primary,
+      titleTransliterated: containsCyrillic(cleanTitle) ? transliterateCyrillic(cleanTitle) : '',
+      artistTransliterated: containsCyrillic(cleanArtist) ? transliterateCyrillic(cleanArtist) : '',
+    };
+  }
+
+  function buildLyricsSearchQueries(track) {
+    const out = new Set();
+    const add = (...parts) => {
+      const query = parts.map((part) => String(part || '').trim())
+        .filter(Boolean)
+        .join(' ')
+        .replace(LYRICS_MULTI_SPACE_REGEX, ' ')
+        .trim();
+      if (query) out.add(query);
+    };
+    const artist = track.artist || '';
+    const primary = track.primaryArtist || artist;
+    const title = track.title || '';
+    const trArtist = track.artistTransliterated || '';
+    const trTitle = track.titleTransliterated || '';
+
+    if (artist) add(artist, title);
+    if (primary && primary.toLowerCase() !== artist.toLowerCase()) add(primary, title);
+    if (trArtist || trTitle) {
+      add(trArtist || artist, trTitle || title);
+      const trPrimary = containsCyrillic(primary) ? transliterateCyrillic(primary) : primary;
+      if (trPrimary && trPrimary.toLowerCase() !== trArtist.toLowerCase()) {
+        add(trPrimary, trTitle || title);
+      }
+    }
+    add(title);
+    if (trTitle && trTitle.toLowerCase() !== title.toLowerCase()) add(trTitle);
+    return Array.from(out);
+  }
+
+  function lyricsMatchKey(raw) {
+    const transliterated = containsCyrillic(raw) ? transliterateCyrillic(raw) : String(raw || '');
+    return transliterated.toLowerCase()
+      .replace(LYRICS_MATCH_STRIP_REGEX, ' ')
+      .replace(LYRICS_MULTI_SPACE_REGEX, ' ')
+      .trim();
+  }
+
+  function lyricsMatchScore(candidateValue, targets, exact, contains, partial) {
+    const candidate = lyricsMatchKey(candidateValue);
+    if (!candidate) return 0;
+    const keys = targets.map(lyricsMatchKey).filter(Boolean);
+    if (!keys.length) return 0;
+    if (keys.some((key) => key === candidate)) return exact;
+    if (keys.some((key) => key.length >= 3 && candidate.length >= 3 &&
+      (key.includes(candidate) || candidate.includes(key)))) {
+      return contains;
+    }
+    const candidateTokens = new Set(candidate.split(' ').filter((token) => token.length >= 2));
+    if (!candidateTokens.size) return 0;
+    let bestOverlap = 0;
+    for (const key of keys) {
+      const targetTokens = new Set(key.split(' ').filter((token) => token.length >= 2));
+      if (!targetTokens.size) continue;
+      let overlap = 0;
+      for (const token of candidateTokens) {
+        if (targetTokens.has(token)) overlap++;
+      }
+      bestOverlap = Math.max(bestOverlap, Math.floor((overlap * 100) / targetTokens.size));
+    }
+    if (bestOverlap >= 60) return partial;
+    if (bestOverlap > 0) return Math.trunc(partial / 2);
+    return 0;
+  }
+
+  function lyricsHasSynced(candidate) {
+    return !!(candidate && lyricsCleanString(candidate.syncedLyrics));
+  }
+
+  function lyricsHasPlain(candidate) {
+    return !!(candidate && lyricsCleanString(candidate.plainLyrics));
+  }
+
+  function lyricsBestText(candidate) {
+    if (!candidate) return '';
+    const synced = lyricsCleanString(candidate.syncedLyrics);
+    if (synced) return synced;
+    return lyricsCleanString(candidate.plainLyrics);
+  }
+
+  function scoreLyricsCandidate(candidate, target, durationMs = 0) {
+    if (!lyricsBestText(candidate)) return Number.NEGATIVE_INFINITY;
+    const track = target || {};
+    const titleTargets = [track.title || '', track.titleTransliterated || ''];
+    const primaryArtist = track.primaryArtist || '';
+    const artistTargets = [
+      track.artist || '',
+      primaryArtist,
+      track.artistTransliterated || '',
+      containsCyrillic(primaryArtist) ? transliterateCyrillic(primaryArtist) : '',
+    ];
+    let score = lyricsMatchScore(
+      normalizeLyricsTitle(candidate.trackName), titleTargets, 100, 60, 40
+    );
+    const candidateArtists = [
+      normalizeLyricsArtist(candidate.artistName),
+      primaryLyricsArtist(candidate.artistName),
+    ].filter(Boolean);
+    const artistScore = candidateArtists.length
+      ? Math.max(...candidateArtists.map((name) =>
+        lyricsMatchScore(name, artistTargets, 60, 40, 25)))
+      : 0;
+    score += artistScore;
+
+    const wantedMs = Number(durationMs) || 0;
+    const candidateSeconds = Number(candidate.durationSeconds) || 0;
+    if (wantedMs > 0 && candidateSeconds > 0) {
+      const candidateMs = Math.trunc(candidateSeconds * 1000);
+      const diff = Math.abs(candidateMs - wantedMs);
+      if (diff <= 2000) score += 40;
+      else if (diff <= 5000) score += 25;
+      else if (diff <= 10000) score += 10;
+      else if (diff > 30000) score -= 20;
+    }
+
+    if (lyricsHasSynced(candidate)) score += 25;
+    else if (lyricsHasPlain(candidate)) score += 5;
+    return score;
+  }
+
+  function chooseBestLyricsCandidate(candidates, target, durationMs = 0) {
+    let best = null;
+    let bestScore = Number.NEGATIVE_INFINITY;
+    for (const candidate of Array.isArray(candidates) ? candidates : []) {
+      if (!lyricsBestText(candidate)) continue;
+      const score = scoreLyricsCandidate(candidate, target, durationMs);
+      if (!best || score > bestScore ||
+        (score === bestScore && lyricsHasSynced(candidate) && !lyricsHasSynced(best))) {
+        best = candidate;
+        bestScore = score;
+      }
+    }
+    return best;
+  }
+
+  function isLyricsTitleOnlyQuery(query, track) {
+    const value = String(query || '').toLowerCase();
+    if (value === String(track.title || '').toLowerCase()) return true;
+    return !!track.titleTransliterated &&
+      value === String(track.titleTransliterated).toLowerCase();
+  }
+
+  function parseLyricsOvhResponse(body) {
+    const text = String(body || '');
+    if (!text.trim()) return null;
+    const keyMatch = /"lyrics"\s*:\s*"/.exec(text);
+    if (!keyMatch) return null;
+    let i = keyMatch.index + keyMatch[0].length;
+    let out = '';
+    while (i < text.length) {
+      const c = text[i];
+      if (c === '"') {
+        const value = out.trim();
+        return value || null;
+      }
+      if (c === '\\') {
+        i++;
+        if (i >= text.length) break;
+        const escaped = text[i];
+        if (escaped === '"') out += '"';
+        else if (escaped === '\\') out += '\\';
+        else if (escaped === '/') out += '/';
+        else if (escaped === 'n') out += '\n';
+        else if (escaped === 'r') out += '\r';
+        else if (escaped === 't') out += '\t';
+        else if (escaped === 'b') out += '\b';
+        else if (escaped === 'f') out += '\f';
+        else if (escaped === 'u') {
+          if (i + 4 < text.length) {
+            const hex = text.slice(i + 1, i + 5);
+            if (/^[0-9a-fA-F]{4}$/.test(hex)) {
+              out += String.fromCharCode(parseInt(hex, 16));
+              i += 4;
+            }
+          }
+        } else out += escaped;
+      } else {
+        out += c;
+      }
+      i++;
+    }
+    return null;
+  }
+
+  function parseLrclibCandidate(row) {
+    if (!row || typeof row !== 'object') return null;
+    const synced = lyricsCleanString(row.syncedLyrics) || null;
+    const plain = lyricsCleanString(row.plainLyrics) || null;
+    if (!synced && !plain) return null;
+    const rawDuration = Number(row.duration);
+    const duration = isFinite(rawDuration) && !Number.isNaN(rawDuration) ? rawDuration : 0;
+    return {
+      trackName: lyricsCleanString(row.trackName),
+      artistName: lyricsCleanString(row.artistName),
+      albumName: lyricsCleanString(row.albumName),
+      durationSeconds: duration,
+      syncedLyrics: synced,
+      plainLyrics: plain,
+    };
+  }
+
+  async function fetchLyricsOvhText(url, timeoutMs = 12000) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const resp = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      if (typeof resp.text === 'function') return await resp.text();
+      return JSON.stringify(await resp.json());
+    } finally { clearTimeout(timer); }
+  }
+
+  async function queryLrclibSingle(url) {
+    try {
+      const result = await fetchJson(url, 12000);
+      if (!result || typeof result !== 'object') return null;
+      const synced = lyricsCleanString(result.syncedLyrics);
+      if (synced) return synced;
+      const raw = result.syncedLyrics || result.plainLyrics;
+      return lyricsCleanString(result.plainLyrics) || lyricsCleanString(raw) || null;
+    } catch (_) { return null; }
+  }
+
+  async function searchLrclib(query) {
+    try {
+      const url = 'https://lrclib.net/api/search?q=' + encodeURIComponent(query);
+      const data = await fetchJson(url, 12000);
+      return (Array.isArray(data) ? data : [])
+        .map(parseLrclibCandidate)
+        .filter(Boolean);
+    } catch (_) { return []; }
+  }
+
+  async function findOnLrclib(track, durationMs) {
+    const primary = track.primaryArtist || track.artist;
+    if (track.title && primary) {
+      let url = 'https://lrclib.net/api/get?artist_name=' + encodeURIComponent(primary) +
+        '&track_name=' + encodeURIComponent(track.title);
+      if (durationMs > 0) url += '&duration=' + Math.floor(durationMs / 1000);
+      const single = await queryLrclibSingle(url);
+      if (single) return single;
+    }
+
+    let best = null;
+    let bestScore = Number.NEGATIVE_INFINITY;
+    for (const query of buildLyricsSearchQueries(track)) {
+      const titleOnly = isLyricsTitleOnlyQuery(query, track);
+      if (titleOnly && best && bestScore >= LYRICS_PLAUSIBLE_MATCH_SCORE) continue;
+      const results = await searchLrclib(query);
+      if (!results.length) continue;
+      const candidate = chooseBestLyricsCandidate(results, track, durationMs);
+      if (candidate) {
+        const score = scoreLyricsCandidate(candidate, track, durationMs);
+        if (score > bestScore) {
+          best = candidate;
+          bestScore = score;
+        }
+      }
+      if (best && bestScore >= LYRICS_STRONG_MATCH_SCORE) break;
+    }
+    return best ? lyricsBestText(best) : null;
+  }
+
+  async function queryLyricsOvh(artist, title) {
+    try {
+      const url = 'https://api.lyrics.ovh/v1/' + encodeURIComponent(artist) +
+        '/' + encodeURIComponent(title);
+      const body = await fetchLyricsOvhText(url, 12000);
+      return parseLyricsOvhResponse(body);
+    } catch (_) { return null; }
+  }
+
+  async function findOnLyricsOvh(track) {
+    const artist = track.primaryArtist || track.artist;
+    const title = track.title;
+    if (!artist || !title) return null;
+    const direct = await queryLyricsOvh(artist, title);
+    if (direct) return direct;
+    const trArtist = containsCyrillic(artist) ? transliterateCyrillic(artist) : '';
+    const trTitle = containsCyrillic(title) ? transliterateCyrillic(title) : '';
+    if (trArtist || trTitle) {
+      return queryLyricsOvh(trArtist || artist, trTitle || title);
+    }
+    return null;
+  }
+
+  const lyricsCache = new Map();
+  function lyricsCacheKey(track) {
+    return String(track.title || '').toLowerCase().trim() + '|' +
+      String(track.artist || '').toLowerCase().trim();
+  }
+
+  function lyricsCacheGet(key) {
+    if (!lyricsCache.has(key)) return null;
+    const value = lyricsCache.get(key);
+    lyricsCache.delete(key);
+    lyricsCache.set(key, value);
+    return value;
+  }
+
+  function lyricsCachePut(key, value) {
+    if (lyricsCache.has(key)) lyricsCache.delete(key);
+    lyricsCache.set(key, value);
+    while (lyricsCache.size > LYRICS_CACHE_MAX) {
+      lyricsCache.delete(lyricsCache.keys().next().value);
+    }
+  }
+
+  async function fetchLyrics(title, artist, durationMs = 0) {
+    const track = resolveLyricsTrack(title, artist);
+    const key = lyricsCacheKey(track);
+    const cached = lyricsCacheGet(key);
+    if (cached) return cached;
+
+    const wantedMs = Number(durationMs) || 0;
+    const lrclib = await findOnLrclib(track, wantedMs);
+    if (lrclib && lrclib.trim()) {
+      const clean = lrclib.trim();
+      lyricsCachePut(key, clean);
+      return clean;
+    }
+
+    const fallback = await findOnLyricsOvh(track);
+    if (fallback && fallback.trim()) {
+      const clean = fallback.trim();
+      lyricsCachePut(key, clean);
+      return clean;
+    }
+    throw new Error(LYRICS_NOT_FOUND);
+  }
+
+  VM.normalizeLyricsTitle = normalizeLyricsTitle;
+  VM.normalizeLyricsArtist = normalizeLyricsArtist;
+  VM.isGenericLyricsArtist = isGenericLyricsArtist;
+  VM.primaryLyricsArtist = primaryLyricsArtist;
+  VM.splitLyricsArtistTitle = splitLyricsArtistTitle;
+  VM.resolveLyricsTrack = resolveLyricsTrack;
+  VM.containsCyrillic = containsCyrillic;
+  VM.transliterateCyrillic = transliterateCyrillic;
+  VM.buildLyricsSearchQueries = buildLyricsSearchQueries;
+  VM.scoreLyricsCandidate = scoreLyricsCandidate;
+  VM.chooseBestLyricsCandidate = chooseBestLyricsCandidate;
+  VM.parseLyricsOvhResponse = parseLyricsOvhResponse;
+  VM.fetchLyrics = fetchLyrics;
+  VM.clearLyricsCache = () => lyricsCache.clear();
+
   VM.toggleLyrics = async () => {
     const track = player.current;
     if (!track) { VM.toast('Сначала выберите трек', true); return; }
@@ -534,24 +1031,9 @@
     player.lyricsLoading = true;
     emit();
     try {
-      const query = encodeURIComponent((track.artist || '') + ' ' + (track.title || ''));
-      const results = await fetchJson('https://lrclib.net/api/search?q=' + query, 15000);
+      // Normalized lookup combines track.artist and track.title across sources.
+      const raw = await VM.fetchLyrics(track.title, track.artist, track.durationMs);
       if (player.current !== track) return;
-      const normalize = (value) => String(value || '').toLowerCase()
-        .replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^a-zа-я0-9 ]/gi, '').trim();
-      const wantedTitle = normalize(track.title);
-      const wantedArtist = normalize(track.artist);
-      const ranked = (Array.isArray(results) ? results : [])
-        .filter((row) => row && (row.syncedLyrics || row.plainLyrics))
-        .sort((a, b) => {
-          const score = (row) => (normalize(row.trackName) === wantedTitle ? 2 : 0)
-            + (normalize(row.artistName) === wantedArtist ? 2 : 0)
-            + (row.syncedLyrics ? 1 : 0);
-          return score(b) - score(a);
-        });
-      const result = ranked[0];
-      const raw = result && (result.syncedLyrics || result.plainLyrics);
-      if (!raw) throw new Error('Текст песни не найден');
       player.lyricsText = String(raw).split(/\r?\n/).map((line) => line
         .replace(/^\[(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/, '')
         .trim()).filter(Boolean).join('\n');
