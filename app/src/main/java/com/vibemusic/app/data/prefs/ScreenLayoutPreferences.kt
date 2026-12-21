@@ -29,6 +29,8 @@ class ScreenLayoutPreferences(context: Context) {
         sharedConfig.value = normalized
     }
 
+    fun reset() = save(ScreenLayoutConfig())
+
     companion object {
         private const val PREFERENCES_NAME = "screen_layout_config"
         private const val KEY_CONFIG = "config_v1"
