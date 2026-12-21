@@ -403,7 +403,7 @@
       return `<div class="stack">
         <section class="hero">
           <h1>Друзья и чат</h1>
-          <p>Войдите в аккаунт VibeMusic, чтобы находить друзей по ID <b>VM-XXXXXX</b>, @логину или визитке <b>VMU:</b>, делиться треками и HUD-темами <b>VM2:</b> в чате.</p>
+          <p>Войдите в аккаунт VibeMusic, чтобы находить друзей по ID <b>VM-XXXXXX</b>, @логину или визитке <b>VMU:</b>, делиться треками и делиться оформлением плеера в чате.</p>
           <div class="hero-actions">
             <button class="btn primary" type="button" data-action="open-auth" data-mode="login">Войти</button>
             <button class="btn" type="button" data-action="open-auth" data-mode="register">Регистрация</button>
@@ -501,7 +501,7 @@
       if (m.type === 'THEME') {
         const code = m.payloadJson || '';
         const preview = code.length > 120 ? code.slice(0, 120) + '…' : code;
-        content = `<div class="track-sub" style="font-weight:800;font-size:0.82rem">🎨 Тема VibeMusic (VM2)</div>
+        content = `<div class="track-sub" style="font-weight:800;font-size:0.82rem">🎨 Оформление VibeMusic</div>
           <div class="tiny muted" style="word-break:break-all">${esc(preview)}</div>
           <div class="card-actions">
             <button class="btn small primary" type="button" data-action="chat-apply-theme" data-id="${esc(m.id)}">Применить тему в 1 клик</button>
@@ -675,7 +675,7 @@
     return `<div class="stack">
       <div>
         <h1>Оформление и темы</h1>
-        <p class="note" style="margin-top:4px">Шесть полноценных стилей для всего интерфейса и ваши собственные оформления. Совместимость тем <b>VM2:</b> сохранена.</p>
+        <p class="note" style="margin-top:4px">Шесть полноценных стилей для всего интерфейса и ваши собственные оформления. Поддерживается импорт и экспорт оформлений.</p>
       </div>
 
       <section>
@@ -760,7 +760,7 @@
             <textarea class="textarea mono" id="vm2-out" readonly rows="4" style="margin-top:9px">${esc(vm2)}</textarea>
             <p class="note" style="margin-top:6px">${t.hudLayouts && Object.keys(t.hudLayouts).length ? 'Настроено элементов плеера: ' + Object.keys(t.hudLayouts).length : 'Стандартное расположение элементов'}${t.playerLayout === 'CUSTOM_HUD' ? ' • индивидуальная компоновка' : ''}</p>
             <div class="row wrap" style="margin-top:9px">
-              <button class="btn primary small" type="button" data-action="theme-export-copy">${icon('copy')} Копировать VM2</button>
+              <button class="btn primary small" type="button" data-action="theme-export-copy">${icon('copy')} Копировать код оформления</button>
               <button class="btn small" type="button" data-action="theme-share-modal">${icon('send')} Отправить другу</button>
             </div>
           </section>
@@ -1013,8 +1013,8 @@
     return `<div class="player-overlay hud-mode ${p.playing ? 'is-playing' : ''}">
       <div class="hud-top">
         <button class="icon-btn" type="button" data-action="close-player" aria-label="Свернуть">${icon('arrowleft')}</button>
-        <span class="tiny muted" style="font-weight:800;letter-spacing:.09em;text-transform:uppercase">Свой HUD • ${esc(cur.title)}</span>
-        <span class="badge">CUSTOM_HUD</span>
+        <span class="tiny muted" style="font-weight:800;letter-spacing:.09em;text-transform:uppercase">Своя компоновка • ${esc(cur.title)}</span>
+        <span class="badge">Своя компоновка</span>
       </div>
       <div class="hud-layer">${pieces.join('')}</div>
       ${p.eqOpen ? equalizerPanel(p) : ''}
