@@ -27,6 +27,12 @@ import com.vibemusic.desktop.core.DesktopSyncMutation
 import com.vibemusic.desktop.core.DesktopSyncTrackSnapshot
 import com.vibemusic.desktop.core.DesktopPlaylist
 import com.vibemusic.desktop.core.DesktopTrackRecord
+import com.vibemusic.desktop.core.DesktopHomeLayoutConfig
+import com.vibemusic.desktop.core.DesktopHomeLayoutPresets
+import com.vibemusic.desktop.core.DesktopWaveFilterPolicy
+import com.vibemusic.desktop.core.DesktopWaveMood
+import com.vibemusic.desktop.core.DesktopWaveCharacter
+import com.vibemusic.desktop.core.DesktopWaveLanguage
 import com.vibemusic.desktop.core.FriendProfile
 import com.vibemusic.desktop.core.HudLayoutPayload
 import com.vibemusic.desktop.core.LibraryScanner
@@ -156,6 +162,11 @@ class AppController {
     var onlineResults by mutableStateOf<List<OnlineTrack>>(emptyList())
     var onlineSearching by mutableStateOf(false)
     var onlineQuery by mutableStateOf("")
+    var waveRecommendations by mutableStateOf<List<OnlineTrack>>(emptyList())
+    var waveLoading by mutableStateOf(false)
+    private var waveBatchIndex = 0
+    private var waveActive = false
+    private var waveSession = 0
 
     var community by mutableStateOf<List<CommunityTrack>>(emptyList())
     var communityLoading by mutableStateOf(false)
@@ -475,10 +486,151 @@ class AppController {
         settings = prefs.update(block)
     }
 
+    val homeLayoutConfig: DesktopHomeLayoutConfig
+        get() = DesktopHomeLayoutConfig.decode(
+            settings.homeLayoutConfig,
+            DesktopHomeLayoutPresets.forStylePreset(palette.preset)
+        )
+
+    fun updateHomeLayout(config: DesktopHomeLayoutConfig) {
+        val normalized = config.normalized()
+        updateSettings { it.copy(homeLayoutConfig = normalized.encode()) }
+    }
+
     fun applyShell(preset: ShellPreset) {
         val p = paletteFor(preset)
         settings = prefs.applyPalette(p)
+        updateHomeLayout(DesktopHomeLayoutPresets.forStylePreset(preset))
         notify("Стиль «${preset.label}» применён")
+    }
+
+    fun updateWaveFilters(
+        mood: DesktopWaveMood = enumValueOrDefault(DesktopWaveMood.entries.toTypedArray(), settings.waveMood, DesktopWaveMood.ANY),
+        character: DesktopWaveCharacter = enumValueOrDefault(DesktopWaveCharacter.entries.toTypedArray(), settings.waveCharacter, DesktopWaveCharacter.MIX),
+        language: DesktopWaveLanguage = enumValueOrDefault(DesktopWaveLanguage.entries.toTypedArray(), settings.waveLanguage, DesktopWaveLanguage.ALL)
+    ) {
+        updateSettings { it.copy(waveMood = mood.name, waveCharacter = character.name, waveLanguage = language.name) }
+        if (waveActive) startMyWave()
+    }
+
+    fun startMyWave() {
+        waveSession += 1
+        waveLoading = false
+        waveActive = true
+        waveBatchIndex = 0
+        waveRecommendations = emptyList()
+        queue = emptyList()
+        queueIndex = -1
+        shuffle = false
+        repeatMode = DesktopRepeatMode.OFF
+        loadMoreWave()
+    }
+
+    fun loadMoreWave() {
+        if (waveLoading) return
+        if (!waveActive) {
+            startMyWave()
+            return
+        }
+        val requestSession = waveSession
+        val initial = waveRecommendations.isEmpty()
+        val config = prefs.supabaseConfig()
+        if (!config.isConfigured) {
+            notify("Для «Моей волны» настройте подключение в параметрах приложения.", true)
+            if (initial) waveActive = false
+            return
+        }
+
+        val batch = waveBatchIndex++
+        val mood = enumValueOrDefault(DesktopWaveMood.entries.toTypedArray(), settings.waveMood, DesktopWaveMood.ANY)
+        val character = enumValueOrDefault(DesktopWaveCharacter.entries.toTypedArray(), settings.waveCharacter, DesktopWaveCharacter.MIX)
+        val language = enumValueOrDefault(DesktopWaveLanguage.entries.toTypedArray(), settings.waveLanguage, DesktopWaveLanguage.ALL)
+        val queries = DesktopWaveFilterPolicy.buildQueries(
+            library = library,
+            favorites = collection.favorites,
+            mood = mood,
+            character = character,
+            language = language,
+            batchIndex = batch
+        )
+        val exclusions = DesktopWaveFilterPolicy.buildIndex(
+            library = library,
+            collection = collection,
+            dislikedKeys = settings.waveDislikedKeys.toSet()
+        )
+        val seenHistory = settings.waveHistoryKeys.toSet()
+        val alreadyQueued = (queue + waveRecommendations.map { it.toPlayItem() }).map { it.id }.toSet()
+
+        scope.launch {
+            waveLoading = true
+            val accepted = mutableListOf<OnlineTrack>()
+            try {
+                for (query in queries) {
+                    if (!waveActive || requestSession != waveSession) break
+                    val result = discovery.search(config, query, SearchProviders.ALL)
+                    result.getOrNull().orEmpty().forEach { candidate ->
+                        if (accepted.size < 10 &&
+                            candidate.id !in alreadyQueued &&
+                            accepted.none { it.id == candidate.id } &&
+                            !DesktopWaveFilterPolicy.isExcluded(candidate, exclusions, seenHistory, language)
+                        ) accepted += candidate
+                    }
+                    if (accepted.size >= 10) break
+                }
+
+                if (!waveActive || requestSession != waveSession) return@launch
+                if (accepted.isEmpty()) {
+                    waveActive = false
+                    notify("Новых треков пока нет. Измените настроение или язык волны.", true)
+                    return@launch
+                }
+
+                waveRecommendations = (waveRecommendations + accepted).distinctBy { it.id }
+                val additions = accepted.map { it.toPlayItem() }
+                if (initial) {
+                    queue = additions
+                    queueIndex = 0
+                    startItem(queue.first())
+                } else {
+                    val previousSize = queue.size
+                    queue = queue + additions
+                    if (queueIndex >= previousSize - 1) playFromQueue(previousSize)
+                }
+            } catch (error: Exception) {
+                waveActive = false
+                notify("Не удалось обновить «Мою волну»: " + (error.message ?: "ошибка поиска"), true)
+            } finally {
+                if (requestSession == waveSession) waveLoading = false
+            }
+        }
+    }
+
+    fun playWaveTrack(track: OnlineTrack) {
+        waveActive = true
+        val items = waveRecommendations.map { it.toPlayItem() }
+        val index = items.indexOfFirst { it.id == track.id }
+        if (index >= 0) {
+            queue = items
+            queueIndex = index
+            startItem(queue[index])
+        } else {
+            queue = listOf(track.toPlayItem())
+            queueIndex = 0
+            startItem(queue.first())
+        }
+    }
+
+    fun dislikeWaveTrack(track: OnlineTrack) {
+        val keys = DesktopWaveFilterPolicy.candidateKeys(track)
+        updateSettings { current ->
+            current.copy(waveDislikedKeys = (current.waveDislikedKeys + keys).distinct().takeLast(500))
+        }
+        waveRecommendations = waveRecommendations.filterNot { it.id == track.id }
+        val currentId = queue.getOrNull(queueIndex)?.id
+        val updatedQueue = queue.filterIndexed { index, item -> item.id != track.id || index == queueIndex }
+        queue = updatedQueue
+        queueIndex = currentId?.let { id -> updatedQueue.indexOfFirst { it.id == id } } ?: -1
+        notify("Трек исключён из «Моей волны»")
     }
 
     fun applyPalette(p: VibePalette) {
@@ -1107,7 +1259,14 @@ class AppController {
         if (attempt > recordedPlaybackAttempt) {
             recordedPlaybackAttempt = attempt
             recordPlay(item)
+            if (waveActive) {
+                val historyKey = "track:${DesktopWaveFilterPolicy.canonicalKey(item.artist, item.title)}"
+                updateSettings { current ->
+                    current.copy(waveHistoryKeys = DesktopWaveFilterPolicy.trimHistory(current.waveHistoryKeys + historyKey))
+                }
+            }
         }
+        if (waveActive && queue.lastIndex - queueIndex <= 3) loadMoreWave()
 
         val trackId = item.providerTrackId?.lowercase() ?: return
         if (!communityPlayCountGate.shouldCount(attempt, item.provider, trackId)) return
@@ -1261,6 +1420,7 @@ class AppController {
 
     fun playQueue(items: List<PlayItem>, index: Int) {
         if (items.isEmpty()) return
+        waveActive = false
         preloadJob?.cancel()
         preloadedFiles.values.forEach { runCatching { deleteStreamCacheFile(it, streamCacheDir) } }
         preloadedFiles.clear()
@@ -1453,6 +1613,7 @@ class AppController {
             manual = false
         )
         if (nextIndex != null) playFromQueue(nextIndex)
+        else if (waveActive) loadMoreWave()
     }
 
     fun toggleShuffle() {
@@ -2127,3 +2288,7 @@ class AppController {
         }
     }
 }
+
+
+private fun <T : Enum<T>> enumValueOrDefault(values: Array<T>, raw: String, fallback: T): T =
+    values.firstOrNull { it.name == raw } ?: fallback

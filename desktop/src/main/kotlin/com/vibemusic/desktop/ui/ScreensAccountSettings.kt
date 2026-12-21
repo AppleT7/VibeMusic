@@ -48,6 +48,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vibemusic.desktop.core.AppBuildInfo
+import com.vibemusic.desktop.core.DesktopHomeHeaderStyle
+import com.vibemusic.desktop.core.DesktopHomeWaveStyle
+import com.vibemusic.desktop.core.DesktopHomeShortcutsStyle
+import com.vibemusic.desktop.core.DesktopHomeCardsStyle
+import com.vibemusic.desktop.core.DesktopHomeLayoutPresets
 import com.vibemusic.desktop.core.PlayerLayoutStyle
 import com.vibemusic.desktop.core.SeekbarStyle
 import com.vibemusic.desktop.core.ShellPreset
@@ -792,6 +797,85 @@ fun CustomizationScreen(c: AppController, pal: VibePalette) {
                         }
                     }
                 }
+
+                Spacer(Modifier.height(14.dp))
+                SectionTitle("Конструктор главной страницы", pal)
+                Text(
+                    "Выберите расположение элементов и настройте порядок восьми разделов.",
+                    color = pal.textColor.copy(alpha = 0.6f), fontSize = 12.sp
+                )
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    DesktopHomeHeaderStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = c.homeLayoutConfig.headerStyle == style,
+                            onClick = { c.updateHomeLayout(c.homeLayoutConfig.copy(headerStyle = style)) },
+                            label = { Text(style.label) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
+                        )
+                    }
+                }
+                Text("Вид раздела «Моя волна»", color = pal.textColor.copy(alpha = 0.65f), fontSize = 11.sp)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    DesktopHomeWaveStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = c.homeLayoutConfig.waveStyle == style,
+                            onClick = { c.updateHomeLayout(c.homeLayoutConfig.copy(waveStyle = style)) },
+                            label = { Text(style.label) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
+                        )
+                    }
+                }
+                Text("Быстрый доступ", color = pal.textColor.copy(alpha = 0.65f), fontSize = 11.sp)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    DesktopHomeShortcutsStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = c.homeLayoutConfig.shortcutsStyle == style,
+                            onClick = { c.updateHomeLayout(c.homeLayoutConfig.copy(shortcutsStyle = style)) },
+                            label = { Text(style.label) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
+                        )
+                    }
+                }
+                Text("Вид карточек", color = pal.textColor.copy(alpha = 0.65f), fontSize = 11.sp)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    DesktopHomeCardsStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = c.homeLayoutConfig.cardsStyle == style,
+                            onClick = { c.updateHomeLayout(c.homeLayoutConfig.copy(cardsStyle = style)) },
+                            label = { Text(style.label) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
+                        )
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Порядок и видимость разделов", color = pal.textColor, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    ActionButton("Вернуть расположение темы", pal) {
+                        c.updateHomeLayout(DesktopHomeLayoutPresets.forStylePreset(pal.preset))
+                    }
+                }
+                c.homeLayoutConfig.sectionOrder.forEachIndexed { index, section ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(section.label, color = pal.textColor, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        ActionButton("↑", pal, enabled = index > 0) {
+                            c.updateHomeLayout(c.homeLayoutConfig.moveSectionUp(section))
+                        }
+                        ActionButton("↓", pal, enabled = index < c.homeLayoutConfig.sectionOrder.lastIndex) {
+                            c.updateHomeLayout(c.homeLayoutConfig.moveSectionDown(section))
+                        }
+                        Switch(
+                            checked = c.homeLayoutConfig.isVisible(section),
+                            onCheckedChange = { visible ->
+                                c.updateHomeLayout(c.homeLayoutConfig.withSectionVisible(section, visible))
+                            },
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = pal.accentColor)
+                        )
+                    }
+                }
+
             }
         }
 
