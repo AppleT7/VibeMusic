@@ -1235,7 +1235,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 prefetchJob?.join()
                 val next = queueItems.getOrNull(index + 1)
                 prefetchJob = next?.let { upcoming ->
-                    viewModelScope.launch { repository.prefetchStreamUrl(upcoming) }
+                    async { repository.prefetchStreamUrl(upcoming) }
                 }
                 val resolved = resolveOnlineItemToTrackEntity(item) ?: continue
                 if (!startedFirst) {
