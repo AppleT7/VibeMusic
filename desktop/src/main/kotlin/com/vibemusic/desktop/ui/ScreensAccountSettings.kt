@@ -53,6 +53,7 @@ import com.vibemusic.desktop.core.SeekbarStyle
 import com.vibemusic.desktop.core.ShellPreset
 import com.vibemusic.desktop.core.StudioVisualizerColorMode
 import com.vibemusic.desktop.core.StudioVisualizerMode
+import com.vibemusic.desktop.core.StudioVisualizerPlacement
 import com.vibemusic.desktop.core.StudioVisualizerPreset
 import com.vibemusic.desktop.core.StudioVisualizerPresets
 import com.vibemusic.desktop.core.VibePalette
@@ -584,6 +585,25 @@ private fun VisualizerStudioSection(c: AppController, pal: VibePalette) {
                 }
             }
 
+            Text("Размещение визуализатора", color = pal.textColor.copy(alpha = 0.68f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                StudioVisualizerPlacement.entries.forEach { placement ->
+                    FilterChip(
+                        selected = config.placement == placement.name,
+                        onClick = { c.applyVisualizerConfig(config.copy(placement = placement.name)) },
+                        label = {
+                            Text(when (placement) {
+                                StudioVisualizerPlacement.BELOW_COVER -> "Под обложкой"
+                                StudioVisualizerPlacement.BEHIND_COVER -> "За обложкой"
+                                StudioVisualizerPlacement.FULL_BACKGROUND -> "На весь фон"
+                                StudioVisualizerPlacement.AROUND_COVER -> "Вокруг обложки"
+                            }, fontSize = 11.sp)
+                        },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
+                    )
+                }
+            }
+
             Text("Цветовая схема", color = pal.textColor.copy(alpha = 0.68f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 StudioVisualizerColorMode.entries.forEach { mode ->
@@ -599,6 +619,7 @@ private fun VisualizerStudioSection(c: AppController, pal: VibePalette) {
                             StudioVisualizerColorMode.GRADIENT -> "Градиент"
                             StudioVisualizerColorMode.WHITE -> "Белый"
                             StudioVisualizerColorMode.CUSTOM -> "Свой цвет"
+                            StudioVisualizerColorMode.RAINBOW -> "Радуга"
                         }, fontSize = 11.sp) },
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
                     )
@@ -645,6 +666,31 @@ private fun VisualizerStudioSection(c: AppController, pal: VibePalette) {
             VisualizerSettingSlider("Скругление", config.cornerRadiusDp, 0f..10f, pal) { c.applyVisualizerConfig(config.copy(cornerRadiusDp = it)) }
             VisualizerSettingSlider("Прозрачность", config.opacity, 0.18f..1f, pal) { c.applyVisualizerConfig(config.copy(opacity = it)) }
             VisualizerSettingSlider("Усиление баса", config.bassBoost, 0f..2f, pal) { c.applyVisualizerConfig(config.copy(bassBoost = it)) }
+            VisualizerSettingSlider("Высота визуализатора: ${config.heightDp} dp", config.heightDp.toFloat(), 36f..220f, pal) {
+                c.applyVisualizerConfig(config.copy(heightDp = it.toInt()))
+            }
+            VisualizerSettingSlider("Интенсивность свечения", config.glowIntensity, 0f..1f, pal) {
+                c.applyVisualizerConfig(config.copy(glowIntensity = it))
+            }
+            VisualizerSettingSlider("Зазор между полосами: ${"%.1f".format(config.barGapDp)} dp", config.barGapDp, 0f..8f, pal) {
+                c.applyVisualizerConfig(config.copy(barGapDp = it))
+            }
+
+            @Composable
+            fun studioToggle(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, color = pal.textColor, fontSize = 13.sp)
+                    Switch(
+                        checked = checked,
+                        onCheckedChange = onCheckedChange,
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = pal.accentColor)
+                    )
+                }
+            }
+            studioToggle("Зеркальное отражение", config.mirrorReflection) { c.applyVisualizerConfig(config.copy(mirrorReflection = it)) }
+            studioToggle("Симметричный спектр", config.symmetric) { c.applyVisualizerConfig(config.copy(symmetric = it)) }
+            studioToggle("Маркеры пиков", config.peakCaps) { c.applyVisualizerConfig(config.copy(peakCaps = it)) }
+            studioToggle("Автоусиление", config.autoGain) { c.applyVisualizerConfig(config.copy(autoGain = it)) }
         }
     }
 

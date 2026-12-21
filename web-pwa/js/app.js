@@ -29,10 +29,10 @@
   // ---------- State ----------
   function normalizeTheme(saved) {
     const base = VM.themeFromPreset(saved && saved.preset ? saved.preset : 'VIBEMUSIC');
-    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return base;
-    const t = Object.assign(base, saved);
-    t.hudLayouts = (saved.hudLayouts && typeof saved.hudLayouts === 'object' && !Array.isArray(saved.hudLayouts)) ? saved.hudLayouts : {};
-    t.dockActions = Array.isArray(saved.dockActions) ? saved.dockActions.slice() : base.dockActions.slice();
+    const savedTheme = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+    const t = Object.assign(base, savedTheme);
+    t.hudLayouts = (savedTheme.hudLayouts && typeof savedTheme.hudLayouts === 'object' && !Array.isArray(savedTheme.hudLayouts)) ? savedTheme.hudLayouts : {};
+    t.dockActions = Array.isArray(savedTheme.dockActions) ? savedTheme.dockActions.slice() : base.dockActions.slice();
     t.fontScale = VM.clamp(Number(t.fontScale) || 1, 0.8, 1.35);
     t.buttonScale = VM.clamp(Number(t.buttonScale) || 1, 0.75, 1.35);
     t.radius = VM.clamp(Number(t.radius) || 0, 0, 28);
@@ -42,8 +42,25 @@
     if (!['CLASSIC', 'FULLSCREEN', 'VINYL', 'MINIMAL', 'CUSTOM_HUD'].includes(t.playerLayout)) t.playerLayout = base.playerLayout;
     if (t.visualizer === 'WAVE') t.visualizer = 'SOUNDCLOUD_WAVE'; // Legacy SoundCloud preset value.
     if (!['OFF', 'BARS', 'MIRRORED_BARS', 'SOUNDCLOUD_WAVE', 'SMOOTH_WAVE', 'RING', 'GLOW_PULSE', 'DOTS'].includes(t.visualizer)) t.visualizer = base.visualizer;
-    if (!['ACCENT', 'COVER', 'GRADIENT', 'WHITE', 'CUSTOM'].includes(t.visualizerColorMode)) t.visualizerColorMode = base.visualizerColorMode || 'ACCENT';
+    if (!['ACCENT', 'COVER', 'GRADIENT', 'WHITE', 'CUSTOM', 'RAINBOW'].includes(t.visualizerColorMode)) t.visualizerColorMode = base.visualizerColorMode || 'ACCENT';
+    if (!['BELOW_COVER', 'BEHIND_COVER', 'FULL_BACKGROUND', 'AROUND_COVER'].includes(t.visualizerPlacement)) t.visualizerPlacement = 'BELOW_COVER';
+    const visualizerFinite = (value, fallback, min, max) => VM.clamp(Number.isFinite(Number(value)) ? Number(value) : fallback, min, max);
+    t.visualizerHeightDp = Math.round(visualizerFinite(t.visualizerHeightDp, 84, 36, 220));
+    t.visualizerGlowIntensity = visualizerFinite(t.visualizerGlowIntensity, 0.65, 0, 1);
+    t.visualizerBarGapDp = visualizerFinite(t.visualizerBarGapDp, 2.4, 0, 8);
+    t.visualizerBarCount = Math.round(visualizerFinite(t.visualizerBarCount, 40, 12, 64));
+    t.visualizerSensitivity = visualizerFinite(t.visualizerSensitivity, 1.35, 0.4, 2.5);
+    t.visualizerSmoothing = visualizerFinite(t.visualizerSmoothing, 0.55, 0, 0.92);
+    t.visualizerThicknessDp = visualizerFinite(t.visualizerThicknessDp, 3.2, 1.5, 8);
+    t.visualizerCornerRadiusDp = visualizerFinite(t.visualizerCornerRadiusDp, 3, 0, 10);
+    t.visualizerOpacity = visualizerFinite(t.visualizerOpacity, 0.94, 0.18, 1);
+    t.visualizerBassBoost = visualizerFinite(t.visualizerBassBoost, 1, 0, 2);
+    t.visualizerMirrorReflection = typeof t.visualizerMirrorReflection === 'boolean' ? t.visualizerMirrorReflection : true;
+    t.visualizerSymmetric = typeof t.visualizerSymmetric === 'boolean' ? t.visualizerSymmetric : false;
+    t.visualizerPeakCaps = typeof t.visualizerPeakCaps === 'boolean' ? t.visualizerPeakCaps : true;
+    t.visualizerAutoGain = typeof t.visualizerAutoGain === 'boolean' ? t.visualizerAutoGain : true;
     if (typeof t.visualizerCustomColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(t.visualizerCustomColor)) t.visualizerCustomColor = base.visualizerCustomColor || '#1ed760';
+    if (typeof t.visualizerSecondaryColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(t.visualizerSecondaryColor)) t.visualizerSecondaryColor = '#38bdf8';
     if (!Array.isArray(t.visualizerPalette)) t.visualizerPalette = base.visualizerPalette || [];
     if (!['WAVEFORM', 'SLIDER', 'NEON'].includes(t.seekbar)) t.seekbar = base.seekbar;
     return t;
@@ -392,6 +409,9 @@
 
   function rangeOutText(key, v) {
     if (key === 'fontScale' || key === 'buttonScale') return Math.round(v * 100) + '%';
+    if (key === 'visualizerHeightDp') return Math.round(v) + ' dp';
+    if (key === 'visualizerGlowIntensity') return Math.round(v * 100) + '%';
+    if (key === 'visualizerBarGapDp') return Number(v).toFixed(1) + ' dp';
     return v + 'px';
   }
 
@@ -1192,6 +1212,43 @@
       if (!t) return;
       if (t.dataset && t.dataset.eqEnabled !== undefined) {
         VM.setEqEnabled(!!t.checked);
+        return;
+      }
+      if (t.dataset && t.dataset.themeToggle) {
+        const key = t.dataset.themeToggle;
+        if (!(key in state.theme)) return;
+        state.theme[key] = !!t.checked;
+        applyAndSaveTheme();
+        syncThemeOutputs();
+        return;
+      }
+      if (t.dataset && t.dataset.visualizerPreset !== undefined) {
+        const preset = VM.visualizerStudio && VM.visualizerStudio.presets.find((item) => item.id === t.value);
+        if (!preset) return;
+        const config = VM.visualizerStudio.normalizeConfig(preset.config);
+        Object.assign(state.theme, {
+          visualizer: config.mode,
+          visualizerColorMode: config.colorMode,
+          visualizerPlacement: config.placement,
+          visualizerHeightDp: config.heightDp,
+          visualizerGlowIntensity: config.glowIntensity,
+          visualizerBarGapDp: config.barGapDp,
+          visualizerMirrorReflection: config.mirrorReflection,
+          visualizerSymmetric: config.symmetric,
+          visualizerPeakCaps: config.peakCaps,
+          visualizerAutoGain: config.autoGain,
+          visualizerBarCount: config.barCount,
+          visualizerSensitivity: config.sensitivity,
+          visualizerSmoothing: config.smoothing,
+          visualizerThicknessDp: config.thicknessDp,
+          visualizerCornerRadiusDp: config.cornerRadiusDp,
+          visualizerOpacity: config.opacity,
+          visualizerBassBoost: config.bassBoost,
+          visualizerCustomColor: typeof config.primaryHex === 'string' ? config.primaryHex : state.theme.visualizerCustomColor,
+          visualizerSecondaryColor: typeof config.secondaryHex === 'string' ? config.secondaryHex : state.theme.visualizerSecondaryColor,
+        });
+        applyAndSaveTheme();
+        render();
         return;
       }
       if (t.id === 'local-audio-picker') {

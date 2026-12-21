@@ -9,6 +9,10 @@
     'preset', 'accent', 'bg', 'surface', 'card', 'text', 'radius', 'cardRadius',
     'fontScale', 'buttonScale', 'fontFamily', 'accentContrast', 'playerLayout', 'visualizer',
     'seekbar', 'dockActions', 'hudLayouts', 'visualizerColorMode', 'visualizerCustomColor', 'visualizerPalette',
+    'visualizerPlacement', 'visualizerHeightDp', 'visualizerGlowIntensity', 'visualizerBarGapDp',
+    'visualizerMirrorReflection', 'visualizerSymmetric', 'visualizerPeakCaps', 'visualizerAutoGain',
+    'visualizerBarCount', 'visualizerSensitivity', 'visualizerSmoothing', 'visualizerThicknessDp',
+    'visualizerCornerRadiusDp', 'visualizerOpacity', 'visualizerBassBoost', 'visualizerSecondaryColor',
   ];
   function cleanName(value) { return String(value == null ? '' : value).trim().replace(/\s+/g, ' ').slice(0, MAX_NAME_LENGTH); }
   function clone(value) { return JSON.parse(JSON.stringify(value)); }
@@ -19,7 +23,16 @@
     if (!result.preset || typeof result.preset !== 'string') result.preset = 'VIBEMUSIC';
     if (result.hudLayouts && (typeof result.hudLayouts !== 'object' || Array.isArray(result.hudLayouts))) result.hudLayouts = {};
     if (result.dockActions && !Array.isArray(result.dockActions)) result.dockActions = [];
-    if (!['ACCENT', 'COVER', 'GRADIENT', 'WHITE', 'CUSTOM'].includes(result.visualizerColorMode)) result.visualizerColorMode = 'ACCENT';
+    if (!['ACCENT', 'COVER', 'GRADIENT', 'WHITE', 'CUSTOM', 'RAINBOW'].includes(result.visualizerColorMode)) result.visualizerColorMode = 'ACCENT';
+    if (!['BELOW_COVER', 'BEHIND_COVER', 'FULL_BACKGROUND', 'AROUND_COVER'].includes(result.visualizerPlacement)) result.visualizerPlacement = 'BELOW_COVER';
+    const finite = (value, fallback, min, max) => Math.max(min, Math.min(max, Number.isFinite(Number(value)) ? Number(value) : fallback));
+    result.visualizerHeightDp = Math.round(finite(result.visualizerHeightDp, 84, 36, 220));
+    result.visualizerGlowIntensity = finite(result.visualizerGlowIntensity, 0.65, 0, 1);
+    result.visualizerBarGapDp = finite(result.visualizerBarGapDp, 2.4, 0, 8);
+    if (typeof result.visualizerMirrorReflection !== 'boolean') result.visualizerMirrorReflection = true;
+    if (typeof result.visualizerSymmetric !== 'boolean') result.visualizerSymmetric = false;
+    if (typeof result.visualizerPeakCaps !== 'boolean') result.visualizerPeakCaps = true;
+    if (typeof result.visualizerAutoGain !== 'boolean') result.visualizerAutoGain = true;
     if (typeof result.visualizerCustomColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(result.visualizerCustomColor)) result.visualizerCustomColor = '#1ed760';
     if (!Array.isArray(result.visualizerPalette)) result.visualizerPalette = ['#1ed760', '#ff5500', '#1db954', '#fa243c', '#ffcc00', '#a238ff', '#ffffff', '#00d1ff', '#ff4fa3', '#7cff6b', '#8b8bff', '#ff9f43'];
     result.visualizerPalette = result.visualizerPalette.filter((color) => typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)).slice(0, 24);
