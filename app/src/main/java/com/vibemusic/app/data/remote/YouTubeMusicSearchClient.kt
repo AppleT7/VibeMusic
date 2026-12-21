@@ -676,15 +676,17 @@ class YouTubeMusicSearchClient {
                     Log.w("MusicVideo", "Rejected audio candidate ${cand.clientName} for $videoId")
                 }
             }
-            if (out.isNotEmpty()) break
+            if (out.size >= limit) break
         }
-        if (out.isEmpty()) {
+        // A force-refresh requested for download fallback should keep filling the list
+        // across clients instead of stopping after the first playable URL.
+        if (out.size < limit) {
             val piped = withTimeoutOrNull(3500L) { resolveAudioStreamsPiped(videoId) }.orEmpty()
             for (cand in piped) {
+                if (out.size >= limit) break
                 if (!seen.add(cand.url)) continue
                 if (probeVideoStreamPlayable(cand.url, cand.userAgent)) {
                     out += cand
-                    if (out.size >= limit) break
                 }
             }
         }
