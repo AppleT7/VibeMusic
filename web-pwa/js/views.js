@@ -111,6 +111,8 @@
         '</div><h1>Что звучит?</h1></div>';
     } else if (config.headerStyle === 'YANDEX_MINIMAL') {
       header = '<div class="home-header home-header--yandex"><div class="home-eyebrow">ВАША МУЗЫКА</div><h1>Музыка по настроению</h1></div>';
+    } else if (config.headerStyle === 'MINIMAL') {
+      header = '<div class="home-header home-header--minimal"><h1>Музыка</h1></div>';
     } else {
       header = '<div class="home-header home-header--vibe"><div class="home-eyebrow">VIBEMUSIC</div><h1>' + greeting + '</h1><p>Музыка, к которой хочется возвращаться.</p></div>';
     }
@@ -180,7 +182,7 @@
       : '<div class="empty"><div class="big">🎧</div><div>Чарты загрузятся при подключении к сети.</div></div>'));
 
     const sections = {
-      WAVE: () => section('WAVE', 'Моя волна', wave, 'home-section--wave'),
+      WAVE: () => section('WAVE', config.waveStyle === 'YANDEX_HERO' ? '' : 'Моя волна', wave, 'home-section--wave'),
       SHORTCUTS: () => section('SHORTCUTS', 'Быстрый доступ', shortcuts, 'home-section--shortcuts'),
       MIXES: () => section('MIXES', 'Миксы дня', mixes, 'home-section--mixes'),
       RECENT: () => section('RECENT', 'Недавно слушали', recent, 'home-section--recent'),
