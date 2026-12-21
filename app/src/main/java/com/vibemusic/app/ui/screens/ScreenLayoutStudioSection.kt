@@ -14,6 +14,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.collectAsState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,6 +27,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.vibemusic.app.data.prefs.LayoutDensity
+import com.vibemusic.app.data.prefs.LayoutCardStyle
+import com.vibemusic.app.data.prefs.LayoutHeaderStyle
+import com.vibemusic.app.data.prefs.LayoutNavigationStyle
 import com.vibemusic.app.data.prefs.LayoutScreen
 import com.vibemusic.app.data.prefs.ScreenLayoutCatalog
 import com.vibemusic.app.data.prefs.ScreenLayoutConfig
@@ -34,11 +39,10 @@ import com.vibemusic.app.data.prefs.ScreenLayoutPreferences
 fun ScreenLayoutStudioSection() {
     val context = LocalContext.current
     val store = remember(context) { ScreenLayoutPreferences(context) }
-    var config by remember { mutableStateOf(store.load()) }
+    val config by store.config.collectAsState()
     var selectedScreen by remember { mutableStateOf(LayoutScreen.HOME) }
     fun update(next: ScreenLayoutConfig) {
-        config = next.normalized()
-        store.save(config)
+        store.save(next.normalized())
     }
 
     Card(
@@ -63,6 +67,53 @@ fun ScreenLayoutStudioSection() {
                         selected = config.density == density,
                         onClick = { update(config.copy(density = density, presetId = "custom")) },
                         label = { Text(when (density) { LayoutDensity.COMFORTABLE -> "Свободно"; LayoutDensity.STANDARD -> "Обычно"; LayoutDensity.COMPACT -> "Плотно" }) }
+                    )
+                }
+            }
+            Text("Вид карточек", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LayoutCardStyle.values().forEach { style ->
+                    FilterChip(
+                        selected = config.cardStyle == style,
+                        onClick = { update(config.copy(presetId = "custom", cardStyle = style)) },
+                        label = { Text(when (style) {
+                            LayoutCardStyle.ORIGINAL -> "Оригинал"
+                            LayoutCardStyle.FLAT -> "Плоские"
+                            LayoutCardStyle.ROUNDED -> "Скруглённые"
+                            LayoutCardStyle.COMPACT -> "Компактные"
+                            LayoutCardStyle.COVER_FIRST -> "Обложки"
+                        }) }
+                    )
+                }
+            }
+            Text("Стиль шапки", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LayoutHeaderStyle.values().forEach { style ->
+                    FilterChip(
+                        selected = config.headerStyle == style,
+                        onClick = { update(config.copy(presetId = "custom", headerStyle = style)) },
+                        label = { Text(when (style) {
+                            LayoutHeaderStyle.LARGE -> "Крупная"
+                            LayoutHeaderStyle.COMPACT -> "Компактная"
+                            LayoutHeaderStyle.CENTERED -> "По центру"
+                            LayoutHeaderStyle.MINIMAL -> "Минимальная"
+                        }) }
+                    )
+                }
+            }
+            Text("Нижняя панель", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LayoutNavigationStyle.values().forEach { style ->
+                    FilterChip(
+                        selected = config.navigationStyle == style,
+                        onClick = { update(config.copy(presetId = "custom", navigationStyle = style)) },
+                        label = { Text(when (style) {
+                            LayoutNavigationStyle.LABELS_AND_ICONS -> "Иконки и подписи"
+                            LayoutNavigationStyle.ICONS_ONLY -> "Только иконки"
+                            LayoutNavigationStyle.PILL -> "Плашка"
+                            LayoutNavigationStyle.FLOATING -> "Плавающая"
+                            LayoutNavigationStyle.RAIL -> "Боковая"
+                        }) }
                     )
                 }
             }
