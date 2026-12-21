@@ -19,6 +19,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
@@ -45,6 +54,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vibemusic.app.data.prefs.LayoutCardStyle
+import com.vibemusic.app.data.prefs.LayoutAction
+import com.vibemusic.app.data.prefs.LayoutActionCommand
 import com.vibemusic.app.data.prefs.LayoutDensity
 import com.vibemusic.app.data.prefs.LayoutScreen
 import com.vibemusic.app.data.prefs.isSectionVisible
@@ -68,6 +79,8 @@ fun MiniPlayer(
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
+    customActions: List<LayoutAction> = emptyList(),
+    onCustomAction: (LayoutActionCommand) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val track = state.currentTrack ?: return
@@ -308,6 +321,33 @@ fun MiniPlayer(
                                     tint = SpotifyTextPrimary,
                                     modifier = Modifier.size(22.dp)
                                 )
+                            }
+                        }
+                        "custom_actions" -> {
+                            Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                                customActions.filter { it.enabled }.forEach { action ->
+                                    val image = when (action.command) {
+                                        LayoutActionCommand.TOGGLE_FAVORITE -> if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder
+                                        LayoutActionCommand.SHUFFLE_LIBRARY -> Icons.Default.Shuffle
+                                        LayoutActionCommand.NEXT_TRACK -> Icons.Default.SkipNext
+                                        LayoutActionCommand.PREVIOUS_TRACK -> Icons.Default.SkipPrevious
+                                        LayoutActionCommand.OPEN_HOME -> Icons.Default.Home
+                                        LayoutActionCommand.OPEN_SEARCH -> Icons.Default.Search
+                                        LayoutActionCommand.OPEN_LIBRARY -> Icons.Default.LibraryMusic
+                                        LayoutActionCommand.OPEN_PLAYER -> Icons.Default.PlayCircle
+                                        LayoutActionCommand.OPEN_EQUALIZER -> Icons.Default.GraphicEq
+                                        LayoutActionCommand.OPEN_AUDIO_OUTPUT -> Icons.Default.Headphones
+                                        LayoutActionCommand.OPEN_SLEEP_TIMER -> Icons.Default.Timer
+                                    }
+                                    IconButton(onClick = { onCustomAction(action.command) }, modifier = Modifier.size(32.dp)) {
+                                        Icon(
+                                            imageVector = image,
+                                            contentDescription = action.title,
+                                            tint = if (action.command == LayoutActionCommand.TOGGLE_FAVORITE && isFavorite) SpotifyGreen else SpotifyTextSecondary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
