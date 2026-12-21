@@ -49,6 +49,7 @@ fun main() {
                 runCatching { Runtime.getRuntime().removeShutdownHook(shutdownHook) }
                 controller.stopGoogleOAuthServer()
                 controller.cancelSleepTimer()
+                controller.ambientMixer.release()
                 controller.cleanupStreamCache()
                 controller.audio.release()
             }

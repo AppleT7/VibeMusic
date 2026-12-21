@@ -311,19 +311,45 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
                     }
                 }
                 com.vibemusic.desktop.core.DesktopHomeSection.MIXES -> {
+                    val dailyMixes = remember(c.library.size, c.collection.favorites.size, c.collection.history.size, c.chartList.size) {
+                        c.dailyMixes()
+                    }
                     GlassCard(pal, Modifier.fillMaxWidth(), cardRadius) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SectionTitle("Миксы дня", pal)
-                            if (c.collection.playlists.isEmpty()) {
-                                Text("Создайте плейлисты в разделе «Моя музыка», чтобы они появились здесь.", color = pal.textColor.copy(alpha = 0.58f), fontSize = 12.sp)
+                            if (dailyMixes.isEmpty() && c.collection.playlists.isEmpty()) {
+                                Text("Послушайте треки или добавьте папку с музыкой — миксы соберутся автоматически.", color = pal.textColor.copy(alpha = 0.58f), fontSize = 12.sp)
                             } else {
+                                if (dailyMixes.isNotEmpty()) {
+                                    Row(
+                                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        dailyMixes.forEach { mix ->
+                                            Column(
+                                                modifier = Modifier
+                                                    .width(205.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(Color(mix.accentHex).copy(alpha = 0.14f))
+                                                    .border(1.dp, Color(mix.accentHex).copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                                    .clickable { c.playDailyMix(mix) }
+                                                    .padding(14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(mix.title, color = pal.textColor, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(mix.subtitle, color = pal.textColor.copy(alpha = 0.68f), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                ActionButton("▶ Слушать", pal, primary = true) { c.playDailyMix(mix) }
+                                            }
+                                        }
+                                    }
+                                }
                                 c.collection.playlists.take(6).forEach { playlist ->
                                     Row(Modifier.fillMaxWidth().clickable { playlist.tracks.firstOrNull()?.let(c::playSavedTrack) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Artwork(playlist.tracks.firstOrNull()?.artworkSource, 46.dp, pal = pal, cornerRadius = 8.dp)
                                         Spacer(Modifier.width(10.dp))
                                         Column(Modifier.weight(1f)) {
                                             Text(playlist.name, color = pal.textColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                            Text("Треков: ${playlist.tracks.size}", color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp)
+                                            Text("Плейлист • ${playlist.tracks.size} треков", color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp)
                                         }
                                         ActionButton("Слушать", pal) { playlist.tracks.firstOrNull()?.let(c::playSavedTrack) }
                                     }
@@ -717,7 +743,7 @@ private fun OnlineRow(
                     ActionButton("В очередь", pal) { c.enqueueOnlineTrack(track) }
                     ActionButton("В плейлист", pal) { showPlaylistPicker = true }
                     if (!track.webpageUrl.isNullOrBlank()) ActionButton("Источник", pal) { c.openSource(track) }
-                    if (track.canDownload) ActionButton("Скачать", pal) { c.downloadOnline(track) }
+                    ActionButton("Скачать", pal) { c.downloadOnline(track) }
                 }
             }
         }
@@ -754,7 +780,7 @@ private fun OnlineRow(
                     ActionButton("Источник", pal) { c.openSource(track) }
                     Spacer(Modifier.width(6.dp))
                 }
-                if (track.canDownload) ActionButton("Скачать", pal) { c.downloadOnline(track) }
+                ActionButton("Скачать", pal) { c.downloadOnline(track) }
             }
         }
     }
@@ -790,6 +816,11 @@ private fun OnlineRow(
 fun LibraryScreen(c: AppController, pal: VibePalette) {
     val style = DesktopSearchLibraryStyleMapper.from(pal.preset)
     var filter by remember { mutableStateOf("") }
+    var editingTrack by remember { mutableStateOf<com.vibemusic.desktop.core.LocalTrack?>(null) }
+    var editTitle by remember { mutableStateOf("") }
+    var editArtist by remember { mutableStateOf("") }
+    var editAlbum by remember { mutableStateOf("") }
+    var showDuplicates by remember { mutableStateOf(false) }
     val filtered = remember(c.library, filter) {
         if (filter.isBlank()) c.library
         else c.library.filter {
@@ -821,6 +852,7 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
                 c.pickAndScanFolder { chooseDirectoryDialog() }
             }
             ActionButton("Импортировать файлы", pal) { c.importAudioFiles(chooseAudioFilesDialog()) }
+            ActionButton("Найти дубликаты", pal, enabled = c.library.size >= 2) { showDuplicates = true }
             ActionButton("Обновить", pal) { c.scanLibrary() }
             if (c.settings.musicFolders.isNotEmpty()) {
                 ActionButton("Очистить папки", pal) {
@@ -904,6 +936,13 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
                             }
                             if (track.durationMs > 0) Text(formatMs(track.durationMs), color = pal.textColor.copy(alpha = 0.5f), fontSize = 12.sp)
                             Spacer(Modifier.width(8.dp))
+                            ActionButton("Теги", pal) {
+                                editingTrack = track
+                                editTitle = track.title
+                                editArtist = track.artist
+                                editAlbum = track.album
+                            }
+                            Spacer(Modifier.width(6.dp))
                             ActionButton(if (c.isFavorite(track.id)) "♥" else "♡", pal) { c.toggleFavorite(track) }
                             Spacer(Modifier.width(6.dp))
                             Icon(Icons.Default.PlayArrow, null, tint = pal.accentColor, modifier = Modifier.size(24.dp))
@@ -912,6 +951,69 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
                 }
             }
         }
+    }
+
+    editingTrack?.let { target ->
+        AlertDialog(
+            onDismissRequest = { editingTrack = null },
+            containerColor = pal.cardColor,
+            titleContentColor = pal.textColor,
+            textContentColor = pal.textColor,
+            title = { Text("Редактировать теги") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = editTitle, onValueChange = { editTitle = it }, label = { Text("Название") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = editArtist, onValueChange = { editArtist = it }, label = { Text("Исполнитель") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = editAlbum, onValueChange = { editAlbum = it }, label = { Text("Альбом") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    c.editLocalTrackMetadata(target, editTitle, editArtist, editAlbum)
+                    editingTrack = null
+                }) { Text("Сохранить", color = pal.accentColor, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { editingTrack = null }) { Text("Отмена") } }
+        )
+    }
+
+    if (showDuplicates) {
+        val groups = remember(c.library) { c.findLocalDuplicates() }
+        AlertDialog(
+            onDismissRequest = { showDuplicates = false },
+            containerColor = pal.cardColor,
+            titleContentColor = pal.textColor,
+            textContentColor = pal.textColor,
+            title = { Text("Поиск дубликатов") },
+            text = {
+                if (groups.isEmpty()) {
+                    Text("Дубликаты не найдены.", color = pal.textColor.copy(alpha = 0.72f))
+                } else {
+                    Column(Modifier.width(520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Найдено групп: ${groups.size}", color = pal.accentColor, fontSize = 12.sp)
+                        groups.forEach { group ->
+                            Column(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(pal.surfaceColor).padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text("${group.first().artist} — ${group.first().title}", color = pal.textColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                group.forEachIndexed { idx, tr ->
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(java.io.File(tr.path).name, color = pal.textColor.copy(alpha = 0.7f), fontSize = 11.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (idx > 0) {
+                                            ActionButton("Удалить копию", pal) { c.deleteLocalTrackFile(tr) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDuplicates = false }) { Text("Закрыть", color = pal.accentColor) }
+            }
+        )
     }
 }
 

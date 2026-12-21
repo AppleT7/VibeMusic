@@ -24,6 +24,7 @@ data class DesktopSettings(
     val visualizer: String = VisualizerStyle.BARS.name,
     val visualizerStudioJson: String = "",
     val visualizerPresetsJson: String = "",
+    val savedThemePresetsJson: String = "",
     val seekbar: String = SeekbarStyle.SLIDER.name,
     val dockActions: List<String> = listOf("LYRICS", "SPEED", "EQUALIZER", "OUTPUT", "SLEEP", "MORE"),
     val hudLayoutsJson: String = "",

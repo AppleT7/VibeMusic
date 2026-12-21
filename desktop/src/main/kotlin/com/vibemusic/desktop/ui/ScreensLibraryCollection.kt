@@ -106,9 +106,14 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                     Column(Modifier.width(270.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                             SectionTitle("Мои плейлисты", pal)
-                            ActionButton("+ Создать", pal, primary = true) {
-                                playlistName = ""
-                                showCreatePlaylist = true
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                ActionButton("Импорт", pal) {
+                                    chooseFileDialog("Импортировать плейлист .m3u8", listOf("m3u8", "m3u"))?.let(c::importPlaylistM3u8)
+                                }
+                                ActionButton("+ Создать", pal, primary = true) {
+                                    playlistName = ""
+                                    showCreatePlaylist = true
+                                }
                             }
                         }
                         if (c.collection.playlists.isEmpty()) {
@@ -146,6 +151,12 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                                 }
                                 Spacer(Modifier.width(6.dp))
                                 ActionButton("+ Добавить треки", pal, primary = true) { showAddTrack = true }
+                                Spacer(Modifier.width(6.dp))
+                                ActionButton("Экспорт .m3u8", pal, enabled = selected.tracks.isNotEmpty()) {
+                                    val dir = java.io.File(c.settings.downloadDir.ifBlank { System.getProperty("user.home") }).apply { mkdirs() }
+                                    val safeName = selected.name.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(60).ifBlank { "playlist" }
+                                    c.exportPlaylistM3u8(selected, java.io.File(dir, "$safeName.m3u8"))
+                                }
                                 Spacer(Modifier.width(6.dp))
                                 ActionButton("Удалить плейлист", pal) {
                                     c.deletePlaylist(selected.id)

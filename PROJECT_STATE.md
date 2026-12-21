@@ -1,6 +1,6 @@
 # VibeMusic — Project State
 
-Updated: 2026-12-21
+Updated: 2026-12-22
 Canonical version: `1.3.0` (`release-version.txt`, releasing `v1.3.0` via `release.yml`)
 Repository: `AppleT7/VibeMusic` (`main`)
 
@@ -62,6 +62,17 @@ Repository: `AppleT7/VibeMusic` (`main`)
 - **PRs #49, #50, #51 Merged (2026-12-21):**
   - **PR #51 (Desktop):** 6 platform 1-to-1 Home layouts, reorderable Home constructor, Search/Library preset styling, and `DesktopWaveFilterPolicy` (all 7 Desktop Gradle test suites passed).
   - **PR #50 + PR #49 Unified (Web/PWA):** `home-layout.js`, `wave-engine.js`, `listening-tools.js` merged cleanly and unified into a single Android-grade Home screen (removed old landing/jargon text `"Гость • PWA-плеер"` / `"HUD-темы VM2:"`, added topbar Wrapped/Ambient/Themes glass buttons, lush 2×2 tiles, Spotify 2×3 cover grid, SoundCloud waveform feed, Apple 204×248 showcase, horizontal cover carousels, and unified live My Wave hero + Daily Mixes; bumped SW cache to `vibemusic-pwa-v1.3.22`; 20/20 `run_fast_checks.py` including 19 PWA test files passed).
+- **Web/PWA Full-Track Playback & Offline Downloads (`7ef0234`, 2026-12-22):**
+  - `web-pwa/js/music.js`: `VM.resolveStream` now upgrades 30s iTunes previews (`isPreview` / `audio-ssl.itunes.apple.com`) to full unencrypted SoundCloud HLS streams; added `fetchHlsAudioBlob` (parallel batch segment assembly with progress callback), hardened `attachHlsAudio` (don't bypass MSE on Android Chrome `canPlayType('maybe')`, auto-fallback to full-track Blob before iTunes preview), added `VM.downloadTrackBlob` & `VM.triggerBrowserDownload`. Live SoundCloud test verified full `145.1s` AAC `m4a` (`2.93 MB`, `ffprobe` valid).
+  - `web-pwa/js/local-media.js`, `views.js`, `collection-view.js`, `app.js`: added `saveBlobTrack` / `getBlobById` in IndexedDB with artwork/album/`sourceTrackId` metadata and always-available offline save / file download buttons on Search, Charts, Community, Player, HUD Player, and local files list. Bumped SW cache to `vibemusic-pwa-v1.3.26`. All 20/20 `run_fast_checks.py` passed.
+- **Desktop Full 1-to-1 Android Parity Wave (2026-12-22):**
+  - **Vibe Wrapped Statistics (`DesktopStats.kt`, `ScreensStats.kt`):** Period filters (`7 дней`, `30 дней`, `Год`, `Всё время`), 4 KPI cards, 24-hour activity Canvas bar chart, deduplicated Top Artists (`splitArtists` splits `,`, `&`, `feat.`, `ft.`, `x`/`×`, `и`), Top Tracks with 1-click play.
+  - **Daily Mixes (`DesktopDailyMixGenerator.kt`):** Up to 4 personalized daily mixes (`Микс дня #1`, `Любимые голоса`, `Свежие открытия`, `Настроение дня`) rendered on Desktop Home `MIXES`.
+  - **Procedural Ambient Mixer (`DesktopAmbientMixer.kt`):** Pure Java `javax.sound.sampled` stereo synthesizer (`Дождь`, `Винил`, `Камин`, `Ночной ветер`) with graceful headless no-op, accessible from TopBar and Player.
+  - **Saved User Theme Presets (`DesktopSavedThemePresets.kt`):** `"Мои оформления"` CRUD (Save/Apply/Rename/Duplicate/Delete, up to 24 presets with VM2 + Home layout + Visualizer Studio snapshot) inside existing Themes card.
+  - **Upgraded Player & Dock Constructor (`ScreensPlayer.kt`, `ScreensAccountSettings.kt`):** Seekbar slider, shuffle/prev/play/next/repeat, `pal.buttonScale`, customizable `pal.dockActions` toggle chips, inline lyrics panel, inline queue list, Ambient & Download actions.
+  - **Offline Downloads & Library Tools (`DesktopAudioTools.kt`, `AppController.kt`, `ScreensBrowse.kt`, `ScreensLibraryCollection.kt`):** Always-available `downloadOnline` / `downloadCurrentTrack` using `yt-dlp` / direct stream into `downloadDir` with auto-rescan; `DesktopM3uCodec` (`.m3u8` import/export), `DesktopDuplicateFinder` (duplicate review/delete dialog), `DesktopTagEditor` (in-place `jaudiotagger` metadata editor).
+  - **Tests:** Added `DesktopStatsAndMixTest.kt` (`statsAndMixTest`) and `DesktopParityToolsTest.kt` (`desktopParityToolsTest`); all 9 Desktop Gradle test suites passed (`BUILD SUCCESSFUL`).
 - **Production rate-limit migration:** `increment_community_track_play(uuid)` rate-limiting is verified on staging but not yet deployed to production (`docs/community-play-rate-limit.md`).
 - **Two-device acceptance tests:** Staging library sync tests (offline replay, tombstones, conflict recovery, account switching) still need live execution with 2 test accounts/devices (`docs/staging-library-sync-setup.md`).
 - **Live auth verification:** Verify Google OAuth and post-login social/chat/stats flows on real devices.

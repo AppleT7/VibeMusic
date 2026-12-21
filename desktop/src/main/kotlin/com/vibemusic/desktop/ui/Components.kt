@@ -288,6 +288,7 @@ private val navItems = listOf(
     NavItem("search", "Поиск и загрузка", Icons.Default.Search),
     NavItem("library", "Библиотека", Icons.Default.LibraryMusic),
     NavItem("collection", "Моя музыка", Icons.Default.LibraryMusic),
+    NavItem("stats", "Статистика", Icons.Default.BarChart),
     NavItem("community", "Сообщество", Icons.Default.Cloud),
     NavItem("social", "Друзья и чат", Icons.Default.Groups),
     NavItem("account", "Аккаунт", Icons.Default.AccountCircle),
@@ -423,6 +424,12 @@ fun TopBar(controller: AppController, pal: VibePalette, title: String) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            val ambientActive = controller.ambientVolumes.values.any { it > 0.01f }
+            ActionButton(
+                if (ambientActive) "Звуки ●" else "Звуки",
+                pal,
+                primary = ambientActive
+            ) { controller.showAmbientDialog = true }
             val s = controller.session
             if (s != null) {
                 PillBadge("${s.publicId} • ${s.role}", pal.accentColor)

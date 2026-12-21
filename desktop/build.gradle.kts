@@ -303,8 +303,26 @@ tasks.register<JavaExec>("searchLibraryStyleTest") {
     mainClass.set("com.vibemusic.desktop.core.DesktopSearchLibraryStyleTestKt")
 }
 
+tasks.register<JavaExec>("statsAndMixTest") {
+    group = "verification"
+    description = "Проверяет статистику Wrapped, дедупликацию артистов и генератор миксов дня"
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.vibemusic.desktop.core.DesktopStatsAndMixTestKt")
+}
+
+tasks.register<JavaExec>("desktopParityToolsTest") {
+    group = "verification"
+    description = "Проверяет сохранённые оформления, M3U8, поиск дубликатов и генератор фоновых звуков"
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.vibemusic.desktop.core.DesktopParityToolsTestKt")
+}
+
 tasks.named("collectionTest") {
     dependsOn(tasks.named("homeLayoutTest"))
     dependsOn(tasks.named("waveFilterTest"))
     dependsOn(tasks.named("searchLibraryStyleTest"))
+    dependsOn(tasks.named("statsAndMixTest"))
+    dependsOn(tasks.named("desktopParityToolsTest"))
 }

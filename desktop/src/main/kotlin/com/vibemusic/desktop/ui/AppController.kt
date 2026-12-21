@@ -3,6 +3,8 @@ package com.vibemusic.desktop.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.vibemusic.desktop.audio.AmbientSound
+import com.vibemusic.desktop.audio.DesktopAmbientMixer
 import com.vibemusic.desktop.audio.DesktopAudioEngine
 import com.vibemusic.desktop.audio.cleanupPreviousPreparedFile
 import com.vibemusic.desktop.audio.deleteStreamCacheFile
@@ -27,8 +29,15 @@ import com.vibemusic.desktop.core.DesktopSyncMutation
 import com.vibemusic.desktop.core.DesktopSyncTrackSnapshot
 import com.vibemusic.desktop.core.DesktopPlaylist
 import com.vibemusic.desktop.core.DesktopTrackRecord
+import com.vibemusic.desktop.core.DesktopDailyMix
+import com.vibemusic.desktop.core.DesktopDailyMixGenerator
+import com.vibemusic.desktop.core.DesktopDuplicateFinder
 import com.vibemusic.desktop.core.DesktopHomeLayoutConfig
 import com.vibemusic.desktop.core.DesktopHomeLayoutPresets
+import com.vibemusic.desktop.core.DesktopM3uCodec
+import com.vibemusic.desktop.core.DesktopSavedThemePreset
+import com.vibemusic.desktop.core.DesktopSavedThemePresetStore
+import com.vibemusic.desktop.core.DesktopTagEditor
 import com.vibemusic.desktop.core.DesktopWaveFilterPolicy
 import com.vibemusic.desktop.core.DesktopWaveMood
 import com.vibemusic.desktop.core.DesktopWaveCharacter
@@ -130,6 +139,9 @@ class AppController {
     val lyrics = LyricsClient()
     val ytdlp = YtDlpService()
     val audio = DesktopAudioEngine()
+    val ambientMixer = DesktopAmbientMixer()
+    var ambientVolumes by mutableStateOf(AmbientSound.entries.associateWith { 0f })
+    var showAmbientDialog by mutableStateOf(false)
     val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main + CoroutineExceptionHandler { _, throwable ->
             notify("Ошибка: ${throwable.message ?: throwable.javaClass.simpleName}", true)
@@ -661,6 +673,192 @@ class AppController {
         val next = StudioVisualizerPresetStore.delete(visualizerPresets, id)
         updateSettings { it.copy(visualizerPresetsJson = StudioVisualizerPresetStore.encode(next)) }
         notify("Пресет визуализатора удалён")
+    }
+
+    val savedThemePresets: List<DesktopSavedThemePreset>
+        get() = DesktopSavedThemePresetStore.parse(settings.savedThemePresetsJson)
+
+    fun saveCurrentThemePreset(name: String) {
+        val vm2 = exportVm2(name)
+        val next = DesktopSavedThemePresetStore.save(
+            presets = savedThemePresets,
+            name = name,
+            vm2Code = vm2,
+            homeLayoutConfig = settings.homeLayoutConfig,
+            visualizerStudioJson = settings.visualizerStudioJson
+        )
+        updateSettings { it.copy(savedThemePresetsJson = DesktopSavedThemePresetStore.encode(next)) }
+        notify("Оформление сохранено")
+    }
+
+    fun applySavedThemePreset(preset: DesktopSavedThemePreset) {
+        Vm2ThemeCodec.decode(preset.vm2Code).onSuccess { p ->
+            settings = prefs.applyPalette(p)
+            updateSettings { cur ->
+                cur.copy(
+                    homeLayoutConfig = preset.homeLayoutConfig.ifBlank { cur.homeLayoutConfig },
+                    visualizerStudioJson = preset.visualizerStudioJson.ifBlank { cur.visualizerStudioJson }
+                )
+            }
+            notify("Оформление применено: ${preset.name}")
+        }.onFailure { notify(it.message ?: "Не удалось применить оформление", true) }
+    }
+
+    fun renameSavedThemePreset(id: String, newName: String) {
+        val next = DesktopSavedThemePresetStore.rename(savedThemePresets, id, newName)
+        updateSettings { it.copy(savedThemePresetsJson = DesktopSavedThemePresetStore.encode(next)) }
+    }
+
+    fun duplicateSavedThemePreset(id: String) {
+        val next = DesktopSavedThemePresetStore.duplicate(savedThemePresets, id)
+        updateSettings { it.copy(savedThemePresetsJson = DesktopSavedThemePresetStore.encode(next)) }
+        notify("Создана копия оформления")
+    }
+
+    fun deleteSavedThemePreset(id: String) {
+        val next = DesktopSavedThemePresetStore.delete(savedThemePresets, id)
+        updateSettings { it.copy(savedThemePresetsJson = DesktopSavedThemePresetStore.encode(next)) }
+        notify("Оформление удалено")
+    }
+
+    fun updateDockActions(actions: List<String>) {
+        val cleaned = actions.distinct().ifEmpty { listOf("LYRICS", "SPEED", "EQUALIZER", "SLEEP") }
+        updateSettings { it.copy(dockActions = cleaned) }
+    }
+
+    fun setAmbientVolume(sound: AmbientSound, volume: Float) {
+        val clamped = volume.coerceIn(0f, 1f)
+        ambientMixer.setVolume(sound, clamped)
+        ambientVolumes = ambientVolumes.toMutableMap().apply { put(sound, clamped) }
+    }
+
+    fun stopAllAmbient() {
+        ambientMixer.stopAll()
+        ambientVolumes = AmbientSound.entries.associateWith { 0f }
+    }
+
+    fun dailyMixes(): List<DesktopDailyMix> = DesktopDailyMixGenerator.generate(
+        library = library,
+        favorites = collection.favorites,
+        history = collection.history,
+        charts = chartList
+    )
+
+    fun playDailyMix(mix: DesktopDailyMix) {
+        if (mix.tracks.isEmpty()) {
+            notify("В этом миксе пока нет треков", true)
+            return
+        }
+        queue = mix.tracks
+        queueIndex = 0
+        startItem(mix.tracks.first())
+    }
+
+    fun exportPlaylistM3u8(playlist: DesktopPlaylist, targetFile: File) {
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val content = DesktopM3uCodec.exportM3u8(playlist.name, playlist.tracks)
+                    targetFile.parentFile?.mkdirs()
+                    targetFile.writeText(content, StandardCharsets.UTF_8)
+                }
+            }.onSuccess {
+                notify("Плейлист экспортирован: ${targetFile.name}")
+            }.onFailure {
+                notify("Ошибка экспорта: ${it.message}", true)
+            }
+        }
+    }
+
+    fun importPlaylistM3u8(sourceFile: File) {
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val raw = sourceFile.readText(StandardCharsets.UTF_8)
+                    DesktopM3uCodec.importM3u8(raw, sourceFile.nameWithoutExtension)
+                }
+            }.onSuccess { imported ->
+                if (imported.tracks.isEmpty()) {
+                    notify("В файле нет треков для импорта", true)
+                    return@onSuccess
+                }
+                val mutation = DesktopSyncMutation(
+                    entityType = "playlist",
+                    operation = "upsert",
+                    playlistId = imported.id,
+                    playlistName = imported.name
+                )
+                saveCollection(
+                    collection.copy(playlists = listOf(imported) + collection.playlists),
+                    listOf(mutation)
+                )
+                notify("Импортирован плейлист «${imported.name}» (${imported.tracks.size} треков)")
+            }.onFailure {
+                notify("Ошибка импорта: ${it.message}", true)
+            }
+        }
+    }
+
+    fun editLocalTrackMetadata(track: LocalTrack, title: String, artist: String, album: String) {
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                DesktopTagEditor.updateLocalTrackTags(File(track.path), title, artist, album)
+            }
+            result.onSuccess {
+                library = library.map {
+                    if (it.id == track.id) it.copy(
+                        title = title.trim().ifBlank { it.title },
+                        artist = artist.trim().ifBlank { it.artist },
+                        album = album.trim()
+                    ) else it
+                }
+                notify("Теги обновлены")
+            }.onFailure {
+                notify("Не удалось изменить теги: ${it.message}", true)
+            }
+        }
+    }
+
+    fun findLocalDuplicates(): List<List<LocalTrack>> = DesktopDuplicateFinder.findDuplicateGroups(library)
+
+    fun deleteLocalTrackFile(track: LocalTrack) {
+        scope.launch {
+            val deleted = withContext(Dispatchers.IO) {
+                runCatching { File(track.path).delete() }.getOrDefault(false)
+            }
+            if (deleted) {
+                library = library.filterNot { it.id == track.id }
+                notify("Файл удалён: ${File(track.path).name}")
+            } else {
+                notify("Не удалось удалить файл", true)
+            }
+        }
+    }
+
+    fun downloadCurrentTrack() {
+        val current = queue.getOrNull(queueIndex)
+        if (current == null) {
+            notify("Сейчас ничего не играет", true)
+            return
+        }
+        if (!current.localPath.isNullOrBlank() && File(current.localPath).isFile) {
+            notify("Трек уже сохранён на компьютере: ${File(current.localPath).name}")
+            return
+        }
+        downloadOnline(
+            OnlineTrack(
+                id = current.id,
+                title = current.title,
+                artist = current.artist,
+                artworkUrl = current.artworkUrl,
+                streamUrl = current.streamUrl,
+                durationMs = current.durationMs,
+                source = current.source,
+                webpageUrl = current.webpageUrl,
+                provider = current.provider,
+                providerTrackId = current.providerTrackId
+            )
+        )
     }
 
 
@@ -1700,35 +1898,47 @@ class AppController {
     }
 
     fun downloadOnline(track: OnlineTrack) {
-        if (track.provider == "youtube" || track.provider == "youtube_music" ||
-            track.source.startsWith("YouTube", ignoreCase = true)) {
-            notify("YouTube не разрешает стороннее скачивание аудио. Откройте трек в YouTube и используйте официальные возможности офлайн-доступа.", true)
+        val name = "${track.artist} - ${track.title}".trim()
+        val permitted = track.downloadUrl?.takeIf { track.canDownload && it.startsWith("https://") }
+        if (permitted != null) {
+            downloadDirect(permitted, name)
             return
         }
-        if (track.provider == "soundcloud") {
-            val permitted = track.downloadUrl?.takeIf { track.canDownload && it.startsWith("https://") }
-            if (permitted == null) {
-                notify("SoundCloud не разрешил скачивание этого трека. Откройте его на исходной площадке.", true)
-                return
-            }
-            downloadDirect(permitted, "${track.artist} - ${track.title}")
-            return
+        val directStream = track.streamUrl?.takeIf {
+            it.startsWith("http://") || it.startsWith("https://")
         }
-        val url = track.webpageUrl ?: track.streamUrl
-        if (url.isNullOrBlank() || track.provider == "itunes" || track.source.startsWith("iTunes")) {
-            notify("Этот источник предоставляет только превью или не разрешает скачивание.", true)
-            return
-        }
+        val pageUrl = track.webpageUrl?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
         scope.launch {
             notify("Скачиваю «${track.title}»…")
-            val dir = File(settings.downloadDir)
-            val format = "best"
-            ytdlp.downloadAudio(url, dir, format, "${track.artist} - ${track.title}")
-                .onSuccess { file ->
-                    notify("Сохранено: ${file.name}")
-                    scanLibrary()
+            val dir = File(settings.downloadDir).apply { mkdirs() }
+            val result = when {
+                pageUrl != null -> ytdlp.downloadAudio(pageUrl, dir, "best", name)
+                directStream != null && !directStream.contains(".m3u8", ignoreCase = true) -> {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            val req = Request.Builder().url(directStream).header("User-Agent", "VibeMusic/1.0").build()
+                            http.newCall(req).execute().use { resp ->
+                                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                                val ext = if (resp.request.url.encodedPath.endsWith(".m4a")) "m4a" else "mp3"
+                                val out = File(dir, name.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(80) + "." + ext)
+                                resp.body?.byteStream()?.use { input -> out.outputStream().use { input.copyTo(it) } }
+                                out
+                            }
+                        }
+                    }
                 }
-                .onFailure { notify("Загрузка: ${it.message}", true) }
+                else -> {
+                    val found = ytdlp.search(name, 1).getOrNull()?.firstOrNull()?.webpageUrl
+                    if (found.isNullOrBlank()) Result.failure(IllegalStateException("Не удалось найти источник для загрузки"))
+                    else ytdlp.downloadAudio(found, dir, "best", name)
+                }
+            }
+            result.onSuccess { file ->
+                notify("Сохранено: ${file.name}")
+                scanLibrary(silent = true)
+            }.onFailure {
+                notify("Загрузка: ${it.message}", true)
+            }
         }
     }
 

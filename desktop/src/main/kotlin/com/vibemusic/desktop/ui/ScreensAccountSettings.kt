@@ -799,6 +799,64 @@ fun CustomizationScreen(c: AppController, pal: VibePalette) {
                 }
 
                 Spacer(Modifier.height(14.dp))
+                SectionTitle("Мои оформления", pal)
+                var savedPresetName by remember { mutableStateOf("") }
+                var renamingPresetId by remember { mutableStateOf<String?>(null) }
+                var renamingPresetName by remember { mutableStateOf("") }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = savedPresetName,
+                        onValueChange = { savedPresetName = it },
+                        label = { Text("Название оформления") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ActionButton("Сохранить текущее", pal, primary = true) {
+                        c.saveCurrentThemePreset(savedPresetName.ifBlank { pal.preset.label })
+                        savedPresetName = ""
+                    }
+                }
+                val savedList = c.savedThemePresets
+                if (savedList.isEmpty()) {
+                    Text("Сохраните свои настройки цветов, раскладки главной и визуализатора.", color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp)
+                } else {
+                    savedList.forEach { preset ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (renamingPresetId == preset.id) {
+                                OutlinedTextField(
+                                    value = renamingPresetName,
+                                    onValueChange = { renamingPresetName = it },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ActionButton("ОК", pal, primary = true) {
+                                    c.renameSavedThemePreset(preset.id, renamingPresetName)
+                                    renamingPresetId = null
+                                }
+                                ActionButton("Отмена", pal) { renamingPresetId = null }
+                            } else {
+                                Text(preset.name, color = pal.textColor, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                ActionButton("Применить", pal, primary = true) { c.applySavedThemePreset(preset) }
+                                ActionButton("Имя", pal) {
+                                    renamingPresetId = preset.id
+                                    renamingPresetName = preset.name
+                                }
+                                ActionButton("Копия", pal) { c.duplicateSavedThemePreset(preset.id) }
+                                ActionButton("Удалить", pal) { c.deleteSavedThemePreset(preset.id) }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
                 SectionTitle("Конструктор главной страницы", pal)
                 Text(
                     "Выберите расположение элементов и настройте порядок восьми разделов.",
@@ -982,6 +1040,34 @@ fun CustomizationScreen(c: AppController, pal: VibePalette) {
                             selected = pal.seekbar == style,
                             onClick = { c.applyPalette(pal.copy(seekbar = style)) },
                             label = { Text(style.label) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("Кнопки плеера", color = pal.textColor.copy(alpha = 0.72f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                val availableDock = listOf(
+                    "LYRICS" to "Текст",
+                    "SPEED" to "Скорость",
+                    "EQUALIZER" to "Эквалайзер",
+                    "SLEEP" to "Таймер сна",
+                    "AMBIENT" to "Фоновые звуки",
+                    "DOWNLOAD" to "Скачать",
+                    "QUEUE" to "Очередь"
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    availableDock.forEach { (id, label) ->
+                        val enabled = id in pal.dockActions
+                        FilterChip(
+                            selected = enabled,
+                            onClick = {
+                                val next = if (enabled) pal.dockActions.filterNot { it == id } else pal.dockActions + id
+                                c.updateDockActions(next)
+                            },
+                            label = { Text(label) },
                             colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
                         )
                     }
