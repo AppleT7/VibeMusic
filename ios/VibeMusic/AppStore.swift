@@ -20,6 +20,13 @@ struct VMToast: Identifiable, Equatable {
     let isError: Bool
 }
 
+struct VMAppUpdate: Identifiable {
+    var id: String { version }
+    let version: String
+    let releaseNotes: String
+    let releaseURL: URL
+}
+
 enum AuthStep: Equatable {
     case login
     case register
@@ -44,6 +51,9 @@ final class AppStore: ObservableObject {
     @Published var theme: VMTheme = VMTheme.fromPreset("VIBEMUSIC")
     @Published var favorites: Set<String> = []
     @Published var toast: VMToast? = nil
+    @Published var availableAppUpdate: VMAppUpdate? = nil
+    @Published var isCheckingAppUpdate: Bool = false
+    @Published var appUpdateCheckMessage: String? = nil
 
     // Sleep timer is independent of the current track and can be changed or cancelled.
     @Published var sleepTimerMinutes: Int = 0
@@ -411,6 +421,74 @@ final class AppStore: ObservableObject {
         if isLoggedIn {
             Task { await restoreAuth() }
         }
+        Task { await checkForAppUpdate() }
+    }
+
+    // MARK: App updates
+
+    func checkForAppUpdate(showResult: Bool = false) async {
+        guard !isCheckingAppUpdate else { return }
+        isCheckingAppUpdate = true
+        defer { isCheckingAppUpdate = false }
+
+        do {
+            var request = URLRequest(url: URL(string: "https://api.github.com/repos/AppleT7/VibeMusic/releases/latest")!)
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            request.timeoutInterval = 12
+            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            request.setValue("VibeMusic-iOS", forHTTPHeaderField: "User-Agent")
+
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                throw URLError(.badServerResponse)
+            }
+            guard let release = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw URLError(.cannotParseResponse)
+            }
+            guard release["draft"] as? Bool != true, release["prerelease"] as? Bool != true else {
+                throw URLError(.cannotParseResponse)
+            }
+
+            let tag = (release["tag_name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let latestVersion = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+            guard Self.isNewerAppVersion(latestVersion, than: AppConfig.appVersion) else {
+                availableAppUpdate = nil
+                appUpdateCheckMessage = "Установлена последняя версия VibeMusic."
+                if showResult { showToast(appUpdateCheckMessage ?? "Обновлений нет") }
+                return
+            }
+
+            let releaseNotes = (release["body"] as? String ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            availableAppUpdate = VMAppUpdate(
+                version: latestVersion,
+                releaseNotes: String(releaseNotes.prefix(1200)),
+                releaseURL: AppConfig.latestReleaseURL
+            )
+            appUpdateCheckMessage = "Доступно обновление VibeMusic \(latestVersion)."
+            if showResult { showToast(appUpdateCheckMessage ?? "Доступно обновление") }
+        } catch {
+            appUpdateCheckMessage = "Не удалось проверить обновления. Проверьте подключение к интернету."
+            if showResult { showToast(appUpdateCheckMessage ?? "Ошибка проверки обновлений", isError: true) }
+        }
+    }
+
+    private static func isNewerAppVersion(_ candidate: String, than current: String) -> Bool {
+        func parts(_ value: String) -> [Int]? {
+            let components = value.split(separator: ".", omittingEmptySubsequences: false)
+            guard components.count == 3 else { return nil }
+            let values = components.compactMap { component -> Int? in
+                guard !component.isEmpty, component.allSatisfy(\.isNumber) else { return nil }
+                return Int(component)
+            }
+            return values.count == 3 ? values : nil
+        }
+
+        guard let next = parts(candidate), let installed = parts(current) else { return false }
+        for index in 0..<3 {
+            if next[index] != installed[index] { return next[index] > installed[index] }
+        }
+        return false
     }
 
     // MARK: Toast
