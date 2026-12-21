@@ -1046,6 +1046,13 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                 onPlayerButtonScaleChange = { vm.setPlayerButtonScale(it) },
                                 onPlayerSwipeRightNextChange = { vm.setPlayerSwipeRightNext(it) },
                                 onPlayerDockActionsChange = { vm.setPlayerDockActions(it) },
+                                savedUserPresets = vm.savedUserThemePresets.collectAsState().value,
+                                onSaveUserPreset = { vm.saveUserThemePreset(it) },
+                                onApplyUserPreset = { vm.applyUserThemePreset(it) },
+                                onRenameUserPreset = { id, name -> vm.renameUserThemePreset(id, name) },
+                                onDuplicateUserPreset = { vm.duplicateUserThemePreset(it) },
+                                onDeleteUserPreset = { vm.deleteUserThemePreset(it) },
+                                onExportUserPresetCode = { vm.exportUserThemePresetCode(it) },
                                 onNotify = { vm.showMessage(it) }
                             )
                         }

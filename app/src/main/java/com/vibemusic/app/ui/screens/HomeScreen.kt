@@ -306,6 +306,7 @@ fun HomeScreen(
             item {
                 val isApple = prefs.stylePreset == AppStylePreset.APPLE
                 val isSpotify = prefs.stylePreset == AppStylePreset.SPOTIFY
+                val isSoundCloud = prefs.stylePreset == AppStylePreset.SOUNDCLOUD
                 Column {
                     Row(
                         modifier = Modifier
@@ -373,6 +374,38 @@ fun HomeScreen(
                             }
                             VibeCircleGlassButton(onClick = onOpenSettings) {
                                 Icon(Icons.Default.Settings, contentDescription = "Настройки", tint = SpotifyTextPrimary, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+
+                    if (isSoundCloud) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .padding(bottom = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFFFF5500))
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text("Лента", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                            listOf("Волна" to onPlayMyWave, "Любимые" to onOpenFavorites, "Офлайн" to onOpenDownloaded).forEach { (lbl, action) ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0xFF222222))
+                                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(6.dp))
+                                        .clickable { action() }
+                                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                                ) {
+                                    Text(lbl, color = SpotifyTextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                     }
@@ -500,7 +533,8 @@ fun HomeScreen(
 
                 val isYandexShell = prefs.stylePreset == AppStylePreset.YANDEX
                 val isDeezerShell = prefs.stylePreset == AppStylePreset.DEEZER
-                val heroShape = RoundedCornerShape(if (isYandexShell) 28.dp else 24.dp)
+                val isSoundCloudShell = prefs.stylePreset == AppStylePreset.SOUNDCLOUD
+                val heroShape = RoundedCornerShape(if (isSoundCloudShell) 10.dp else if (isYandexShell) 28.dp else 24.dp)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -509,6 +543,7 @@ fun HomeScreen(
                         .clip(heroShape)
                         .background(
                             when {
+                                isSoundCloudShell -> Color(0xFF19120D)
                                 isYandexShell -> Color(0xFF1A140B)
                                 isDeezerShell -> Color(0xFF160B24)
                                 else -> Color(0xFF101916)

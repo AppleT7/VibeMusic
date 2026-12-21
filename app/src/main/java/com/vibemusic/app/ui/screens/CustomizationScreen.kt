@@ -63,6 +63,8 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,10 +93,14 @@ import com.vibemusic.app.data.prefs.NavBarStyle
 import com.vibemusic.app.data.prefs.PlayButtonStyle
 import com.vibemusic.app.data.prefs.PlayerDockAction
 import com.vibemusic.app.data.prefs.PlayerLayoutStyle
+import com.vibemusic.app.data.prefs.SavedUserThemePreset
 import com.vibemusic.app.data.prefs.SeekbarStyle
 import com.vibemusic.app.data.prefs.UserPreferencesState
 import com.vibemusic.app.data.prefs.VisualizerStyle
+import com.vibemusic.app.player.AudioVisualizerEngine
 import com.vibemusic.app.ui.components.HudEditorOverlay
+import com.vibemusic.app.ui.components.VisualizerStudioCard
+import com.vibemusic.app.ui.components.VisualizerStudioStore
 import com.vibemusic.app.ui.theme.SpotifyCard
 import com.vibemusic.app.ui.theme.SpotifyGreen
 import com.vibemusic.app.ui.theme.SpotifyTextPrimary
@@ -155,14 +161,29 @@ fun CustomizationScreen(
     onPlayerButtonScaleChange: (Float) -> Unit = {},
     onPlayerSwipeRightNextChange: (Boolean) -> Unit = {},
     onPlayerDockActionsChange: (List<PlayerDockAction>) -> Unit = {},
+    savedUserPresets: List<SavedUserThemePreset> = emptyList(),
+    onSaveUserPreset: (String) -> Unit = {},
+    onApplyUserPreset: (SavedUserThemePreset) -> Unit = {},
+    onRenameUserPreset: (String, String) -> Unit = { _, _ -> },
+    onDuplicateUserPreset: (String) -> Unit = {},
+    onDeleteUserPreset: (String) -> Unit = {},
+    onExportUserPresetCode: (String) -> String = { "" },
     onNotify: (String) -> Unit = {}
 ) {
     var colorTarget by remember { mutableStateOf(ColorTarget.ACCENT) }
     var showImportCodeDialog by remember { mutableStateOf(false) }
     var showHudEditor by remember { mutableStateOf(false) }
+    var showSaveUserPresetDialog by remember { mutableStateOf(false) }
+    var renameUserPresetTarget by remember { mutableStateOf<SavedUserThemePreset?>(null) }
     var themeProfileName by remember { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        VisualizerStudioStore.ensureLoaded(context, prefs.visualizerStyle)
+    }
+    val studioVisConfig by VisualizerStudioStore.config.collectAsState()
+    val studioVisPresets by VisualizerStudioStore.userPresets.collectAsState()
+    val studioVisBars = AudioVisualizerEngine.bars.collectAsState()
 
     val accentPresets = listOf(
         0xFF1ED760L, 0xFFA855F7L, 0xFF3B82F6L, 0xFFEF4444L,
@@ -212,11 +233,6 @@ fun CustomizationScreen(
                     Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(20.dp))
                     Text("Стилистика приложения", style = MaterialTheme.typography.titleMedium)
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Мгновенное переключение всей атмосферы, акцентов, плеера и геометрии:",
-                    style = MaterialTheme.typography.bodyMedium
-                )
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier
@@ -268,6 +284,89 @@ fun CustomizationScreen(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
+                        }
+                    }
+                }
+            }
+
+            // 0b. Saved User Theme Presets
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(prefs.cardCornerRadiusDp.dp))
+                    .background(SpotifyCard)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Мои пресеты", style = MaterialTheme.typography.titleMedium)
+                    Button(
+                        onClick = { showSaveUserPresetDialog = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Сохранить", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (savedUserPresets.isEmpty()) {
+                    Text(
+                        "Сохраните текущее оформление, чтобы переключаться в один тап.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SpotifyTextSecondary
+                    )
+                } else {
+                    savedUserPresets.forEach { preset ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.05f))
+                                .clickable { onApplyUserPreset(preset) }
+                                .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Box(Modifier.size(12.dp).clip(CircleShape).background(Color(preset.snapshot.accentColorHex)))
+                                Box(Modifier.size(12.dp).clip(CircleShape).background(Color(preset.snapshot.bgColorHex)).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape))
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = preset.name,
+                                color = SpotifyTextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = {
+                                    val code = onExportUserPresetCode(preset.id)
+                                    if (code.isNotBlank()) {
+                                        clipboard.setText(AnnotatedString(code))
+                                        onNotify("Код пресета скопирован")
+                                    }
+                                },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(Icons.Default.Share, contentDescription = "Поделиться", tint = SpotifyGreen, modifier = Modifier.size(16.dp))
+                            }
+                            IconButton(onClick = { renameUserPresetTarget = preset }, modifier = Modifier.size(30.dp)) {
+                                Icon(Icons.Default.Edit, contentDescription = "Переименовать", tint = SpotifyTextSecondary, modifier = Modifier.size(16.dp))
+                            }
+                            IconButton(onClick = { onDuplicateUserPreset(preset.id) }, modifier = Modifier.size(30.dp)) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = "Дублировать", tint = SpotifyTextSecondary, modifier = Modifier.size(16.dp))
+                            }
+                            IconButton(onClick = { onDeleteUserPreset(preset.id) }, modifier = Modifier.size(30.dp)) {
+                                Icon(Icons.Default.Close, contentDescription = "Удалить", tint = Color(0xFFFF7070), modifier = Modifier.size(16.dp))
+                            }
                         }
                     }
                 }
@@ -688,31 +787,7 @@ fun CustomizationScreen(
                 ) {
                     Icon(Icons.Default.Edit, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Редактор расположения (как HUD)", color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold)
-                }
-                if (prefs.playerLayout == PlayerLayoutStyle.CUSTOM_HUD) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "CUSTOM_HUD: 16 элементов, сетка и инспектор. Раскладка переносится в коде VM2.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = SpotifyTextSecondary
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Text("Живой аудио-визуализатор", style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    VisualizerStyle.entries.forEach { vis ->
-                        FilterChip(
-                            selected = prefs.visualizerStyle == vis,
-                            onClick = { onVisualizerStyleChange(vis) },
-                            label = { Text(vis.label) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = SpotifyGreen, selectedLabelColor = Color.Black)
-                        )
-                    }
+                    Text("Редактор экрана плеера", color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold)
                 }
                 Spacer(Modifier.height(8.dp))
                 Text("Стиль ползунка перемотки", style = MaterialTheme.typography.labelMedium)
@@ -1007,7 +1082,33 @@ fun CustomizationScreen(
                 }
             }
 
-            // 7. Linux-Grade Config Export / Import (VM2 Code + Shareable .json)
+            // 6c. Custom Audio Visualizer Studio
+            VisualizerStudioCard(
+                config = studioVisConfig,
+                userPresets = studioVisPresets,
+                barsState = studioVisBars,
+                accentColor = SpotifyGreen,
+                cardCornerDp = prefs.cardCornerRadiusDp,
+                onConfigChange = { cfg ->
+                    VisualizerStudioStore.updateConfig(context, cfg)
+                    onVisualizerStyleChange(cfg.toLegacyStyle())
+                },
+                onSavePreset = { name ->
+                    VisualizerStudioStore.savePreset(context, name)
+                    onNotify("Пресет визуализатора «$name» сохранён")
+                },
+                onRenamePreset = { id, name ->
+                    VisualizerStudioStore.renamePreset(context, id, name)
+                },
+                onDuplicatePreset = { id ->
+                    VisualizerStudioStore.duplicatePreset(context, id)
+                },
+                onDeletePreset = { id ->
+                    VisualizerStudioStore.deletePreset(context, id)
+                }
+            )
+
+            // 7. Theme Export / Import (Share Code + .json)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1015,12 +1116,7 @@ fun CustomizationScreen(
                     .background(SpotifyCard)
                     .padding(16.dp)
             ) {
-                Text("Экспорт и импорт конфига", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Скопируйте всю стилистику в 1 клик или сохраните .json, чтобы выложить или поделиться с друзьями:",
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                Text("Экспорт и импорт оформления", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = themeProfileName,
@@ -1104,12 +1200,71 @@ fun CustomizationScreen(
                 onSave = { layouts ->
                     onApplyHudLayouts(layouts)
                     showHudEditor = false
-                    onNotify("HUD-раскладка сохранена — включён режим CUSTOM_HUD")
+                    onNotify("Раскладка сохранена")
                 },
                 onDismiss = { showHudEditor = false },
                 onNotify = onNotify
             )
         }
+    }
+
+    if (showSaveUserPresetDialog) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showSaveUserPresetDialog = false },
+            containerColor = Color(0xFF1E1F26),
+            title = { Text("Сохранить пресет темы", color = SpotifyTextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Название") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSaveUserPreset(name.trim().ifBlank { "Мой стиль" })
+                        showSaveUserPresetDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black)
+                ) { Text("Сохранить", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveUserPresetDialog = false }) { Text("Отмена", color = SpotifyTextSecondary) }
+            }
+        )
+    }
+
+    renameUserPresetTarget?.let { target ->
+        var name by remember(target.id) { mutableStateOf(target.name) }
+        AlertDialog(
+            onDismissRequest = { renameUserPresetTarget = null },
+            containerColor = Color(0xFF1E1F26),
+            title = { Text("Переименовать", color = SpotifyTextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onRenameUserPreset(target.id, name)
+                        renameUserPresetTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black)
+                ) { Text("Готово", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameUserPresetTarget = null }) { Text("Отмена", color = SpotifyTextSecondary) }
+            }
+        )
     }
 
     if (showImportCodeDialog) {

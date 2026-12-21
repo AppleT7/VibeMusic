@@ -53,7 +53,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -323,6 +325,11 @@ fun CustomHudPlayer(
     val hudLayouts = prefs.hudLayouts
     val density = LocalDensity.current
     val accent = Color(prefs.accentColorHex)
+    val visContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) {
+        VisualizerStudioStore.ensureLoaded(visContext, prefs.visualizerStyle)
+    }
+    val studioVisConfig = VisualizerStudioStore.config.collectAsState()
 
     BoxWithConstraints(modifier = modifier) {
         val maxW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
@@ -361,17 +368,32 @@ fun CustomHudPlayer(
                         contentAlignment = Alignment.Center
                     ) {
                         when (id) {
-                            HudElements.VISUALIZER_RING -> HudVisualizerRing(
-                                accent = accent,
-                                playbackState = playbackState,
-                                visualizerBars = visualizerBars
-                            )
-                            HudElements.VISUALIZER_BAR -> LiveVisualizerStrip(
-                                style = VisualizerStyle.BARS,
-                                barsState = visualizerBars,
-                                accentColor = accent,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            HudElements.VISUALIZER_RING -> {
+                                val ringCfg = if (studioVisConfig.value.mode == VisualizerStudioMode.OFF) {
+                                    VisualizerStudioConfig(mode = VisualizerStudioMode.RING)
+                                } else {
+                                    studioVisConfig.value.copy(mode = VisualizerStudioMode.RING)
+                                }
+                                VisualizerStudioCanvas(
+                                    config = ringCfg,
+                                    barsState = visualizerBars,
+                                    accentColor = accent,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            HudElements.VISUALIZER_BAR -> {
+                                val barCfg = if (studioVisConfig.value.mode == VisualizerStudioMode.OFF || studioVisConfig.value.mode == VisualizerStudioMode.RING) {
+                                    studioVisConfig.value.copy(mode = VisualizerStudioMode.SOUNDCLOUD_WAVE)
+                                } else {
+                                    studioVisConfig.value
+                                }
+                                VisualizerStudioCanvas(
+                                    config = barCfg,
+                                    barsState = visualizerBars,
+                                    accentColor = accent,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                             HudElements.ARTWORK -> ArtworkImage(
                                 artworkUri = track.artworkUri,
                                 contentDescription = track.title,

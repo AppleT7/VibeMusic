@@ -1292,8 +1292,57 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun applyStylePreset(preset: AppStylePreset) {
         prefs.applyStylePreset(preset)
+        if (preset == AppStylePreset.SOUNDCLOUD) {
+            val scVis = com.vibemusic.app.ui.components.VisualizerStudioPresets.builtIns
+                .firstOrNull { it.id == "bi_soundcloud" }?.config
+            if (scVis != null) {
+                com.vibemusic.app.ui.components.VisualizerStudioStore.updateConfig(getApplication(), scVis)
+            }
+        }
         _messages.tryEmit("Применена стилистика «${preset.label}»")
     }
+
+    private val _savedUserThemePresets = MutableStateFlow(prefs.getSavedUserThemePresets())
+    val savedUserThemePresets: StateFlow<List<com.vibemusic.app.data.prefs.SavedUserThemePreset>> =
+        _savedUserThemePresets.asStateFlow()
+
+    fun saveUserThemePreset(name: String) {
+        runCatching { prefs.saveUserThemePreset(name) }
+            .onSuccess {
+                _savedUserThemePresets.value = prefs.getSavedUserThemePresets()
+                _messages.tryEmit("Пресет «${it.name}» сохранён")
+            }
+            .onFailure { _messages.tryEmit(it.message ?: "Не удалось сохранить пресет") }
+    }
+
+    fun applyUserThemePreset(preset: com.vibemusic.app.data.prefs.SavedUserThemePreset) {
+        prefs.applySavedUserThemeSnapshot(preset.snapshot)
+        _messages.tryEmit("Применён пресет «${preset.name}»")
+    }
+
+    fun renameUserThemePreset(id: String, name: String) {
+        runCatching { prefs.renameUserThemePreset(id, name) }
+            .onSuccess {
+                _savedUserThemePresets.value = prefs.getSavedUserThemePresets()
+            }
+            .onFailure { _messages.tryEmit(it.message ?: "Не удалось переименовать") }
+    }
+
+    fun duplicateUserThemePreset(id: String) {
+        runCatching { prefs.duplicateUserThemePreset(id) }
+            .onSuccess {
+                _savedUserThemePresets.value = prefs.getSavedUserThemePresets()
+            }
+    }
+
+    fun deleteUserThemePreset(id: String) {
+        if (prefs.deleteUserThemePreset(id)) {
+            _savedUserThemePresets.value = prefs.getSavedUserThemePresets()
+        }
+    }
+
+    fun exportUserThemePresetCode(id: String): String =
+        prefs.exportUserThemePresetCode(id).orEmpty()
 
     fun exportThemeCode(profileName: String = "", author: String = ""): String =
         prefs.exportThemeCode(profileName, author)

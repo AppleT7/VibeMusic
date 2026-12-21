@@ -388,6 +388,10 @@ fun NowPlayingSheet(
     val resolvedPlaybackFlow = playbackStateFlow ?: fallbackPlaybackFlow
     val hudBarsState = resolvedBarsFlow.collectAsState()
     val hudPlaybackState = resolvedPlaybackFlow.collectAsState()
+    LaunchedEffect(Unit) {
+        VisualizerStudioStore.ensureLoaded(context, prefs.visualizerStyle)
+    }
+    val studioVisConfig by VisualizerStudioStore.config.collectAsState()
     val sleepTimerStateHolder = rememberUpdatedState(sleepTimerState)
     val hudActions = remember { CustomHudActions() }
     hudActions.onDismiss = onDismiss
@@ -857,14 +861,32 @@ fun NowPlayingSheet(
                 @Composable
                 fun BottomPlayerControls(compact: Boolean = false) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        // Live Audio Visualizer (BARS / WAVE) — draw-phase isolated, never recomposes the sheet
+                        // Live Audio Visualizer (draw-phase isolated, all 8 Studio modes)
                         if (!compact &&
+                            prefs.nowPlayingVisualMode == NowPlayingVisualMode.COVER &&
+                            (
+                                studioVisConfig.mode != VisualizerStudioMode.OFF &&
+                                    studioVisConfig.mode != VisualizerStudioMode.RING
+                                )
+                        ) {
+                            VisualizerStudioCanvas(
+                                config = studioVisConfig,
+                                barsState = hudBarsState,
+                                accentColor = SpotifyGreen,
+                                coverColor = tertiaryColor,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(40.dp)
+                                    .padding(bottom = 6.dp)
+                            )
+                        } else if (!compact &&
                             prefs.nowPlayingVisualMode == NowPlayingVisualMode.COVER &&
                             (prefs.visualizerStyle == VisualizerStyle.BARS || prefs.visualizerStyle == VisualizerStyle.WAVE)
                         ) {
                             LiveVisualizerStrip(
                                 style = prefs.visualizerStyle,
                                 barsState = hudBarsState,
+                                accentColor = SpotifyGreen,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(34.dp)
