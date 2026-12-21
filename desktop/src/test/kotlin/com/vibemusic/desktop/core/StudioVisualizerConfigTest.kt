@@ -8,7 +8,7 @@ fun main() {
         "OFF", "BARS", "MIRRORED_BARS", "SOUNDCLOUD_WAVE", "SMOOTH_WAVE", "RING", "GLOW_PULSE", "DOTS"
     ))
     check(StudioVisualizerColorMode.entries.map { it.name }.toSet() == setOf(
-        "ACCENT", "COVER", "GRADIENT", "WHITE", "CUSTOM"
+        "ACCENT", "COVER", "GRADIENT", "WHITE", "CUSTOM", "RAINBOW"
     ))
 
     val clamped = StudioVisualizerConfig(
@@ -27,7 +27,8 @@ fun main() {
     check(StudioVisualizerPresets.builtIns.map { it.name }.toSet() == setOf(
         "VibeMusic", "SoundCloud", "Spotify", "Яндекс Музыка", "Apple Music", "Deezer"
     ))
-    check(StudioVisualizerPresets.builtIns.size == 6)
+    check(StudioVisualizerPresets.builtIns.size == 7)
+    check(StudioVisualizerPresets.builtIns.any { it.id == "club-background" && it.config.placement == "FULL_BACKGROUND" })
     check(StudioVisualizerPresets.builtIns.any { it.config.colorMode == "GRADIENT" })
     check(StudioVisualizerPresets.builtIns.any { it.config.colorMode == "CUSTOM" })
 
@@ -38,6 +39,9 @@ fun main() {
     val encodedConfig = StudioVisualizerPresetStore.encodeConfig(custom)
     check(StudioVisualizerPresetStore.decodeConfig(encodedConfig) == custom.normalized())
     check(StudioVisualizerPresetStore.decodeConfig("{broken").mode == StudioVisualizerMode.SOUNDCLOUD_WAVE.name)
+    val studio2 = StudioVisualizerConfig(colorMode = "RAINBOW", placement = "AROUND_COVER", heightDp = 220f, barGapDp = 8f, autoGain = true, peakCaps = true, glow = true, mirrorReflection = true, centerOutSymmetry = true)
+    check(StudioVisualizerPresetStore.decodeConfig(StudioVisualizerPresetStore.encodeConfig(studio2)) == studio2.normalized())
+    check(StudioVisualizerConfig(heightDp = 999f, barGapDp = -4f).normalized().let { it.heightDp == 220f && it.barGapDp == 0f })
 
     val saved = StudioVisualizerPresetStore.save(emptyList(), "  My Wave  ", custom, "user-1")
     val decoded = StudioVisualizerPresetStore.decode(StudioVisualizerPresetStore.encode(saved))
