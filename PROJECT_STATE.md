@@ -21,6 +21,11 @@ Repository: `AppleT7/VibeMusic` (`main`)
   - Android YouTube playback/download speed (`PR #36`, `StreamDownloadPolicy.kt` + `StreamDownloadPolicyTest.kt`): chunked HTTP Range downloads, short-TTL stream URL cache reused across play→download, next-queue prefetch with stale cancellation.
   - PWA unified YouTube search (`web-pwa/js/music.js`, `views.js`, `app.js`, `sw.js`): merged `youtube_music` + `youtube` into one clean `YouTube` source while preserving backend compatibility.
   - PWA offline library sync tests (`web-pwa/tests/collection-sync.test.cjs`): conflict resolution, tombstone handling, provider ID filtering.
+- **Batch 2 Merged (2026-12-21):**
+  - Android YouTube stream recovery follow-up (`PR #39`): refreshes failed streams, resets fallback progress, and cancels stale queue prefetch.
+  - Desktop player & library UX parity (`PR #38`): improved controls, queue, library UX, and initial SoundCloud theme support.
+  - PWA multi-source lyrics (`web-pwa/js/music.js` + `lyrics.test.cjs`): normalization, translit, LRCLIB scoring, `lyrics.ovh` fallback, in-memory cache.
+  - Desktop unified YouTube search & lyrics (`SearchProviders.kt`, `LyricsClient.kt`, `DesktopSearchLyricsTest.kt`).
 
 ## Active Product Focus (Android as Reference Ideal)
 

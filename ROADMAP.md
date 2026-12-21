@@ -6,9 +6,10 @@ runs each inside an isolated `auto/<slug>` branch, and never touches `main`.
 
 ## Active Queue (Autopilot-Safe)
 
-- [ ] [pwa-lyrics-multisource] [web-pwa] Mirror Android's multi-source lyrics normalization & fallback (LRCLIB smart search + lyrics.ovh fallback) in web-pwa/js/music.js with unit tests.
-- [ ] [desktop-lyrics-and-search-parity] [desktop] Bring Desktop search (unified YouTube source, no YouTube/YT Music split), playback reliability, and multi-source lyrics closer to Android parity, with collectionTest passing.
+- [ ] [version-check-ui-all-platforms] [app,desktop,web-pwa,ios] Add clear current version display ("Версия X.Y.Z") and a "Проверить обновления" button in Settings/About on Android, Desktop, PWA, and iOS wired to existing update checks.
 - [ ] [desktop-audio-cleanup-tests] [desktop] Add unit tests in desktop/ covering stream-cache cleanup and MP3 vs M4A/WebM transcode routing decisions.
+- [ ] [android-visualizer-config-model] [app] Add VisualizerConfig data class, rich VisualizerStyle options (OFF, BARS, MIRRORED_BARS, WAVE, RING, SOUNDCLOUD_WAVE, GLOW_PULSE, DOTS), built-in presets, JSON serialization/deserialization, and user-saved named visualizer presets in a dedicated file with JVM unit tests.
+- [ ] [android-saved-theme-presets-model] [app] Add SoundCloud to AppStylePreset (#FF5500, dark surfaces, waveform seekbar) and add SavedUserThemePreset (name, full theme+HUD+visualizer snapshot, CRUD + VM2 export/import) in AppPreferences.kt with JVM unit tests.
 
 ## Architecture / Lead Sprints (Antigravity + Team)
 
@@ -31,3 +32,7 @@ runs each inside an isolated `auto/<slug>` branch, and never touches `main`.
 - [x] [pwa-unify-youtube-search] [web-pwa] Unified YouTube Music + YouTube into a single clean YouTube search source with backwards compatibility and updated tests. (merged on main)
 - [x] [pwa-sync-unit-tests] [web-pwa] Added offline unit tests in web-pwa/tests/collection-sync.test.cjs covering sync conflict resolution, tombstones, and provider ID filtering. (merged on main)
 - [x] [android-youtube-fast-stream-download] [app] Chunked HTTP Range downloads, short-TTL stream URL reuse (play->download), and next-queue prefetch + StreamDownloadPolicyTest.kt. (merged PR #36)
+- [x] [android-yt-fast-download-followup] [app] Refresh failed YouTube streams, reset fallback progress, and cancel stale queue prefetch. (merged PR #39)
+- [x] [desktop-android-parity-ui] [desktop] Improved Desktop player, queue, library UX, and SoundCloud theme foundation. (merged PR #38)
+- [x] [pwa-lyrics-multisource] [web-pwa] Mirrored Android multi-source lyrics normalization, LRCLIB scoring, lyrics.ovh fallback, and caching + lyrics.test.cjs. (merged on main)
+- [x] [desktop-lyrics-and-search-parity] [desktop] Unified YouTube search provider and added multi-source LyricsClient + DesktopSearchLyricsTest.kt. (merged on main)
