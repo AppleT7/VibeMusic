@@ -6,6 +6,7 @@
   const views = VM.views;
 
   views.collection = () => {
+    const preset = String((VM.state.theme && VM.state.theme.preset) || 'VIBEMUSIC').toLowerCase();
     const tab = VM.state.collectionTab || 'favorites';
     const favorites = VM.collection.getFavorites();
     const playlists = VM.collection.getPlaylists();
@@ -93,7 +94,7 @@
         <p class="note">Аудиофайлы остаются в IndexedDB этого браузера и не отправляются в аккаунт или облачную синхронизацию. Очистка данных сайта удалит эту локальную медиатеку.</p>
       </div>`;
 
-    return `<div class="stack">
+    return `<div class="stack collection-screen collection-screen--${esc(preset)}">
       <div class="section-head">
         <div><h1>Моя музыка</h1><p class="note" style="margin-top:4px">Сохранено на этом устройстве</p></div>
         <button class="icon-btn" type="button" data-action="nav" data-route="more" aria-label="Назад">${icon('arrowleft')}</button>

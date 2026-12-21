@@ -399,7 +399,7 @@
     state.theme.playerLayout = key === 'classic' ? 'CLASSIC' : 'CUSTOM_HUD';
     applyAndSaveTheme();
     render();
-    VM.toast('HUD-пресет: ' + preset.name);
+    VM.toast('Схема плеера: ' + preset.name);
   }
 
   function syncThemeOutputs() {
@@ -419,7 +419,7 @@
     const t = VM.importVm2(code);
     state.theme = t;
     applyAndSaveTheme();
-    if (!silent) VM.toast('Тема применена' + (t.hudLayouts && Object.keys(t.hudLayouts).length ? ' (HUD-элементов: ' + Object.keys(t.hudLayouts).length + ')' : ''));
+    if (!silent) VM.toast('Оформление применено');
   }
 
   function resetSocial() {
@@ -751,8 +751,8 @@
       case 'chat-share-theme': {
         const peer = state.social.activePeer;
         if (!peer) break;
-        await VM.sendMessage(peer.id, 'Тема VibeMusic (VM2)', 'THEME', VM.exportVm2(state.theme));
-        VM.toast('Тема VM2 отправлена в чат');
+        await VM.sendMessage(peer.id, 'Оформление VibeMusic', 'THEME', VM.exportVm2(state.theme));
+        VM.toast('Оформление отправлено в чат');
         await afterSendChat();
         break;
       }
@@ -782,6 +782,35 @@
 
       // Themes
       case 'preset-apply': applyPreset(el.dataset.preset); break;
+      case 'home-open-collection':
+        state.collectionTab = ['favorites', 'playlists', 'history', 'local'].includes(el.dataset.tab) ? el.dataset.tab : 'favorites';
+        navigate('collection');
+        break;
+      case 'home-wave-search':
+        navigate('search');
+        break;
+      case 'home-mood':
+        state.search.query = String(el.dataset.query || '');
+        state.search.searched = false;
+        navigate('search');
+        break;
+      case 'home-layout-move':
+        if (VM.homeLayout) {
+          VM.homeLayout.move(state.theme.preset, el.dataset.section, el.dataset.direction === 'up' ? -1 : 1);
+          render();
+        }
+        break;
+      case 'home-layout-toggle':
+        if (VM.homeLayout) {
+          VM.homeLayout.setVisible(state.theme.preset, el.dataset.section, el.dataset.visible !== 'true');
+          render();
+        }
+        break;
+      case 'home-layout-reset':
+        if (VM.homeLayout) VM.homeLayout.reset(state.theme.preset);
+        render();
+        VM.toast('Главный экран восстановлен');
+        break;
       case 'theme-preset-apply': {
         const saved = VM.themeStudio.get(el.dataset.id);
         if (!saved) { VM.toast('Это оформление уже недоступно', true); break; }
@@ -821,13 +850,14 @@
       }
       case 'theme-reset':
         state.theme = VM.themeFromPreset('VIBEMUSIC');
+        if (VM.homeLayout) VM.homeLayout.applyPreset('VIBEMUSIC');
         applyAndSaveTheme();
         render();
         VM.toast('Оформление сброшено к VibeMusic');
         break;
       case 'theme-export-copy': {
         const ok = await VM.copyText(VM.exportVm2(state.theme));
-        VM.toast(ok ? 'Код VM2 скопирован в буфер' : 'Не удалось скопировать', !ok);
+        VM.toast(ok ? 'Код оформления скопирован в буфер' : 'Не удалось скопировать', !ok);
         break;
       }
       case 'theme-share-modal': await VM.modals.openShareTheme(); break;
@@ -885,9 +915,9 @@
         const m = state.modal;
         if (!m || m.type !== 'share-theme') break;
         const peerId = el.dataset.peerId;
-        await VM.sendMessage(peerId, 'Тема VibeMusic (VM2)', 'THEME', m.code || VM.exportVm2(state.theme));
+        await VM.sendMessage(peerId, 'Оформление VibeMusic', 'THEME', m.code || VM.exportVm2(state.theme));
         VM.modals.close();
-        VM.toast('Тема VM2 отправлена в чат');
+        VM.toast('Оформление отправлено в чат');
         if (state.route === 'chat' && state.social.activePeer && state.social.activePeer.id === peerId) await loadMessages();
         break;
       }
@@ -1286,6 +1316,12 @@
       if (t.dataset && t.dataset.vizCustomColor !== undefined) {
         state.theme.visualizerCustomColor = t.value; state.theme.visualizerColorMode = 'CUSTOM'; applyAndSaveTheme();
         const label = t.closest('.color-line'); if (label) { const spans = label.querySelectorAll('span'); if (spans.length) spans[spans.length - 1].textContent = t.value.toUpperCase(); }
+        return;
+      }
+      if (t.dataset && t.dataset.homeLayoutVariant) {
+        if (!VM.homeLayout) return;
+        VM.homeLayout.setStyle(state.theme.preset, t.dataset.homeLayoutVariant, t.value);
+        render();
         return;
       }
       if (t.dataset && t.dataset.themeSelect) {
