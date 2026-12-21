@@ -2,6 +2,7 @@ package com.vibemusic.desktop.net
 
 import com.vibemusic.desktop.core.ChartEntry
 import com.vibemusic.desktop.core.OnlineTrack
+import com.vibemusic.desktop.core.SearchProviders
 import com.vibemusic.desktop.core.SupabaseConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -32,36 +33,32 @@ class MusicDiscoveryClient {
         .build()
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
-    suspend fun search(config: SupabaseConfig, query: String, provider: String = "all"): Result<List<OnlineTrack>> =
+    suspend fun search(
+        config: SupabaseConfig,
+        query: String,
+        provider: String = SearchProviders.ALL
+    ): Result<List<OnlineTrack>> =
         withContext(Dispatchers.IO) {
             runCatching {
+                val selectedProvider = SearchProviders.normalizeId(provider)
+                // The shared edge function accepts one exact provider id. For the unified
+                // YouTube source request "all" so both legacy youtube and youtube_music
+                // items are included, then filter and label them on the client.
+                val requestProvider = if (selectedProvider == SearchProviders.YOUTUBE) {
+                    SearchProviders.ALL
+                } else {
+                    selectedProvider
+                }
                 val body = buildJsonObject {
                     put("action", "search")
                     put("query", query.trim())
-                    put("provider", provider)
+                    put("provider", requestProvider)
                 }
                 val root = post(config, body)
                 val results = root["results"] as? JsonArray ?: JsonArray(emptyList())
                 results.mapNotNull { element ->
                     val obj = runCatching { element.jsonObject }.getOrNull() ?: return@mapNotNull null
-                    val title = obj.text("title")
-                    val artist = obj.text("artist")
-                    if (title.isBlank() || artist.isBlank()) return@mapNotNull null
-                    OnlineTrack(
-                        id = obj.text("id").ifBlank { obj.text("providerTrackId") },
-                        title = title,
-                        artist = artist,
-                        album = obj.text("album"),
-                        artworkUrl = obj.text("artworkUrl").ifBlank { null },
-                        streamUrl = obj.text("streamUrl").ifBlank { null },
-                        durationMs = obj.number("durationMs"),
-                        source = obj.text("source").ifBlank { obj.text("provider") },
-                        webpageUrl = obj.text("webpageUrl").ifBlank { null },
-                        provider = obj.text("provider").ifBlank { null },
-                        providerTrackId = obj.text("providerTrackId").ifBlank { null },
-                        canDownload = obj["canDownload"]?.jsonPrimitive?.booleanOrNull == true,
-                        downloadUrl = obj.text("downloadUrl").ifBlank { null }
-                    )
+                    parseDiscoveryTrack(obj, selectedProvider)
                 }
             }
         }
@@ -150,9 +147,40 @@ class MusicDiscoveryClient {
         }
     }
 
-    private fun JsonObject.text(name: String): String =
-        this[name]?.jsonPrimitive?.contentOrNull.orEmpty()
-
-    private fun JsonObject.number(name: String): Long =
-        this[name]?.jsonPrimitive?.longOrNull ?: 0L
 }
+
+internal fun parseDiscoveryTrack(obj: JsonObject, selectedProvider: String): OnlineTrack? {
+    val title = obj.text("title")
+    val artist = obj.text("artist")
+    if (title.isBlank() || artist.isBlank()) return null
+    val rawProvider = obj.text("provider").ifBlank { null }
+    val providerKey = rawProvider ?: obj.text("source")
+    if (!SearchProviders.matches(providerKey, selectedProvider)) return null
+    val isYoutube = SearchProviders.isYouTube(providerKey)
+    val canonicalProvider = when {
+        isYoutube -> SearchProviders.YOUTUBE
+        rawProvider != null -> SearchProviders.canonicalId(rawProvider)
+        else -> null
+    }
+    return OnlineTrack(
+        id = obj.text("id").ifBlank { obj.text("providerTrackId") },
+        title = title,
+        artist = artist,
+        album = obj.text("album"),
+        artworkUrl = obj.text("artworkUrl").ifBlank { null },
+        streamUrl = obj.text("streamUrl").ifBlank { null },
+        durationMs = obj.number("durationMs"),
+        source = SearchProviders.displaySource(obj.text("source"), providerKey),
+        webpageUrl = obj.text("webpageUrl").ifBlank { null },
+        provider = canonicalProvider,
+        providerTrackId = obj.text("providerTrackId").ifBlank { null },
+        canDownload = obj["canDownload"]?.jsonPrimitive?.booleanOrNull == true,
+        downloadUrl = obj.text("downloadUrl").ifBlank { null }
+    )
+}
+
+private fun JsonObject.text(name: String): String =
+    this[name]?.jsonPrimitive?.contentOrNull.orEmpty()
+
+private fun JsonObject.number(name: String): Long =
+    this[name]?.jsonPrimitive?.longOrNull ?: 0L

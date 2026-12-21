@@ -42,7 +42,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -58,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import com.vibemusic.desktop.core.ChartEntry
 import com.vibemusic.desktop.core.CommunityTrack
 import com.vibemusic.desktop.core.OnlineTrack
+import com.vibemusic.desktop.core.SearchProviders
 import com.vibemusic.desktop.core.ShellPreset
 import com.vibemusic.desktop.core.VibePalette
 import com.vibemusic.desktop.core.paletteFor
@@ -345,14 +345,15 @@ private fun ChartRow(entry: ChartEntry, c: AppController, pal: VibePalette) {
 @Composable
 fun SearchScreen(c: AppController, pal: VibePalette) {
     var query by remember { mutableStateOf(c.onlineQuery) }
-    var mode by remember { mutableIntStateOf(0) }
+    var provider by remember { mutableStateOf(SearchProviders.ALL) }
+    var useYtDlp by remember { mutableStateOf(false) }
 
     fun runSearch() {
         if (query.trim().isBlank()) {
             c.notify("Введите название трека или исполнителя", true)
             return
         }
-        c.searchOnline(query, useYtDlp = mode == 1)
+        c.searchOnline(query, useYtDlp = useYtDlp, provider = provider)
     }
 
     Column(
@@ -392,18 +393,23 @@ fun SearchScreen(c: AppController, pal: VibePalette) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    FilterChip(
-                        selected = mode == 0,
-                        onClick = { mode = 0 },
-                        label = { Text("Все источники") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = pal.accentColor,
-                            selectedLabelColor = Color.Black
+                    SearchProviders.options.forEach { option ->
+                        FilterChip(
+                            selected = !useYtDlp && provider == option.id,
+                            onClick = {
+                                provider = option.id
+                                useYtDlp = false
+                            },
+                            label = { Text(option.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = pal.accentColor,
+                                selectedLabelColor = Color.Black
+                            )
                         )
-                    )
+                    }
                     FilterChip(
-                        selected = mode == 1,
-                        onClick = { mode = 1 },
+                        selected = useYtDlp,
+                        onClick = { useYtDlp = true },
                         label = { Text("YouTube · yt-dlp") },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = pal.accentColor,
@@ -412,8 +418,11 @@ fun SearchScreen(c: AppController, pal: VibePalette) {
                     )
                 }
                 Text(
-                    if (mode == 0) "Источники: YouTube Music · YouTube · SoundCloud · iTunes (превью)"
-                    else "Поиск YouTube через локальный yt-dlp",
+                    when {
+                        useYtDlp -> "Поиск YouTube через локальный yt-dlp"
+                        provider == SearchProviders.ALL -> "Источники: YouTube · SoundCloud · iTunes (превью)"
+                        else -> "Источник: ${SearchProviders.label(provider)}"
+                    },
                     color = pal.textColor.copy(alpha = 0.58f), fontSize = 11.sp
                 )
             }
