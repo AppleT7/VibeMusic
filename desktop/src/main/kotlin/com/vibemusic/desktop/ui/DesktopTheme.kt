@@ -50,7 +50,8 @@ fun VibeDesktopTheme(pal: VibePalette, content: @Composable () -> Unit) {
 fun DesktopRoot(controller: AppController) {
     val pal = controller.palette
     val title = when (controller.currentScreen) {
-        "player" -> "Сейчас играет"\n        "home" -> "Главная"
+        "player" -> "Сейчас играет"
+        "home" -> "Главная"
         "charts" -> "Чарты"
         "search" -> "Поиск музыки"
         "library" -> "Библиотека"
@@ -69,7 +70,8 @@ fun DesktopRoot(controller: AppController) {
                 TopBar(controller, pal, title)
                 Box(modifier = Modifier.weight(1f)) {
                     when (controller.currentScreen) {
-                        "player" -> PlayerScreen(controller, pal)\n                        "home" -> HomeScreen(controller, pal)
+                        "player" -> PlayerScreen(controller, pal)
+                        "home" -> HomeScreen(controller, pal)
                         "charts" -> ChartsScreen(controller, pal)
                         "search" -> SearchScreen(controller, pal)
                         "library" -> LibraryScreen(controller, pal)
