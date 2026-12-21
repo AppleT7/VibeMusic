@@ -23,7 +23,8 @@ runs each inside an isolated `auto/<slug>` branch, and never touches `main`.
 ## Done
 
 - [x] [desktop-visualizer-studio-1to1] [desktop] Ported 8-mode Visualizer Studio and symmetrical platform presets (`StudioVisualizer.kt`, `StudioVisualizerConfigTest.kt`, `ScreensPlayer.kt`). (merged PR #43)
-- [x] [android-all-tabs-layout-1to1] [app] Declarative All-Tabs Layout Studio (`ScreenLayoutConfig.kt`, `ScreenLayoutStudioSection.kt`, `ScreenLayoutConfigTest.kt`) wired into Home, Search, Library, Navigation, Mini-Player. (merged PR #44)
+- [x] [android-charts-vpn-reliability] [app] Per-source 7.5s timeouts, fast OkHttp timeouts, Apple→iTunes fallback, Yandex `Accept-Language`, and auto-reload on reconnect. (verified on main)
+- [ ] [android-all-tabs-layout-reverted] [app] Reverted PR #44 (`bdfc8e5`): duplicated settings, removed Home carousels, overcrowded MiniPlayer. Future all-tabs layout customization must extend existing `AppStylePreset` / `CustomizationScreen` without duplicating cards or hiding carousels.
 - [x] [pwa-visualizer-studio-1to1] [web-pwa] 8-mode Canvas Visualizer Studio (`visualizer-studio.js`, `visualizer-studio.test.cjs`). (merged PR #45)
 - [x] [android-visualizer-studio-2] [app] Studio-Grade Visualizer 2.0 (`vs2` codec): 4 placements, height 36..220dp, auto-gain, falling peak caps, neon glow, mirror reflection, center-out symmetry, bar gap, animated rainbow spectrum, fullscreen preview modal, `"Клуб / Фон"` preset. (verified on main)
 
