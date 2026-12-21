@@ -27,12 +27,21 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -89,84 +98,111 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Шапка меняется вместе с выбранным оформлением.
-        GlassCard(pal, Modifier.fillMaxWidth(), cardRadius) {
+        // Rich preset-specific Gradient Hero Banner
+        val heroColors = when (pal.preset) {
+            ShellPreset.SPOTIFY -> listOf(Color(0xFF1DB954).copy(alpha = 0.38f), pal.cardColor)
+            ShellPreset.APPLE -> listOf(Color(0xFFFA243C).copy(alpha = 0.42f), Color(0xFF1C1C22))
+            ShellPreset.SOUNDCLOUD -> listOf(Color(0xFFFF5500).copy(alpha = 0.40f), Color(0xFF1A1412))
+            ShellPreset.YANDEX -> listOf(Color(0xFFFFCC00).copy(alpha = 0.28f), Color(0xFF5B21B6).copy(alpha = 0.24f), pal.cardColor)
+            ShellPreset.DEEZER -> listOf(Color(0xFFA238FF).copy(alpha = 0.42f), pal.cardColor)
+            ShellPreset.VIBEMUSIC -> listOf(pal.accentColor.copy(alpha = 0.32f), Color(0xFF0EA5E9).copy(alpha = 0.18f), pal.cardColor)
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(cardRadius.coerceAtLeast(16.dp)))
+                .background(Brush.horizontalGradient(heroColors))
+                .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(cardRadius.coerceAtLeast(16.dp)))
+                .padding(horizontal = 26.dp, vertical = 24.dp)
+        ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(22.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = if (layout.headerStyle == com.vibemusic.desktop.core.DesktopHomeHeaderStyle.YANDEX_MINIMAL) Alignment.CenterHorizontally else Alignment.Start,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val hour = remember { java.time.LocalTime.now().hour }
+                val greeting = when (hour) {
+                    in 5..11 -> "Доброе утро"
+                    in 12..17 -> "Добрый день"
+                    in 18..22 -> "Добрый вечер"
+                    else -> "Доброй ночи"
+                }
                 val heading = when (layout.headerStyle) {
-                    com.vibemusic.desktop.core.DesktopHomeHeaderStyle.SPOTIFY_PILLS -> "Ваша музыка"
+                    com.vibemusic.desktop.core.DesktopHomeHeaderStyle.SPOTIFY_PILLS -> greeting
                     com.vibemusic.desktop.core.DesktopHomeHeaderStyle.APPLE_EDITORIAL -> "Музыка для каждого момента"
                     com.vibemusic.desktop.core.DesktopHomeHeaderStyle.SOUNDCLOUD_TABS -> "Что звучит сегодня"
                     com.vibemusic.desktop.core.DesktopHomeHeaderStyle.YANDEX_MINIMAL -> "Моя волна"
                     com.vibemusic.desktop.core.DesktopHomeHeaderStyle.MINIMAL -> "Главная"
-                    com.vibemusic.desktop.core.DesktopHomeHeaderStyle.GREETING -> "Добро пожаловать в VibeMusic"
+                    com.vibemusic.desktop.core.DesktopHomeHeaderStyle.GREETING -> greeting
                 }
-                Text(heading, color = pal.textColor, fontSize = if (layout.headerStyle == com.vibemusic.desktop.core.DesktopHomeHeaderStyle.APPLE_EDITORIAL) 30.sp else 25.sp, fontWeight = FontWeight.Black)
+                Text(
+                    heading,
+                    color = pal.textColor,
+                    fontSize = if (layout.headerStyle == com.vibemusic.desktop.core.DesktopHomeHeaderStyle.APPLE_EDITORIAL) 34.sp else 30.sp,
+                    fontWeight = FontWeight.Black
+                )
                 Text(
                     when (layout.headerStyle) {
-                        com.vibemusic.desktop.core.DesktopHomeHeaderStyle.YANDEX_MINIMAL -> "Музыка, которая подходит вашему настроению"
-                        com.vibemusic.desktop.core.DesktopHomeHeaderStyle.SOUNDCLOUD_TABS -> "Новые треки, авторы и музыкальные открытия"
+                        com.vibemusic.desktop.core.DesktopHomeHeaderStyle.YANDEX_MINIMAL -> "Бесконечный поток под ваше настроение"
+                        com.vibemusic.desktop.core.DesktopHomeHeaderStyle.SOUNDCLOUD_TABS -> "Свежие релизы, артисты и полные потоки"
                         com.vibemusic.desktop.core.DesktopHomeHeaderStyle.APPLE_EDITORIAL -> "Подборки, любимые записи и новые открытия"
-                        else -> "Слушайте свою коллекцию и находите новые треки каждый день."
+                        else -> "Включай любимые треки, персональные миксы и мировые чарты."
                     },
-                    color = pal.textColor.copy(alpha = 0.68f), fontSize = 13.sp
+                    color = pal.textColor.copy(alpha = 0.78f), fontSize = 14.sp
                 )
                 if (layout.headerStyle == com.vibemusic.desktop.core.DesktopHomeHeaderStyle.SOUNDCLOUD_TABS) {
                     Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-                        listOf(7, 13, 19, 10, 23, 15, 8, 18, 12, 21, 9, 15, 6, 18, 11, 22, 8).forEach { height ->
+                        listOf(8, 16, 24, 12, 28, 18, 10, 22, 14, 26, 11, 18, 7, 22, 13, 27, 9, 19).forEach { height ->
                             Box(Modifier.width(3.dp).height(height.dp).clip(CircleShape).background(Color(0xFFFF5500)))
                         }
                     }
                 }
+                Spacer(Modifier.height(2.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    ActionButton("Слушать библиотеку", pal, primary = true) {
+                    ActionButton("▶ Моя волна", pal, primary = true) { c.startMyWave() }
+                    ActionButton("Слушать библиотеку", pal) {
                         val first = c.library.firstOrNull()
                         if (first != null) c.playLocalQueue(first) else {
                             c.navigate("library")
                             c.notify("Добавьте папку с музыкой")
                         }
                     }
-                    ActionButton("Моя волна", pal) { c.startMyWave() }
                     ActionButton("Найти музыку", pal) { c.navigate("search") }
                     ActionButton("Чарты", pal) { c.navigate("charts") }
                 }
             }
         }
 
-        // Быстрый выбор общей темы остаётся частью существующей карточки Главной.
-        GlassCard(pal, Modifier.fillMaxWidth(), cardRadius) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                SectionTitle("Темы оформления", pal)
+        // Compact single-row style switcher strip
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ShellPreset.entries.forEach { preset ->
+                val preview = paletteFor(preset)
+                val active = pal.preset == preset
                 Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (active) preview.accentColor.copy(alpha = 0.20f) else pal.cardColor)
+                        .border(if (active) 1.5.dp else 1.dp, if (active) preview.accentColor else Color.White.copy(alpha = 0.08f), RoundedCornerShape(50))
+                        .clickable { c.applyShell(preset) }
+                        .padding(horizontal = 13.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    ShellPreset.entries.forEach { preset ->
-                        val preview = paletteFor(preset)
-                        val active = pal.preset == preset
-                        Column(
-                            modifier = Modifier.width(150.dp).clip(RoundedCornerShape(10.dp))
-                                .background(preview.bgColor)
-                                .border(if (active) 2.dp else 1.dp, if (active) preview.accentColor else Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
-                                .clickable { c.applyShell(preset) }.padding(10.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(16.dp).clip(CircleShape).background(preview.accentColor))
-                                Spacer(Modifier.width(7.dp))
-                                Text(preset.label, color = preview.textColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                            Spacer(Modifier.height(7.dp))
-                            Text(preset.subtitle, color = preview.textColor.copy(alpha = 0.6f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(preview.accentColor))
+                    Text(
+                        preset.label,
+                        color = if (active) preview.accentColor else pal.textColor.copy(alpha = 0.85f),
+                        fontSize = 12.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                    )
                 }
-                Text("Подробная настройка расположения разделов находится в разделе «Оформление и плеер».", color = pal.textColor.copy(alpha = 0.52f), fontSize = 11.sp)
             }
         }
 
@@ -177,52 +213,65 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
         }.forEach { section ->
             when (section) {
                 com.vibemusic.desktop.core.DesktopHomeSection.SHORTCUTS -> {
-                    GlassCard(pal, Modifier.fillMaxWidth(), cardRadius) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SectionTitle("Быстрый доступ", pal)
-                            val shortcuts = listOf(
-                                "Избранное" to { c.navigate("collection") },
-                                "Медиатека" to { c.navigate("library") },
-                                "Поиск" to { c.navigate("search") },
-                                "Чарты" to { c.navigate("charts") },
-                                "Моя волна" to { c.startMyWave() },
-                                "Сообщество" to { c.navigate("community") }
-                            )
-                            when (layout.shortcutsStyle) {
-                                com.vibemusic.desktop.core.DesktopHomeShortcutsStyle.HIDDEN -> Unit
-                                com.vibemusic.desktop.core.DesktopHomeShortcutsStyle.PILL_STRIP -> {
-                                    Row(
-                                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        shortcuts.forEach { (label, action) -> ActionButton(label, pal) { action() } }
+                    val quickTiles = listOf(
+                        Triple("Избранное", listOf(Color(0xFF6366F1), Color(0xFF9333EA)), Icons.Default.Favorite) to { c.navigate("collection") },
+                        Triple("Моя волна", listOf(pal.accentColor, Color(0xFF0EA5E9)), Icons.Default.GraphicEq) to { c.startMyWave() },
+                        Triple("Чарты", listOf(Color(0xFFF97316), Color(0xFFEF4444)), Icons.Default.BarChart) to { c.navigate("charts") },
+                        Triple("Медиатека", listOf(Color(0xFF10B981), Color(0xFF06B6D4)), Icons.Default.LibraryMusic) to { c.navigate("library") },
+                        Triple("Поиск", listOf(Color(0xFF3B82F6), Color(0xFF6366F1)), Icons.Default.Search) to { c.navigate("search") },
+                        Triple("Сообщество", listOf(Color(0xFFEC4899), Color(0xFFF43F5E)), Icons.Default.Cloud) to { c.navigate("community") }
+                    )
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        when (layout.shortcutsStyle) {
+                            com.vibemusic.desktop.core.DesktopHomeShortcutsStyle.HIDDEN -> Unit
+                            com.vibemusic.desktop.core.DesktopHomeShortcutsStyle.PILL_STRIP -> {
+                                Row(
+                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    quickTiles.forEach { (meta, action) ->
+                                        ActionButton(meta.first, pal) { action() }
                                     }
                                 }
-                                com.vibemusic.desktop.core.DesktopHomeShortcutsStyle.SPOTIFY_GRID_2X3 -> {
-                                    shortcuts.chunked(3).forEach { row ->
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            row.forEach { (label, action) ->
-                                                ActionButton(label, pal, primary = label == "Избранное") { action() }
+                            }
+                            else -> {
+                                val perRow = if (layout.shortcutsStyle == com.vibemusic.desktop.core.DesktopHomeShortcutsStyle.TILES_2X2) 2 else 3
+                                quickTiles.chunked(perRow).forEach { row ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        row.forEach { (meta, action) ->
+                                            val (label, grad, ic) = meta
+                                            Row(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(64.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(pal.cardColor)
+                                                    .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(10.dp))
+                                                    .clickable { action() },
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(64.dp)
+                                                        .background(Brush.linearGradient(grad)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(ic, null, tint = Color.White, modifier = Modifier.size(26.dp))
+                                                }
+                                                Spacer(Modifier.width(14.dp))
+                                                Text(
+                                                    label,
+                                                    color = pal.textColor,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 14.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Spacer(Modifier.width(12.dp))
                                             }
                                         }
                                     }
-                                }
-                                com.vibemusic.desktop.core.DesktopHomeShortcutsStyle.SOUNDCLOUD_FEED -> {
-                                    shortcuts.forEach { (label, action) ->
-                                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp)).background(Color(0xFFFF5500).copy(alpha = 0.08f)).clickable { action() }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Text("♫", color = Color(0xFFFF5500), fontWeight = FontWeight.Black)
-                                            Spacer(Modifier.width(10.dp))
-                                            Text(label, color = pal.textColor, fontWeight = FontWeight.SemiBold)
-                                        }
-                                    }
-                                }
-                                else -> {
-                                    shortcuts.chunked(if (layout.shortcutsStyle == com.vibemusic.desktop.core.DesktopHomeShortcutsStyle.TILES_2X2) 2 else 6)
-                                        .forEach { row ->
-                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                row.forEach { (label, action) -> ActionButton(label, pal) { action() } }
-                                            }
-                                        }
                                 }
                             }
                         }
@@ -405,18 +454,30 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
                 }
                 com.vibemusic.desktop.core.DesktopHomeSection.RECENT -> {
                     GlassCard(pal, Modifier.fillMaxWidth(), cardRadius) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SectionTitle("Недавно слушали", pal)
-                            if (c.collection.history.isEmpty()) Text("Здесь появятся треки после прослушивания.", color = pal.textColor.copy(alpha = 0.58f), fontSize = 12.sp)
-                            c.collection.history.take(6).forEach { record ->
-                                Row(Modifier.fillMaxWidth().clickable { c.playSavedTrack(record) }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Artwork(record.artworkSource, 38.dp, pal = pal, cornerRadius = 7.dp)
-                                    Spacer(Modifier.width(9.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(record.title, color = pal.textColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(record.artist, color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp)
+                            if (c.collection.history.isEmpty()) {
+                                Text("Здесь появятся треки после прослушивания.", color = pal.textColor.copy(alpha = 0.58f), fontSize = 12.sp)
+                            } else {
+                                Row(
+                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    c.collection.history.take(12).forEach { record ->
+                                        Column(
+                                            modifier = Modifier
+                                                .width(156.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(Color.White.copy(alpha = 0.03f))
+                                                .clickable(enabled = record.canReplay) { c.playSavedTrack(record) }
+                                                .padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                                        ) {
+                                            Artwork(record.artworkSource, 136.dp, pal = pal, cornerRadius = 10.dp)
+                                            Text(record.title, color = pal.textColor, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(record.artist, color = pal.textColor.copy(alpha = 0.58f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
                                     }
-                                    if (record.canReplay) ActionButton("Слушать", pal) { c.playSavedTrack(record) }
                                 }
                             }
                         }
@@ -662,9 +723,18 @@ fun SearchScreen(c: AppController, pal: VibePalette) {
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .onPreviewKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyDown &&
+                                    (event.key == Key.Enter || event.key == Key.NumPadEnter)
+                                ) {
+                                    runSearch()
+                                    true
+                                } else false
+                            },
                         singleLine = true,
-                        label = { Text("Трек, исполнитель или ссылка") },
+                        label = { Text("Трек, исполнитель или ссылка (Enter — поиск)") },
                         leadingIcon = { Icon(Icons.Default.Search, null) },
                         shape = RoundedCornerShape(style.searchRadius.dp)
                     )
@@ -684,6 +754,7 @@ fun SearchScreen(c: AppController, pal: VibePalette) {
                             onClick = {
                                 provider = option.id
                                 useYtDlp = false
+                                if (query.isNotBlank()) c.searchOnline(query, useYtDlp = false, provider = option.id)
                             },
                             label = { Text(option.label) },
                             colors = FilterChipDefaults.filterChipColors(
@@ -694,7 +765,10 @@ fun SearchScreen(c: AppController, pal: VibePalette) {
                     }
                     FilterChip(
                         selected = useYtDlp,
-                        onClick = { useYtDlp = true },
+                        onClick = {
+                            useYtDlp = true
+                            if (query.isNotBlank()) c.searchOnline(query, useYtDlp = true, provider = provider)
+                        },
                         label = { Text("YouTube — расширенный поиск") },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = pal.accentColor,
@@ -725,18 +799,43 @@ fun SearchScreen(c: AppController, pal: VibePalette) {
                     Text("Ищем совпадения на музыкальных площадках…", color = pal.textColor.copy(alpha = 0.7f))
                 }
             }
-            c.onlineResults.isEmpty() -> Box(
-                Modifier.fillMaxSize().clip(RoundedCornerShape(style.cardRadius.dp))
-                    .background(pal.cardColor.copy(alpha = 0.55f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.LibraryMusic, null, tint = pal.accentColor, modifier = Modifier.size(46.dp))
-                    Text("Начните с поиска", color = pal.textColor, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text(
-                        "Введите название песни или имя исполнителя. Результаты появятся здесь.",
-                        color = pal.textColor.copy(alpha = 0.58f), fontSize = 12.sp
-                    )
+            c.onlineResults.isEmpty() -> {
+                val genres = listOf(
+                    "Поп-хиты" to listOf(Color(0xFFEC4899), Color(0xFF8B5CF6)),
+                    "Русский рэп" to listOf(Color(0xFFEF4444), Color(0xFF7F1D1D)),
+                    "Фонк" to listOf(Color(0xFF10B981), Color(0xFF064E3B)),
+                    "Электроника" to listOf(Color(0xFF06B6D4), Color(0xFF1D4ED8)),
+                    "Рок" to listOf(Color(0xFFF97316), Color(0xFF7C2D12)),
+                    "Чилл / Lo-Fi" to listOf(Color(0xFF6366F1), Color(0xFF312E81)),
+                    "Для зала" to listOf(Color(0xFFFACC15), Color(0xFFCA8A04)),
+                    "Новинки" to listOf(Color(0xFFA855F7), Color(0xFF581C87))
+                )
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("Подборки и жанры", color = pal.textColor, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    genres.chunked(4).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            row.forEach { (label, grad) ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(104.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Brush.linearGradient(grad))
+                                        .clickable {
+                                            query = label
+                                            c.searchOnline(label, useYtDlp = useYtDlp, provider = provider)
+                                        }
+                                        .padding(16.dp),
+                                    contentAlignment = Alignment.BottomStart
+                                ) {
+                                    Text(label, color = Color.White, fontWeight = FontWeight.Black, fontSize = 17.sp)
+                                }
+                            }
+                        }
+                    }
                 }
             }
             else -> {
@@ -813,19 +912,25 @@ private fun OnlineRow(
                         }
                     }
                 }
-                ActionButton(if (resolving) "Поток…" else "▶ Играть", pal, primary = true, enabled = !resolving) { c.playOnline(track) }
-                Spacer(Modifier.width(6.dp))
-                ActionButton(if (c.isFavorite(track.id)) "♥" else "♡", pal) { c.toggleFavorite(track) }
-                Spacer(Modifier.width(6.dp))
-                ActionButton("В очередь", pal) { c.enqueueOnlineTrack(track) }
-                Spacer(Modifier.width(6.dp))
-                ActionButton("В плейлист", pal) { showPlaylistPicker = true }
-                Spacer(Modifier.width(6.dp))
-                if (!track.webpageUrl.isNullOrBlank()) {
-                    ActionButton("Источник", pal) { c.openSource(track) }
-                    Spacer(Modifier.width(6.dp))
+                IconButton(onClick = { c.toggleFavorite(track) }, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        Icons.Default.Favorite,
+                        contentDescription = "Избранное",
+                        tint = if (c.isFavorite(track.id)) pal.accentColor else pal.textColor.copy(alpha = 0.45f),
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
-                ActionButton("Скачать", pal) { c.downloadOnline(track) }
+                IconButton(onClick = { c.enqueueOnlineTrack(track) }, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Default.Add, contentDescription = "В очередь", tint = pal.textColor.copy(alpha = 0.72f), modifier = Modifier.size(19.dp))
+                }
+                IconButton(onClick = { showPlaylistPicker = true }, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Default.PlaylistAdd, contentDescription = "В плейлист", tint = pal.textColor.copy(alpha = 0.72f), modifier = Modifier.size(19.dp))
+                }
+                IconButton(onClick = { c.downloadOnline(track) }, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Default.Download, contentDescription = "Скачать", tint = pal.textColor.copy(alpha = 0.72f), modifier = Modifier.size(19.dp))
+                }
+                Spacer(Modifier.width(4.dp))
+                ActionButton(if (resolving) "Загрузка…" else "▶", pal, primary = true, enabled = !resolving) { c.playOnline(track) }
             }
         }
     }

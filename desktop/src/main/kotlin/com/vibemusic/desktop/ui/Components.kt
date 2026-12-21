@@ -47,7 +47,10 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -70,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -213,11 +217,19 @@ fun GlassCard(
     corner: Dp = 16.dp,
     content: @Composable () -> Unit
 ) {
+    val shape = RoundedCornerShape(corner)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(corner))
-            .background(pal.cardColor)
-            .border(1.dp, pal.accentColor.copy(alpha = 0.10f), RoundedCornerShape(corner))
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        androidx.compose.ui.graphics.lerp(pal.cardColor, Color.White, 0.035f),
+                        pal.cardColor
+                    )
+                )
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.07f), shape)
     ) {
         content()
     }
@@ -296,101 +308,157 @@ private val navItems = listOf(
     NavItem("settings", "Настройки", Icons.Default.Settings)
 )
 
+private val navGroups = listOf(
+    "ОБЗОР" to listOf(
+        NavItem("home", "Главная", Icons.Default.Home),
+        NavItem("charts", "Чарты", Icons.Default.BarChart),
+        NavItem("search", "Поиск и загрузка", Icons.Default.Search)
+    ),
+    "МОЯ МУЗЫКА" to listOf(
+        NavItem("library", "Библиотека", Icons.Default.LibraryMusic),
+        NavItem("collection", "Коллекция", Icons.Default.LibraryMusic),
+        NavItem("stats", "Статистика", Icons.Default.BarChart)
+    ),
+    "СООБЩЕСТВО" to listOf(
+        NavItem("community", "Сообщество", Icons.Default.Cloud),
+        NavItem("social", "Друзья и чат", Icons.Default.Groups)
+    ),
+    "НАСТРОЙКИ" to listOf(
+        NavItem("account", "Аккаунт", Icons.Default.AccountCircle),
+        NavItem("custom", "Оформление", Icons.Default.Palette),
+        NavItem("settings", "Настройки", Icons.Default.Settings)
+    )
+)
+
 @Composable
 fun Sidebar(controller: AppController, pal: VibePalette) {
     Column(
         modifier = Modifier
-            .width(216.dp)
+            .width(232.dp)
             .fillMaxSize()
-            .background(pal.surfaceColor)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        androidx.compose.ui.graphics.lerp(pal.surfaceColor, pal.accentColor, 0.04f),
+                        pal.surfaceColor,
+                        pal.bgColor
+                    )
+                )
+            )
             .border(1.dp, Color.White.copy(alpha = 0.05f))
             .padding(vertical = 16.dp, horizontal = 12.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp).clickable { controller.navigate("home") },
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(pal.accentColor),
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        Brush.linearGradient(listOf(pal.accentColor, androidx.compose.ui.graphics.lerp(pal.accentColor, Color.White, 0.25f)))
+                    ),
                 contentAlignment = Alignment.Center
             ) {
-                Text("♪", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 20.sp)
+                Text("♪", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 21.sp)
             }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(11.dp))
             Column {
-                Text("VibeMusic", color = pal.textColor, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
-                Text("Desktop ${AppBuildInfo.version}", color = pal.textColor.copy(alpha = 0.5f), fontSize = 10.sp)
+                Text("VibeMusic", color = pal.textColor, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                Text("v${AppBuildInfo.version}", color = pal.textColor.copy(alpha = 0.45f), fontSize = 10.sp)
             }
         }
-        Spacer(Modifier.height(18.dp))
-        navItems.forEach { item ->
-            val selected = controller.currentScreen == item.id
+        Spacer(Modifier.height(14.dp))
+        Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            navGroups.forEachIndexed { groupIdx, (header, items) ->
+                if (groupIdx > 0) Spacer(Modifier.height(10.dp))
+                Text(
+                    header,
+                    color = pal.textColor.copy(alpha = 0.36f),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+                items.forEach { item ->
+                    val selected = controller.currentScreen == item.id
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) pal.accentColor.copy(alpha = 0.14f) else Color.Transparent)
+                            .clickable { controller.navigate(item.id) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(18.dp)
+                                .clip(CircleShape)
+                                .background(if (selected) pal.accentColor else Color.Transparent)
+                        )
+                        Spacer(Modifier.width(9.dp))
+                        Icon(
+                            item.icon,
+                            contentDescription = item.label,
+                            tint = if (selected) pal.accentColor else pal.textColor.copy(alpha = 0.68f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            item.label,
+                            color = if (selected) pal.textColor else pal.textColor.copy(alpha = 0.82f),
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        val session = controller.session
+        if (session != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 2.dp)
-                    .clip(RoundedCornerShape(pal.radius.dp))
-                    .background(if (selected) pal.accentColor.copy(alpha = 0.16f) else Color.Transparent)
-                    .clickable { controller.navigate(item.id) }
-                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.04f))
+                    .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(12.dp))
+                    .clickable { controller.navigate("account") }
+                    .padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    item.icon,
-                    contentDescription = item.label,
-                    tint = if (selected) pal.accentColor else pal.textColor.copy(alpha = 0.72f),
-                    modifier = Modifier.size(19.dp)
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    item.label,
-                    color = if (selected) pal.accentColor else pal.textColor.copy(alpha = 0.86f),
-                    fontSize = 13.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        val session = controller.session
-        if (session != null) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(pal.radius.dp))
-                    .background(Color.White.copy(alpha = 0.04f))
-                    .padding(10.dp)
-            ) {
-                Text(session.displayName, color = pal.textColor, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("ID: ${session.publicId.ifBlank { "VM------" }}", color = pal.accentColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { controller.logout() }
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Box(
+                    Modifier.size(34.dp).clip(CircleShape).background(pal.accentColor.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Logout, null, tint = pal.textColor.copy(alpha = 0.65f), modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Выйти", color = pal.textColor.copy(alpha = 0.75f), fontSize = 12.sp)
+                    Text(session.displayName.take(1).uppercase(), color = pal.accentColor, fontWeight = FontWeight.Black, fontSize = 14.sp)
+                }
+                Spacer(Modifier.width(9.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(session.displayName, color = pal.textColor, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(session.publicId.ifBlank { "Профиль" }, color = pal.accentColor, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                }
+                IconButton(onClick = { controller.logout() }, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.Logout, "Выйти", tint = pal.textColor.copy(alpha = 0.55f), modifier = Modifier.size(16.dp))
                 }
             }
         } else {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(pal.radius.dp))
-                    .background(Color.White.copy(alpha = 0.04f))
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(pal.accentColor.copy(alpha = 0.10f))
+                    .border(1.dp, pal.accentColor.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
                     .clickable { controller.navigate("account") }
-                    .padding(10.dp)
+                    .padding(12.dp)
             ) {
-                Text("Гостевой режим", color = pal.textColor, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                Text("Войти или создать аккаунт", color = pal.accentColor, fontSize = 11.sp)
+                Text("Войти в аккаунт", color = pal.textColor, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text("Синхронизация и друзья", color = pal.accentColor, fontSize = 10.sp)
             }
         }
     }
@@ -403,36 +471,75 @@ fun TopBar(controller: AppController, pal: VibePalette, title: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(58.dp)
-            .background(pal.bgColor.copy(alpha = 0.92f))
-            .padding(horizontal = 22.dp),
+            .height(60.dp)
+            .background(pal.bgColor.copy(alpha = 0.94f))
+            .padding(horizontal = 24.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(
             title,
             color = pal.textColor,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.ExtraBold,
+            fontSize = 21.sp,
+            fontWeight = FontWeight.Black,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         Spacer(Modifier.width(12.dp))
         Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (controller.currentScreen != "search") {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.06f))
+                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(50))
+                        .clickable { controller.navigate("search") }
+                        .padding(horizontal = 13.dp, vertical = 7.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Default.Search, null, tint = pal.textColor.copy(alpha = 0.72f), modifier = Modifier.size(15.dp))
+                        Text("Поиск", color = pal.textColor.copy(alpha = 0.82f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
             val ambientActive = controller.ambientVolumes.values.any { it > 0.01f }
-            ActionButton(
-                if (ambientActive) "Звуки ●" else "Звуки",
-                pal,
-                primary = ambientActive
-            ) { controller.showAmbientDialog = true }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (ambientActive) pal.accentColor.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.06f))
+                    .border(1.dp, if (ambientActive) pal.accentColor.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f), RoundedCornerShape(50))
+                    .clickable { controller.showAmbientDialog = true }
+                    .padding(horizontal = 13.dp, vertical = 7.dp)
+            ) {
+                Text(
+                    if (ambientActive) "Звуки ●" else "Звуки",
+                    color = if (ambientActive) pal.accentColor else pal.textColor.copy(alpha = 0.85f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
             val s = controller.session
             if (s != null) {
-                PillBadge("${s.publicId} • ${s.role}", pal.accentColor)
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(pal.accentColor.copy(alpha = 0.14f))
+                        .border(1.dp, pal.accentColor.copy(alpha = 0.35f), RoundedCornerShape(50))
+                        .clickable { controller.navigate("account") }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        s.displayName.ifBlank { s.publicId },
+                        color = pal.accentColor,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
@@ -481,7 +588,7 @@ fun StudioVisualizerCanvas(
     val safe = config.normalized()
     if (safe.mode == "OFF") return
 
-    Canvas(modifier = modifier) {
+    Canvas(modifier = modifier.clipToBounds()) {
         if (size.width <= 0f || size.height <= 0f) return@Canvas
         val count = safe.barCount
         val fullBackground = safe.placement == "FULL_BACKGROUND"
@@ -554,65 +661,74 @@ fun StudioVisualizerCanvas(
 
         when (safe.mode) {
             "BARS" -> {
+                val effectiveCount = minOf(count, (size.width / 4.dp.toPx()).toInt().coerceAtLeast(6))
+                val effectiveGap = gap.coerceAtMost((size.width / (effectiveCount * 3f)).coerceAtLeast(1f))
                 val baseline = if (safe.mirrorReflection) top + visualHeight * 0.72f else bottom
                 val reflected = bottom - baseline
-                val slot = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
-                val width = slot.coerceAtMost(thickness * 2.8f).coerceAtLeast(2f)
-                val startX = (size.width - (count * width + gap * (count - 1))) / 2f
-                for (i in 0 until count) {
-                    val x = startX + i * (width + gap)
-                    val height = (baseline - top) * amps[i] * 0.94f
-                    val c = colorAt(i)
-                    if (glow > 0.05f) {
+                val slot = ((size.width - effectiveGap * (effectiveCount - 1)) / effectiveCount).coerceAtLeast(1.5f)
+                val width = slot.coerceAtMost(thickness * 2.8f).coerceAtLeast(1.5f)
+                val startX = (size.width - (effectiveCount * width + effectiveGap * (effectiveCount - 1))) / 2f
+                for (i in 0 until effectiveCount) {
+                    val sampleIdx = (i * count / effectiveCount).coerceIn(0, count - 1)
+                    val x = startX + i * (width + effectiveGap)
+                    val height = (baseline - top) * amps[sampleIdx] * 0.94f
+                    val c = colorAt(sampleIdx)
+                    if (glow > 0.05f && size.width > 120f) {
                         val pad = (2.5f + glow * 5f).dp.toPx()
                         drawRoundRect(c.copy(alpha = alpha * glow * 0.28f), topLeft = androidx.compose.ui.geometry.Offset(x - pad * 0.5f, baseline - height - pad * 0.35f), size = androidx.compose.ui.geometry.Size(width + pad, height + pad * 0.5f), cornerRadius = radius)
                     }
                     drawRoundRect(Brush.verticalGradient(listOf(c, c.copy(alpha = alpha * 0.45f)), startY = baseline - height, endY = baseline), topLeft = androidx.compose.ui.geometry.Offset(x, baseline - height), size = androidx.compose.ui.geometry.Size(width, height), cornerRadius = radius)
                     if (safe.peakCaps) {
-                        val py = (baseline - (baseline - top) * dynamics.peaks[i] * 0.94f - 4.dp.toPx()).coerceAtLeast(top)
-                        drawRoundRect(Color.White.copy(alpha = alpha * 0.9f), topLeft = androidx.compose.ui.geometry.Offset(x, py), size = androidx.compose.ui.geometry.Size(width, 2.4.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx(), 1.dp.toPx()))
+                        val py = (baseline - (baseline - top) * dynamics.peaks[sampleIdx] * 0.94f - 3.dp.toPx()).coerceAtLeast(top)
+                        drawRoundRect(Color.White.copy(alpha = alpha * 0.9f), topLeft = androidx.compose.ui.geometry.Offset(x, py), size = androidx.compose.ui.geometry.Size(width, 2.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx(), 1.dp.toPx()))
                     }
                     if (safe.mirrorReflection && reflected > 4f) {
-                        val rh = reflected * amps[i] * 0.88f
+                        val rh = reflected * amps[sampleIdx] * 0.88f
                         drawRoundRect(Brush.verticalGradient(listOf(c.copy(alpha = alpha * 0.36f), Color.Transparent), startY = baseline + 2f, endY = baseline + 2f + rh), topLeft = androidx.compose.ui.geometry.Offset(x, baseline + 2f), size = androidx.compose.ui.geometry.Size(width, rh), cornerRadius = radius)
                     }
                 }
             }
             "MIRRORED_BARS" -> {
-                val slot = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
-                val width = slot.coerceAtMost(thickness * 2.8f).coerceAtLeast(2f)
-                val startX = (size.width - (count * width + gap * (count - 1))) / 2f
-                for (i in 0 until count) {
-                    val x = startX + i * (width + gap)
-                    val half = visualHeight * 0.46f * amps[i]
-                    val c = colorAt(i)
-                    if (glow > 0.05f) {
+                val effectiveCount = minOf(count, (size.width / 4.dp.toPx()).toInt().coerceAtLeast(6))
+                val effectiveGap = gap.coerceAtMost((size.width / (effectiveCount * 3f)).coerceAtLeast(1f))
+                val slot = ((size.width - effectiveGap * (effectiveCount - 1)) / effectiveCount).coerceAtLeast(1.5f)
+                val width = slot.coerceAtMost(thickness * 2.8f).coerceAtLeast(1.5f)
+                val startX = (size.width - (effectiveCount * width + effectiveGap * (effectiveCount - 1))) / 2f
+                for (i in 0 until effectiveCount) {
+                    val sampleIdx = (i * count / effectiveCount).coerceIn(0, count - 1)
+                    val x = startX + i * (width + effectiveGap)
+                    val half = visualHeight * 0.46f * amps[sampleIdx]
+                    val c = colorAt(sampleIdx)
+                    if (glow > 0.05f && size.width > 120f) {
                         val pad = (2.5f + glow * 5f).dp.toPx()
                         drawRoundRect(c.copy(alpha = alpha * glow * 0.26f), topLeft = androidx.compose.ui.geometry.Offset(x - pad * 0.5f, mid - half - pad * 0.35f), size = androidx.compose.ui.geometry.Size(width + pad, half * 2f + pad * 0.7f), cornerRadius = radius)
                     }
                     drawRoundRect(Brush.verticalGradient(listOf(c.copy(alpha = alpha * 0.72f), Color.White.copy(alpha = alpha * 0.85f), c.copy(alpha = alpha * 0.72f)), startY = mid - half, endY = mid + half), topLeft = androidx.compose.ui.geometry.Offset(x, mid - half), size = androidx.compose.ui.geometry.Size(width, half * 2f), cornerRadius = radius)
                     if (safe.peakCaps) {
-                        val cap = (visualHeight * 0.46f * dynamics.peaks[i] + 2.dp.toPx()).coerceAtMost(visualHeight * 0.46f)
+                        val cap = (visualHeight * 0.46f * dynamics.peaks[sampleIdx] + 2.dp.toPx()).coerceAtMost(visualHeight * 0.46f)
                         drawRoundRect(c, topLeft = androidx.compose.ui.geometry.Offset(x, mid - cap), size = androidx.compose.ui.geometry.Size(width, 2.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx(), 1.dp.toPx()))
                         drawRoundRect(c.copy(alpha = alpha * 0.65f), topLeft = androidx.compose.ui.geometry.Offset(x, mid + cap - 2.dp.toPx()), size = androidx.compose.ui.geometry.Size(width, 2.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx(), 1.dp.toPx()))
                     }
                 }
             }
             "SOUNDCLOUD_WAVE" -> {
+                val effectiveCount = minOf(count, (size.width / 3.5.dp.toPx()).toInt().coerceAtLeast(6))
+                val effectiveGap = gap.coerceAtMost((size.width / (effectiveCount * 3f)).coerceAtLeast(1f))
                 val splitY = top + visualHeight * 0.66f
-                val slot = ((size.width - gap * (count - 1)) / count).coerceAtLeast(1.8f)
-                val width = slot.coerceAtMost(thickness * 2.4f).coerceAtLeast(1.8f)
-                val startX = (size.width - (count * width + gap * (count - 1))) / 2f
-                for (i in 0 until count) {
-                    val x = startX + i * (width + gap)
-                    val up = (splitY - top) * amps[i] * 0.92f
-                    val down = (bottom - splitY) * amps[i] * 0.8f
-                    val c = colorAt(i).copy(alpha = if (i < count / 2) alpha else alpha * 0.56f)
-                    if (glow > 0.05f && i < count / 2) drawRoundRect(c.copy(alpha = alpha * glow * 0.25f), topLeft = androidx.compose.ui.geometry.Offset(x - 1.5.dp.toPx(), splitY - up - 1.5.dp.toPx()), size = androidx.compose.ui.geometry.Size(width + 3.dp.toPx(), up + 3.dp.toPx()), cornerRadius = radius)
+                val slot = ((size.width - effectiveGap * (effectiveCount - 1)) / effectiveCount).coerceAtLeast(1.4f)
+                val width = slot.coerceAtMost(thickness * 2.4f).coerceAtLeast(1.4f)
+                val startX = (size.width - (effectiveCount * width + effectiveGap * (effectiveCount - 1))) / 2f
+                for (i in 0 until effectiveCount) {
+                    val sampleIdx = (i * count / effectiveCount).coerceIn(0, count - 1)
+                    val x = startX + i * (width + effectiveGap)
+                    val up = (splitY - top) * amps[sampleIdx] * 0.92f
+                    val down = (bottom - splitY) * amps[sampleIdx] * 0.8f
+                    val c = colorAt(sampleIdx).copy(alpha = if (i < effectiveCount / 2) alpha else alpha * 0.56f)
+                    if (glow > 0.05f && size.width > 120f && i < effectiveCount / 2) drawRoundRect(c.copy(alpha = alpha * glow * 0.25f), topLeft = androidx.compose.ui.geometry.Offset(x - 1.5.dp.toPx(), splitY - up - 1.5.dp.toPx()), size = androidx.compose.ui.geometry.Size(width + 3.dp.toPx(), up + 3.dp.toPx()), cornerRadius = radius)
                     drawRoundRect(c, topLeft = androidx.compose.ui.geometry.Offset(x, splitY - up), size = androidx.compose.ui.geometry.Size(width, up), cornerRadius = radius)
                     drawRoundRect(c.copy(alpha = c.alpha * 0.44f), topLeft = androidx.compose.ui.geometry.Offset(x, splitY + 1.5.dp.toPx()), size = androidx.compose.ui.geometry.Size(width, down), cornerRadius = radius)
                     if (safe.peakCaps) {
-                        val py = (splitY - (splitY - top) * dynamics.peaks[i] * 0.92f - 3.dp.toPx()).coerceAtLeast(top)
+                        val py = (splitY - (splitY - top) * dynamics.peaks[sampleIdx] * 0.92f - 3.dp.toPx()).coerceAtLeast(top)
                         drawRoundRect(Color.White.copy(alpha = alpha * 0.82f), topLeft = androidx.compose.ui.geometry.Offset(x, py), size = androidx.compose.ui.geometry.Size(width, 1.8.dp.toPx()), cornerRadius = radius)
                     }
                 }
@@ -720,222 +836,129 @@ fun NowPlayingBar(controller: AppController, pal: VibePalette) {
     }
     val queue = controller.queue
     val idx = controller.queueIndex
+    val currentItem = queue.getOrNull(idx)
     val hasTrack = st.currentUri != null || controller.resolvingId != null
     var dragPos by remember(st.currentUri) { mutableStateOf<Float?>(null) }
     var queueMenuExpanded by remember { mutableStateOf(false) }
     val duration = st.durationMs.coerceAtLeast(0L)
     val position = dragPos?.toLong() ?: st.positionMs.coerceAtLeast(0L)
+    val isFav = currentItem != null && controller.isFavorite(currentItem.id)
 
-    BoxWithConstraints(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(96.dp)
+            .height(88.dp)
             .background(
-                Brush.horizontalGradient(
-                    listOf(pal.surfaceColor, pal.cardColor.copy(alpha = 0.96f), pal.surfaceColor)
+                Brush.verticalGradient(
+                    listOf(
+                        androidx.compose.ui.graphics.lerp(pal.surfaceColor, pal.cardColor, 0.45f),
+                        pal.bgColor
+                    )
                 )
             )
             .border(1.dp, Color.White.copy(alpha = 0.07f))
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        val wide = maxWidth >= 820.dp
+        // LEFT: Cover + Title/Artist + Heart
+        Row(
+            modifier = Modifier.weight(0.30f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(11.dp)
+        ) {
+            Artwork(
+                source = st.currentArtwork,
+                size = 56.dp,
+                pal = pal,
+                cornerRadius = 10.dp,
+                modifier = Modifier.clickable { controller.navigate("player") }
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = when {
+                        controller.resolvingId != null -> controller.resolvingStatus.ifBlank { "Загружаем…" }
+                        st.currentTitle.isNotBlank() -> st.currentTitle
+                        else -> "Ничего не играет"
+                    },
+                    color = if (controller.resolvingId != null) pal.accentColor else pal.textColor,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable { if (hasTrack) controller.navigate("player") }
+                )
+                Text(
+                    text = st.currentArtist.ifBlank { "Выберите трек" },
+                    color = pal.textColor.copy(alpha = 0.62f),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable(enabled = st.currentArtist.isNotBlank()) { controller.openArtist(st.currentArtist) }
+                )
+            }
+            IconButton(
+                onClick = { currentItem?.let { controller.toggleFavorite(it) } },
+                enabled = currentItem != null,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    contentDescription = "Избранное",
+                    tint = if (isFav) pal.accentColor else pal.textColor.copy(alpha = 0.58f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        // CENTER: Transport buttons neatly above seekbar (ZERO overlap!)
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 8.dp)
+            modifier = Modifier.weight(0.40f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Artwork(
-                    source = st.currentArtwork,
-                    size = if (wide) 54.dp else 46.dp,
-                    pal = pal,
-                    cornerRadius = 10.dp,
-                    modifier = Modifier.clickable { controller.navigate("player") }
-                )
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = when {
-                            controller.resolvingId != null -> "Подготавливаем трек…"
-                            st.currentTitle.isNotBlank() -> st.currentTitle
-                            else -> "Ничего не играет"
-                        },
-                        color = pal.textColor,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = st.currentArtist.ifBlank { "Выберите музыку для воспроизведения" },
-                        color = pal.textColor.copy(alpha = 0.65f),
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (!wide) {
-                        MiniVisualizer(pal, st, Modifier.fillMaxWidth().height(20.dp), controller.visualizerConfig)
-                    }
-                    if (wide && queue.isNotEmpty() && idx in queue.indices) {
-                        Text(
-                            "Трек ${idx + 1} из ${queue.size}",
-                            color = pal.accentColor.copy(alpha = 0.8f),
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                IconButton(onClick = { controller.toggleShuffle() }, enabled = queue.size > 1, modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Default.Shuffle, "Перемешать", tint = if (controller.shuffle) pal.accentColor else pal.textColor.copy(alpha = 0.6f), modifier = Modifier.size(17.dp))
                 }
-                IconButton(onClick = { controller.previous() }, enabled = queue.isNotEmpty()) {
-                    Icon(Icons.Default.SkipPrevious, "Назад", tint = pal.textColor.copy(alpha = if (queue.isEmpty()) 0.3f else 0.9f))
+                IconButton(onClick = { controller.previous() }, enabled = queue.isNotEmpty(), modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.SkipPrevious, "Назад", tint = pal.textColor.copy(alpha = if (queue.isEmpty()) 0.3f else 0.9f), modifier = Modifier.size(22.dp))
                 }
                 Box(
                     modifier = Modifier
-                        .size(((if (wide) 52f else 44f) * pal.buttonScale).coerceIn(38f, 68f).dp)
+                        .size(40.dp)
                         .clip(CircleShape)
-                        .background(if (hasTrack) pal.accentColor else pal.accentColor.copy(alpha = 0.45f))
+                        .background(if (hasTrack) pal.accentColor else pal.accentColor.copy(alpha = 0.4f))
                         .clickable(enabled = hasTrack) { controller.togglePlay() },
                     contentAlignment = Alignment.Center
                 ) {
                     if (controller.resolvingId != null) {
-                        CircularProgressIndicator(color = Color.Black, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                        CircularProgressIndicator(color = Color.Black, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                     } else {
-                        Icon(
-                            if (st.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            "Play/Pause",
-                            tint = Color.Black,
-                            modifier = Modifier.size(if (wide) 30.dp else 25.dp)
-                        )
+                        Icon(if (st.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play/Pause", tint = Color.Black, modifier = Modifier.size(24.dp))
                     }
                 }
-                IconButton(onClick = { controller.next() }, enabled = queue.isNotEmpty()) {
-                    Icon(Icons.Default.SkipNext, "Вперёд", tint = pal.textColor.copy(alpha = if (queue.isEmpty()) 0.3f else 0.9f))
+                IconButton(onClick = { controller.next() }, enabled = queue.isNotEmpty(), modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.SkipNext, "Вперёд", tint = pal.textColor.copy(alpha = if (queue.isEmpty()) 0.3f else 0.9f), modifier = Modifier.size(22.dp))
                 }
-                if (wide) {
-                    Spacer(Modifier.width(8.dp))
-                    MiniVisualizer(pal, st, Modifier.size(78.dp, 38.dp), controller.visualizerConfig)
-                    Spacer(Modifier.width(8.dp))
-                    Icon(Icons.Default.VolumeUp, null, tint = pal.textColor.copy(alpha = 0.75f), modifier = Modifier.size(19.dp))
-                    Slider(
-                        value = st.volume.toFloat(),
-                        onValueChange = { controller.setVolume(it.toInt()) },
-                        valueRange = 0f..100f,
-                        modifier = Modifier.width(96.dp),
-                        colors = SliderDefaults.colors(
-                            thumbColor = pal.accentColor,
-                            activeTrackColor = pal.accentColor,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.15f)
-                        )
+                IconButton(onClick = { controller.cycleRepeat() }, enabled = queue.isNotEmpty(), modifier = Modifier.size(30.dp)) {
+                    Icon(
+                        if (controller.repeatMode == DesktopRepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                        "Повтор",
+                        tint = if (controller.repeatMode == DesktopRepeatMode.OFF) pal.textColor.copy(alpha = 0.55f) else pal.accentColor,
+                        modifier = Modifier.size(17.dp)
                     )
-                    ActionButton(
-                        text = "${"%.2g".format(st.rate)}x",
-                        pal = pal,
-                        modifier = Modifier.padding(start = 4.dp),
-                        onClick = {
-                            val seq = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-                            val next = seq.firstOrNull { it > st.rate + 0.01f } ?: seq.first()
-                            controller.setRate(next)
-                        }
-                    )
-                    IconButton(
-                        onClick = { controller.toggleShuffle() },
-                        enabled = queue.size > 1
-                    ) {
-                        Icon(
-                            Icons.Default.Shuffle,
-                            contentDescription = "Перемешивание",
-                            tint = if (controller.shuffle) pal.accentColor else pal.textColor.copy(alpha = 0.75f)
-                        )
-                    }
-                    IconButton(
-                        onClick = { controller.cycleRepeat() },
-                        enabled = queue.isNotEmpty()
-                    ) {
-                        Icon(
-                            if (controller.repeatMode == DesktopRepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                            contentDescription = when (controller.repeatMode) {
-                                DesktopRepeatMode.ALL -> "Повтор всей очереди"
-                                DesktopRepeatMode.ONE -> "Повтор одного трека"
-                                DesktopRepeatMode.OFF -> "Повтор выключен"
-                            },
-                            tint = if (controller.repeatMode == DesktopRepeatMode.OFF)
-                                pal.textColor.copy(alpha = 0.55f) else pal.accentColor
-                        )
-                    }
                 }
-                Box {
-                    ActionButton(
-                        text = "Очередь",
-                        pal = pal,
-                        modifier = Modifier.padding(start = 6.dp),
-                        enabled = queue.isNotEmpty(),
-                        onClick = { queueMenuExpanded = true }
-                    )
-                    DropdownMenu(
-                        expanded = queueMenuExpanded,
-                        onDismissRequest = { queueMenuExpanded = false },
-                        modifier = Modifier.background(pal.cardColor)
-                    ) {
-                        Text("Очередь воспроизведения", color = pal.textColor, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
-                        queue.forEachIndexed { queueItemIndex, item ->
-                            DropdownMenuItem(
-                                text = {
-                                    Column {
-                                        Text(item.title, color = if (queueItemIndex == idx) pal.accentColor else pal.textColor,
-                                            fontWeight = if (queueItemIndex == idx) FontWeight.Bold else FontWeight.Medium,
-                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(item.artist, color = pal.textColor.copy(alpha = 0.58f), fontSize = 11.sp,
-                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                },
-                                onClick = { queueMenuExpanded = false; controller.playFromQueue(queueItemIndex) },
-                                trailingIcon = {
-                                    Text(if (queueItemIndex == idx) "Играет" else "Убрать",
-                                        color = if (queueItemIndex == idx) pal.accentColor else pal.textColor.copy(alpha = 0.65f),
-                                        fontSize = 10.sp,
-                                        modifier = Modifier.clickable {
-                                            if (queueItemIndex != idx) controller.removeQueueItem(queueItemIndex)
-                                            queueMenuExpanded = false
-                                        })
-                                }
-                            )
-                        }
-                    }
-                }
-                ActionButton(
-                    text = "Текст",
-                    pal = pal,
-                    modifier = Modifier.padding(start = 6.dp),
-                    enabled = hasTrack,
-                    onClick = { controller.loadLyrics() }
-                )
-                ActionButton(
-                    text = "EQ",
-                    pal = pal,
-                    modifier = Modifier.padding(start = 6.dp),
-                    primary = controller.settings.eqEnabled,
-                    onClick = { controller.navigate("custom") }
-                )
-                ActionButton(
-                    text = when {
-                        controller.sleepTimerStopAtEndOfTrack -> "До конца"
-                        controller.sleepTimerMinutes > 0 -> "Сон ${controller.sleepTimerMinutes}м"
-                        else -> "Сон"
-                    },
-                    pal = pal,
-                    modifier = Modifier.padding(start = 6.dp),
-                    primary = controller.sleepTimerMinutes > 0 || controller.sleepTimerStopAtEndOfTrack,
-                    onClick = { controller.cycleSleepTimer() }
-                )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(formatMs(position), color = pal.textColor.copy(alpha = 0.6f), fontSize = 10.sp, modifier = Modifier.width(42.dp))
+                Text(formatMs(position), color = pal.textColor.copy(alpha = 0.55f), fontSize = 10.sp, modifier = Modifier.width(34.dp))
                 Slider(
                     value = position.coerceIn(0L, duration.coerceAtLeast(1L)).toFloat(),
                     onValueChange = { dragPos = it },
@@ -945,22 +968,108 @@ fun NowPlayingBar(controller: AppController, pal: VibePalette) {
                     },
                     enabled = duration > 0 && st.currentUri != null,
                     valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
-                    modifier = Modifier.weight(1f).height(22.dp),
+                    modifier = Modifier.weight(1f).height(18.dp),
                     colors = SliderDefaults.colors(
                         thumbColor = pal.accentColor,
                         activeTrackColor = pal.accentColor,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.12f),
-                        disabledThumbColor = pal.accentColor.copy(alpha = 0.3f),
-                        disabledActiveTrackColor = pal.accentColor.copy(alpha = 0.3f),
+                        inactiveTrackColor = Color.White.copy(alpha = 0.14f),
+                        disabledThumbColor = pal.accentColor.copy(alpha = 0.28f),
+                        disabledActiveTrackColor = pal.accentColor.copy(alpha = 0.28f),
                         disabledInactiveTrackColor = Color.White.copy(alpha = 0.08f)
                     )
                 )
-                Text(formatMs(duration), color = pal.textColor.copy(alpha = 0.6f), fontSize = 10.sp, modifier = Modifier.width(42.dp))
+                Text(formatMs(duration), color = pal.textColor.copy(alpha = 0.55f), fontSize = 10.sp, modifier = Modifier.width(34.dp))
             }
+        }
+
+        // RIGHT: Properly clipped MiniVisualizer + compact tools + Volume
+        Row(
+            modifier = Modifier.weight(0.30f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.End
+        ) {
+            MiniVisualizer(pal, st, Modifier.size(52.dp, 24.dp), controller.visualizerConfig)
+            Spacer(Modifier.width(8.dp))
+            Box {
+                Text(
+                    "Очередь",
+                    color = if (queue.isNotEmpty()) pal.textColor.copy(alpha = 0.78f) else pal.textColor.copy(alpha = 0.35f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(enabled = queue.isNotEmpty()) { queueMenuExpanded = true }
+                        .padding(horizontal = 6.dp, vertical = 5.dp)
+                )
+                DropdownMenu(
+                    expanded = queueMenuExpanded,
+                    onDismissRequest = { queueMenuExpanded = false },
+                    modifier = Modifier.background(pal.cardColor)
+                ) {
+                    Text("Очередь (${queue.size})", color = pal.textColor, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                    queue.take(30).forEachIndexed { queueItemIndex, item ->
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(item.title, color = if (queueItemIndex == idx) pal.accentColor else pal.textColor,
+                                        fontWeight = if (queueItemIndex == idx) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(item.artist, color = pal.textColor.copy(alpha = 0.58f), fontSize = 11.sp,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            },
+                            onClick = { queueMenuExpanded = false; controller.playFromQueue(queueItemIndex) }
+                        )
+                    }
+                }
+            }
+            Text(
+                "Текст",
+                color = if (controller.showLyrics) pal.accentColor else pal.textColor.copy(alpha = if (hasTrack) 0.78f else 0.35f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(enabled = hasTrack) { if (controller.showLyrics) controller.showLyrics = false else controller.loadLyrics() }
+                    .padding(horizontal = 6.dp, vertical = 5.dp)
+            )
+            Text(
+                "${"%.2g".format(st.rate)}×",
+                color = pal.textColor.copy(alpha = 0.78f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable {
+                        val seq = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+                        controller.setRate(seq.firstOrNull { it > st.rate + 0.01f } ?: seq.first())
+                    }
+                    .padding(horizontal = 5.dp, vertical = 5.dp)
+            )
+            IconButton(onClick = { controller.toggleMute() }, modifier = Modifier.size(28.dp)) {
+                Icon(
+                    if (st.volume == 0) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                    contentDescription = "Громкость",
+                    tint = pal.textColor.copy(alpha = 0.78f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Slider(
+                value = st.volume.toFloat(),
+                onValueChange = { controller.setVolume(it.toInt()) },
+                valueRange = 0f..100f,
+                modifier = Modifier.width(82.dp).height(20.dp),
+                colors = SliderDefaults.colors(
+                    thumbColor = pal.accentColor,
+                    activeTrackColor = pal.accentColor,
+                    inactiveTrackColor = Color.White.copy(alpha = 0.16f)
+                )
+            )
         }
     }
 
-    if (controller.showLyrics) {
+    if (controller.showLyrics && controller.currentScreen != "player") {
         AlertDialog(
             onDismissRequest = { controller.showLyrics = false },
             title = {

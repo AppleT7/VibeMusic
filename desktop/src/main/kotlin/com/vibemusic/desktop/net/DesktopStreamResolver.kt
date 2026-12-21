@@ -5,6 +5,8 @@ import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.net.URI
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 
 data class ParsedHlsPlaylist(
     val initUrl: String?,
@@ -108,23 +110,35 @@ object DesktopStreamResolver {
         val partFile = File(outputDir, "$cacheKey.$ext.part")
         partFile.delete()
 
-        fun fetchInto(url: String, out: FileOutputStream) {
+        fun fetchBytes(url: String): ByteArray {
             val req = Request.Builder()
                 .url(url)
                 .header("User-Agent", "VibeMusic/1.0 (desktop)")
                 .build()
-            http.newCall(req).execute().use { resp ->
+            return http.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) error("HLS segment HTTP ${resp.code}")
                 val body = resp.body ?: error("Пустой HLS-сегмент")
-                body.byteStream().use { input -> input.copyTo(out) }
+                body.bytes()
             }
         }
 
+        val executor = Executors.newFixedThreadPool(4)
         try {
             FileOutputStream(partFile).use { out ->
-                parsed.initUrl?.let { fetchInto(it, out) }
-                for (seg in parsed.segments) {
-                    fetchInto(seg, out)
+                parsed.initUrl?.let { out.write(fetchBytes(it)) }
+                val segs = parsed.segments
+                var idx = 0
+                while (idx < segs.size) {
+                    if (Thread.currentThread().isInterrupted) throw InterruptedException("HLS download cancelled")
+                    val end = minOf(segs.size, idx + 4)
+                    val batch = segs.subList(idx, end)
+                    val futures = batch.map { segUrl ->
+                        executor.submit(Callable { fetchBytes(segUrl) })
+                    }
+                    for (future in futures) {
+                        out.write(future.get())
+                    }
+                    idx = end
                 }
             }
             check(partFile.length() > 1024L) { "Собранный аудиофайл пуст" }
@@ -137,6 +151,8 @@ object DesktopStreamResolver {
         } catch (t: Throwable) {
             partFile.delete()
             throw t
+        } finally {
+            executor.shutdownNow()
         }
     }
 
@@ -146,6 +162,67 @@ object DesktopStreamResolver {
     }
 
     private fun hasCyrillic(s: String): Boolean = Regex("""[а-яА-ЯёЁ]""").containsMatchIn(s)
+
+    private val snippetWordsRegex = Regex("""\b(snippet|сниппет|тизер|teaser|preview|превью|intro|outro)\b""", RegexOption.IGNORE_CASE)
+    private val altVersionRegex = Regex("""\b(remix|ремикс|cover|кавер|slowed|speed\s*up|sped\s*up|nightcore|minus|минус|karaoke|караоке|instrumental|инструментал|8d|bass\s*boost)\b""", RegexOption.IGNORE_CASE)
+
+    private fun normTokens(raw: String): List<String> =
+        raw.lowercase()
+            .replace(Regex("""\([^)]*\)|\[[^\]]*]"""), " ")
+            .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
+            .split(Regex("""\s+"""))
+            .filter { it.length >= 2 }
+
+    /**
+     * Ranks a candidate stream against target track metadata.
+     * Returns -1 when the title does not overlap; strongly penalizes snippets/remixes
+     * and rewards full-length (>= 85s) tracks.
+     */
+    fun scoreStreamMatch(
+        targetTitle: String,
+        targetArtist: String,
+        candidateTitle: String,
+        candidateArtist: String,
+        candidateDurationMs: Long
+    ): Int {
+        val tTitle = normTokens(targetTitle).toSet()
+        val cTitle = normTokens(candidateTitle)
+        val tArtist = normTokens(targetArtist).toSet()
+        val cArtist = normTokens(candidateArtist)
+        if (tTitle.isEmpty()) return -1
+
+        var titleHits = 0
+        var artistInTitleHits = 0
+        for (tok in cTitle) {
+            if (tok in tTitle) titleHits += 1
+            else if (tok in tArtist) artistInTitleHits += 1
+        }
+        if (titleHits == 0) return -1
+
+        var artistHits = 0
+        for (tok in cArtist) {
+            if (tok in tArtist) artistHits += 1
+        }
+
+        var score = titleHits * 10 + artistHits * 7 + artistInTitleHits * 6 -
+            minOf(4, kotlin.math.abs(cTitle.size - tTitle.size))
+
+        val targetFull = "$targetTitle $targetArtist"
+        val candidateFull = "$candidateTitle $candidateArtist"
+        if (!snippetWordsRegex.containsMatchIn(targetFull) && snippetWordsRegex.containsMatchIn(candidateFull)) {
+            score -= 45
+        }
+        if (candidateDurationMs in 1L..55_000L) {
+            score -= 45
+        }
+        if (!altVersionRegex.containsMatchIn(targetFull) && altVersionRegex.containsMatchIn(candidateFull)) {
+            score -= 25
+        }
+        if (candidateDurationMs >= 85_000L) {
+            score += 18
+        }
+        return score
+    }
 
     /**
      * Cleans redundant "Artist - Title" prefixes and fixes swapped SoundCloud "Title - Artist" pairs

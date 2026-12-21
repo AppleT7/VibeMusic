@@ -124,5 +124,46 @@ fun main() {
     assertEquals("MP3", info.format, "missing file keeps extension")
     assertEquals(0L, info.fileSizeBytes, "missing file has zero size")
 
+    // 7. scoreStreamMatch ranks full tracks above snippets/remixes and handles artist-in-title
+    val fullScore = DesktopStreamResolver.scoreStreamMatch(
+        targetTitle = "Алмазы",
+        targetArtist = "5opka",
+        candidateTitle = "Алмазы - 5opka",
+        candidateArtist = "whiterr33",
+        candidateDurationMs = 145_000L
+    )
+    val snippetScore = DesktopStreamResolver.scoreStreamMatch(
+        targetTitle = "Без названия 2",
+        targetArtist = "MACAN",
+        candidateTitle = "MACAN – Без названия 2 (snippet)",
+        candidateArtist = "alexkov229",
+        candidateDurationMs = 42_000L
+    )
+    val remixScore = DesktopStreamResolver.scoreStreamMatch(
+        targetTitle = "Алмазы",
+        targetArtist = "5opka",
+        candidateTitle = "5opka - Алмазы [Remix]",
+        candidateArtist = "DJ",
+        candidateDurationMs = 160_000L
+    )
+    val fullExact = DesktopStreamResolver.scoreStreamMatch(
+        targetTitle = "Алмазы",
+        targetArtist = "5opka",
+        candidateTitle = "Алмазы",
+        candidateArtist = "5opka",
+        candidateDurationMs = 150_000L
+    )
+    val unrelated = DesktopStreamResolver.scoreStreamMatch(
+        targetTitle = "Алмазы",
+        targetArtist = "5opka",
+        candidateTitle = "Totally Different Song",
+        candidateArtist = "5opka",
+        candidateDurationMs = 180_000L
+    )
+    assertTrue(fullScore >= 16, "full artist-in-title match scores >= 16 (got $fullScore)")
+    assertTrue(snippetScore < 0, "short snippet penalized strongly (got $snippetScore)")
+    assertTrue(fullExact > remixScore, "exact full track outranks unrequested remix")
+    assertEquals(-1, unrelated, "unrelated title rejected")
+
     println("DESKTOP_STREAM_AND_HUD_TEST_OK")
 }

@@ -55,22 +55,17 @@ fun StatsScreen(c: AppController, pal: VibePalette) {
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Статистика прослушиваний", color = pal.textColor, fontSize = 24.sp, fontWeight = FontWeight.Black)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatsPeriod.entries.forEach { p ->
-                        FilterChip(
-                            selected = period == p,
-                            onClick = { period = p },
-                            label = { Text(p.label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = pal.accentColor,
-                                selectedLabelColor = Color.Black
-                            )
-                        )
-                    }
-                }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatsPeriod.entries.forEach { p ->
+                FilterChip(
+                    selected = period == p,
+                    onClick = { period = p },
+                    label = { Text(p.label) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = pal.accentColor,
+                        selectedLabelColor = Color.Black
+                    )
+                )
             }
         }
 
@@ -89,10 +84,14 @@ fun StatsScreen(c: AppController, pal: VibePalette) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionTitle("Активность по часам", pal)
                 val maxVal = (snapshot.hourlyCounts.maxOrNull() ?: 1).coerceAtLeast(1)
-                Canvas(modifier = Modifier.fillMaxWidth().height(120.dp)) {
+                Canvas(modifier = Modifier.fillMaxWidth().height(132.dp)) {
                     val barCount = 24
-                    val gap = 4.dp.toPx()
+                    val gap = 5.dp.toPx()
                     val barW = ((size.width - gap * (barCount - 1)) / barCount).coerceAtLeast(2f)
+                    for (g in 1..3) {
+                        val gy = size.height * (g / 4f)
+                        drawLine(Color.White.copy(alpha = 0.06f), Offset(0f, gy), Offset(size.width, gy), 1f)
+                    }
                     for (h in 0 until barCount) {
                         val v = snapshot.hourlyCounts.getOrElse(h) { 0 }
                         val ratio = v.toFloat() / maxVal.toFloat()
@@ -101,7 +100,7 @@ fun StatsScreen(c: AppController, pal: VibePalette) {
                             color = if (v > 0) pal.accentColor else Color.White.copy(alpha = 0.08f),
                             topLeft = Offset(h * (barW + gap), size.height - barH),
                             size = Size(barW, barH),
-                            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                            cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
                         )
                     }
                 }
@@ -175,9 +174,12 @@ fun StatsScreen(c: AppController, pal: VibePalette) {
 @Composable
 private fun KpiCard(label: String, value: String, pal: VibePalette, modifier: Modifier = Modifier) {
     GlassCard(pal, modifier, pal.cardRadius.dp) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(label, color = pal.textColor.copy(alpha = 0.58f), fontSize = 11.sp)
-            Text(value, color = pal.textColor, fontSize = 24.sp, fontWeight = FontWeight.Black)
+        Column {
+            Box(Modifier.fillMaxWidth().height(3.dp).background(pal.accentColor.copy(alpha = 0.75f)))
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(label, color = pal.textColor.copy(alpha = 0.58f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                Text(value, color = pal.textColor, fontSize = 26.sp, fontWeight = FontWeight.Black)
+            }
         }
     }
 }

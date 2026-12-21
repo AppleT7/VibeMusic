@@ -4,6 +4,7 @@ import com.vibemusic.desktop.core.AppBuildInfo
 import com.vibemusic.desktop.core.DesktopAppPaths
 import com.vibemusic.desktop.core.OnlineTrack
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
@@ -80,7 +81,7 @@ class YtDlpService {
                 "--skip-download",
                 "--socket-timeout", "15"
             )
-            val out = run(args, 60)
+            val out = runInterruptible { run(args, 60) }
             val jsonLine = out.lineSequence().firstOrNull { it.trimStart().startsWith("{") } ?: out.trim()
             val root = json.parseToJsonElement(jsonLine).jsonObject
             val entries = root["entries"]?.jsonArray ?: return@runCatching emptyList()
@@ -129,7 +130,7 @@ class YtDlpService {
                 "-g",
                 webpageUrl
             )
-            val out = run(args, 90)
+            val out = runInterruptible { run(args, 90) }
             out.lineSequence().map { it.trim() }.firstOrNull { it.startsWith("http") }
                 ?: error("yt-dlp не вернул поток")
         }
@@ -139,7 +140,8 @@ class YtDlpService {
         webpageUrl: String,
         outputDir: File,
         format: String = "best",
-        titleHint: String = ""
+        titleHint: String = "",
+        timeoutSeconds: Long = 240
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val tool = findYtDlp() ?: RuntimeToolInstaller.ensureYtDlp()
@@ -172,7 +174,7 @@ class YtDlpService {
                 }
                 add(webpageUrl)
             }
-            val out = run(args, 240)
+            val out = runInterruptible { run(args, timeoutSeconds) }
             val path = out.lineSequence().map { it.trim() }.lastOrNull { it.isNotBlank() && File(it).exists() }
                 ?: error("yt-dlp завершился, но файл не найден: ${out.takeLast(300)}")
             File(path)
@@ -200,7 +202,13 @@ class YtDlpService {
         }
         drain.isDaemon = true
         drain.start()
-        val finished = proc.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+        val finished = try {
+            proc.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+        } catch (e: InterruptedException) {
+            proc.destroyForcibly()
+            drain.join(500)
+            throw e
+        }
         if (!finished) {
             proc.destroyForcibly()
             drain.join(1500)

@@ -206,6 +206,7 @@ class AppController {
     var shuffle by mutableStateOf(false)
     var repeatMode by mutableStateOf(DesktopRepeatMode.ALL)
     var resolvingId by mutableStateOf<String?>(null)
+    var resolvingStatus by mutableStateOf("")
     var sleepTimerMinutes by mutableStateOf(0)
     var sleepTimerStopAtEndOfTrack by mutableStateOf(false)
     private var sleepTimerJob: Job? = null
@@ -289,6 +290,7 @@ class AppController {
         }
         if (session != null) {
             scope.launch {
+                refreshSessionTokens()
                 refreshCommunity()
                 refreshFriends()
             }
@@ -1755,7 +1757,10 @@ class AppController {
             } catch (err: Exception) {
                 notify("Поток: ${err.message}", true)
             } finally {
-                if (resolvingId == id) resolvingId = null
+                if (resolvingId == id) {
+                    resolvingId = null
+                    resolvingStatus = ""
+                }
             }
         }
     }
@@ -1881,78 +1886,110 @@ class AppController {
         return if (needsMp3Conversion(raw)) transcodeToMp3(raw) else raw
     }
 
+    private suspend fun findSoundCloudStream(item: PlayItem, minScore: Int, requireFullLength: Boolean): String? {
+        val cfg = prefs.supabaseConfig()
+        if (!cfg.isConfigured || item.title.isBlank()) return null
+        val query = "${item.artist} ${item.title}".trim()
+        val candidates = discovery.search(cfg, query, "soundcloud").getOrNull().orEmpty()
+        val ranked = candidates
+            .filter {
+                val u = it.streamUrl.orEmpty()
+                u.startsWith("https://") && !DesktopStreamResolver.isEncryptedStreamUrl(u)
+            }
+            .map { candidate ->
+                candidate to DesktopStreamResolver.scoreStreamMatch(
+                    targetTitle = item.title,
+                    targetArtist = item.artist,
+                    candidateTitle = candidate.title,
+                    candidateArtist = candidate.artist,
+                    candidateDurationMs = candidate.durationMs
+                )
+            }
+            .filter { (candidate, score) ->
+                score >= minScore && (!requireFullLength || candidate.durationMs == 0L || candidate.durationMs >= 75_000L)
+            }
+            .sortedByDescending { it.second }
+        return ranked.firstOrNull()?.first?.streamUrl
+    }
+
     private suspend fun prepareAudio(item: PlayItem): File {
+        val isActive = resolvingId == item.id
+        fun status(text: String) {
+            if (isActive && resolvingId == item.id) resolvingStatus = text
+        }
+
+        // 0. Local file (instant)
         item.localPath?.let { rawPath ->
             val file = File(rawPath)
-            if (file.isFile) return if (needsMp3Conversion(file)) transcodeToMp3(file) else file
+            if (file.isFile) {
+                status("Подготавливаем звук…")
+                return if (needsMp3Conversion(file)) transcodeToMp3(file) else file
+            }
         }
         val previewFallback = item.streamUrl?.takeIf {
             it.startsWith("http") && DesktopStreamResolver.isPreviewStreamUrl(it)
         }
         var lastError: Throwable? = null
 
-        // Step A: direct or unencrypted full HLS streamUrl
+        // 1. Direct or unencrypted full HLS streamUrl (fast parallel assembly)
         val directFullUrl = item.streamUrl?.takeIf {
             it.startsWith("http") &&
                 !DesktopStreamResolver.isEncryptedStreamUrl(it) &&
                 !DesktopStreamResolver.isPreviewStreamUrl(it)
         }
         if (directFullUrl != null) {
+            status("Загружаем аудио…")
             val res = runCatching { prepareDirectOrHls(directFullUrl) }
             if (res.isSuccess) return res.getOrThrow()
             lastError = res.exceptionOrNull()
         }
 
-        // Step B: webpageUrl (YouTube / ytsearch1 / SoundCloud page) via yt-dlp + safe MP3 transcode
+        // 2. FAST PATH: SoundCloud full-track search FIRST (~1.2s total, avoids throttled YouTube yt-dlp)
+        status("Ищем полный поток…")
+        val fastScStream = runCatching {
+            findSoundCloudStream(item, minScore = 16, requireFullLength = true)
+        }.getOrNull()
+        if (fastScStream != null) {
+            status("Загружаем аудио…")
+            val scRes = runCatching { prepareDirectOrHls(fastScStream) }
+            if (scRes.isSuccess) return scRes.getOrThrow()
+            lastError = lastError ?: scRes.exceptionOrNull()
+        }
+
+        // 3. Fallback: webpageUrl via yt-dlp (45s cap for streaming) + safe MP3 transcode
         val page = item.webpageUrl?.takeIf {
             it.startsWith("ytsearch") ||
                 (it.startsWith("http") && !it.contains("music.apple.com", true) && !it.contains("itunes.apple.com", true) && !it.contains("music.yandex.ru/search", true))
         }
         if (page != null) {
+            status("Загружаем через YouTube…")
             val res = runCatching {
                 val target = if (page.startsWith("ytsearch")) {
                     val query = page.removePrefix("ytsearch1:")
                     ytdlp.search(query, 1).getOrThrow().firstOrNull()?.webpageUrl
                         ?: error("Трек не найден в YouTube")
                 } else page
-                val downloaded = ytdlp.downloadAudio(target, streamCacheDir, "best", "${item.artist} - ${item.title}").getOrThrow()
+                val downloaded = ytdlp.downloadAudio(target, streamCacheDir, "best", "${item.artist} - ${item.title}", timeoutSeconds = 45).getOrThrow()
                 if (needsMp3Conversion(downloaded)) transcodeToMp3(downloaded) else downloaded
             }
             if (res.isSuccess) return res.getOrThrow()
             lastError = res.exceptionOrNull()
         }
 
-        // Step C: auto-recovery via unencrypted SoundCloud search
-        val cfg = prefs.supabaseConfig()
-        if (cfg.isConfigured && item.title.isNotBlank()) {
-            val scRes = runCatching {
-                val candidates = discovery.search(cfg, "${item.artist} ${item.title}".trim(), "soundcloud").getOrThrow()
-                val usable = candidates.filter {
-                    val u = it.streamUrl.orEmpty()
-                    u.startsWith("https://") && !DesktopStreamResolver.isEncryptedStreamUrl(u)
-                }
-                val best = usable.firstOrNull { it.durationMs == 0L || it.durationMs > 35_000L } ?: usable.firstOrNull()
-                val stream = best?.streamUrl ?: error("SoundCloud поток не найден")
-                prepareDirectOrHls(stream)
-            }
+        // 4. Secondary SoundCloud match (allows shorter valid tracks if yt-dlp failed)
+        status("Подбираем альтернативный поток…")
+        val altScStream = runCatching {
+            findSoundCloudStream(item, minScore = 10, requireFullLength = false)
+        }.getOrNull()
+        if (altScStream != null) {
+            val scRes = runCatching { prepareDirectOrHls(altScStream) }
             if (scRes.isSuccess) return scRes.getOrThrow()
             lastError = lastError ?: scRes.exceptionOrNull()
         }
 
-        // Step D: yt-dlp search fallback
-        if (item.title.isNotBlank()) {
-            val ytRes = runCatching {
-                val found = ytdlp.search("${item.artist} ${item.title}".trim(), 1).getOrThrow().firstOrNull()?.webpageUrl
-                    ?: error("Трек не найден")
-                val downloaded = ytdlp.downloadAudio(found, streamCacheDir, "best", "${item.artist} - ${item.title}").getOrThrow()
-                if (needsMp3Conversion(downloaded)) transcodeToMp3(downloaded) else downloaded
-            }
-            if (ytRes.isSuccess) return ytRes.getOrThrow()
-            lastError = lastError ?: ytRes.exceptionOrNull()
-        }
-
-        // Step E: last-resort 30s iTunes preview
+        // 5. Last-resort 30s iTunes preview
         if (previewFallback != null) {
+            status("Загружаем превью…")
             return prepareDirectOrHls(previewFallback)
         }
 
@@ -2501,14 +2538,43 @@ class AppController {
 
     // ---------------- Social ----------------
 
+    private suspend fun refreshSessionTokens(): AuthSession? {
+        val current = session ?: return null
+        val cfg = prefs.supabaseConfig()
+        if (!cfg.isConfigured || current.refreshToken.isBlank()) return current
+        val result = supabase.refreshSession(cfg.url, cfg.anonKey, current.refreshToken)
+        return result.getOrNull()?.let { (access, refresh) ->
+            if (access.isBlank()) current
+            else {
+                val updated = current.copy(
+                    accessToken = access,
+                    refreshToken = refresh.ifBlank { current.refreshToken }
+                )
+                session = updated
+                prefs.saveSession(updated)
+                updated
+            }
+        } ?: current
+    }
+
     fun refreshFriends() {
         val s = session ?: return
         val cfg = prefs.supabaseConfig()
         if (!cfg.isConfigured) return
         scope.launch {
-            supabase.fetchFriends(cfg.url, cfg.anonKey, s.accessToken, s.userId)
-                .onSuccess { friends = it }
-                .onFailure { if (friends.isEmpty()) notify("Друзья: ${it.message}", true) }
+            val first = supabase.fetchFriends(cfg.url, cfg.anonKey, s.accessToken, s.userId)
+            if (first.isSuccess) {
+                friends = first.getOrDefault(emptyList())
+                return@launch
+            }
+            val errMsg = first.exceptionOrNull()?.message.orEmpty()
+            if (errMsg.contains("JWT expired", ignoreCase = true) || errMsg.contains("401")) {
+                val refreshed = refreshSessionTokens() ?: return@launch
+                supabase.fetchFriends(cfg.url, cfg.anonKey, refreshed.accessToken, refreshed.userId)
+                    .onSuccess { friends = it }
+                return@launch
+            }
+            if (friends.isEmpty()) notify("Друзья: $errMsg", true)
         }
     }
 
