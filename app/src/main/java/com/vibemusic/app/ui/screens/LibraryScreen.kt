@@ -74,6 +74,10 @@ import androidx.compose.ui.unit.sp
 import com.vibemusic.app.data.local.PlaylistEntity
 import com.vibemusic.app.data.local.PlaylistWithTracks
 import com.vibemusic.app.data.local.TrackEntity
+import com.vibemusic.app.data.prefs.LayoutScreen
+import com.vibemusic.app.data.prefs.LayoutDensity
+import com.vibemusic.app.data.prefs.isSectionVisible
+import com.vibemusic.app.data.prefs.rememberScreenLayoutConfig
 import com.vibemusic.app.data.local.TrackMetadataCleaner
 import com.vibemusic.app.ui.components.ArtworkImage
 import com.vibemusic.app.ui.components.PlaylistCoverCollage
@@ -157,6 +161,22 @@ fun LibraryScreen(
     onSyncLibrary: () -> Unit = {}
 ) {
     val filter = selectedFilter
+    val layoutConfig = rememberScreenLayoutConfig()
+    val filterSectionIds = mapOf(
+        LibraryFilter.ALL to "all_tracks",
+        LibraryFilter.DOWNLOADED to "downloads",
+        LibraryFilter.LOCAL to "local_tracks",
+        LibraryFilter.FAVORITES to "favorites",
+        LibraryFilter.PLAYLISTS to "playlists",
+        LibraryFilter.ALBUMS to "albums",
+        LibraryFilter.SMART to "smart",
+        LibraryFilter.ARTISTS to "artists",
+        LibraryFilter.FOLDERS to "folders"
+    )
+    val orderedLibraryFilters = layoutConfig.sectionOrder[LayoutScreen.LIBRARY].orEmpty()
+        .mapNotNull { id -> filterSectionIds.entries.firstOrNull { it.value == id }?.key }
+        .filter { layoutConfig.isSectionVisible(filterSectionIds.getValue(it)) || it == filter }
+        .distinct()
     var sortBy by remember { mutableStateOf(LibrarySort.RECENT) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showActionsSheet by remember { mutableStateOf(false) }
@@ -262,11 +282,11 @@ fun LibraryScreen(
                         }
                     }
                 }
-            } else {
+            } else if (layoutConfig.isSectionVisible("library_header")) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 16.dp, vertical = if (layoutConfig.density == LayoutDensity.COMPACT) 8.dp else 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -353,8 +373,8 @@ fun LibraryScreen(
                 }
             }
 
-            VibePillSelector(
-                items = LibraryFilter.entries,
+            if (layoutConfig.isSectionVisible("filters")) VibePillSelector(
+                items = orderedLibraryFilters,
                 selected = filter,
                 label = { it.label },
                 onSelect = { tab ->
@@ -365,7 +385,7 @@ fun LibraryScreen(
                 }
             )
 
-            Spacer(Modifier.height(10.dp))
+            if (layoutConfig.isSectionVisible("filters")) Spacer(Modifier.height(if (layoutConfig.density == LayoutDensity.COMPACT) 4.dp else 10.dp))
 
             val isTrackListMode = filter in listOf(LibraryFilter.ALL, LibraryFilter.DOWNLOADED, LibraryFilter.LOCAL, LibraryFilter.FAVORITES) ||
                 (filter == LibraryFilter.FOLDERS && selectedFolder != null) ||
@@ -406,7 +426,7 @@ fun LibraryScreen(
                 )
 
                 // Mood Tag Pills
-                Row(
+                if (layoutConfig.isSectionVisible("filters")) Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
