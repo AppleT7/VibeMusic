@@ -68,7 +68,7 @@ data class ScreenLayoutConfig(
             screen.wireName + "=" + c.sectionOrder.getValue(screen).joinToString(",")
         }
         val actions = c.actions.joinToString(";") { a ->
-            listOf(a.id, a.title, a.icon, if (a.enabled) "1" else "0").joinToString(",") { encode(it) }
+            listOf(a.id, a.title, a.icon, a.command.name, if (a.enabled) "1" else "0").joinToString(",") { encode(it) }
         }
         return listOf(
             "v2", encode(c.presetId), order, c.hiddenSections.sorted().joinToString(","),
