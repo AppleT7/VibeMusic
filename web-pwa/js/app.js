@@ -400,7 +400,7 @@
     state.theme.playerLayout = key === 'classic' ? 'CLASSIC' : 'CUSTOM_HUD';
     applyAndSaveTheme();
     render();
-    VM.toast('HUD-пресет: ' + preset.name);
+    VM.toast('Схема плеера: ' + preset.name);
   }
 
   function syncThemeOutputs() {
@@ -753,8 +753,8 @@
       case 'chat-share-theme': {
         const peer = state.social.activePeer;
         if (!peer) break;
-        await VM.sendMessage(peer.id, 'Тема VibeMusic (VM2)', 'THEME', VM.exportVm2(state.theme));
-        VM.toast('Тема VM2 отправлена в чат');
+        await VM.sendMessage(peer.id, 'Оформление VibeMusic', 'THEME', VM.exportVm2(state.theme));
+        VM.toast('Оформление отправлено в чат');
         await afterSendChat();
         break;
       }
@@ -918,9 +918,9 @@
         const m = state.modal;
         if (!m || m.type !== 'share-theme') break;
         const peerId = el.dataset.peerId;
-        await VM.sendMessage(peerId, 'Тема VibeMusic (VM2)', 'THEME', m.code || VM.exportVm2(state.theme));
+        await VM.sendMessage(peerId, 'Оформление VibeMusic', 'THEME', m.code || VM.exportVm2(state.theme));
         VM.modals.close();
-        VM.toast('Тема VM2 отправлена в чат');
+        VM.toast('Оформление отправлено в чат');
         if (state.route === 'chat' && state.social.activePeer && state.social.activePeer.id === peerId) await loadMessages();
         break;
       }
