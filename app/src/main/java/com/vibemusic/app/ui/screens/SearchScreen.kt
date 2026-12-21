@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -81,6 +82,7 @@ import androidx.compose.ui.unit.sp
 import com.vibemusic.app.data.local.AiTrackDetector
 import com.vibemusic.app.data.local.TrackEntity
 import com.vibemusic.app.data.prefs.AppPreferences
+import com.vibemusic.app.data.prefs.AppStylePreset
 import com.vibemusic.app.data.remote.DiscoveryCategory
 import com.vibemusic.app.data.remote.OnlineTrackResult
 import com.vibemusic.app.ui.components.AiTrackBadge
@@ -88,12 +90,7 @@ import com.vibemusic.app.ui.components.ArtworkImage
 import com.vibemusic.app.ui.components.TrackListSkeleton
 import com.vibemusic.app.ui.components.TrackRow
 import com.vibemusic.app.ui.components.VibeAmbientBackdrop
-import com.vibemusic.app.ui.components.VibeCircleGlassButton
-import com.vibemusic.app.ui.components.VibePillSelector
 import com.vibemusic.app.ui.components.vibePressScale
-import com.vibemusic.app.ui.theme.SpotifyGreen
-import com.vibemusic.app.ui.theme.SpotifyTextPrimary
-import com.vibemusic.app.ui.theme.SpotifyTextSecondary
 
 private data class DiscoveryTile(
     val category: DiscoveryCategory,
@@ -153,8 +150,16 @@ fun SearchScreen(
     onPlayDiscoveryAll: (List<OnlineTrackResult>, Boolean) -> Unit = { _, _ -> },
     hideAiTracks: Boolean = false,
     blockedArtists: Set<String> = emptySet(),
-    onBlockArtist: (String) -> Unit = {}
+    onBlockArtist: (String) -> Unit = {},
+    stylePreset: AppStylePreset = AppStylePreset.VIBEMUSIC
 ) {
+    val screenStyle = remember(stylePreset) { SearchLibraryStyleMapper.from(stylePreset) }
+    val accent = Color(screenStyle.accentHex)
+    val primaryText = Color(screenStyle.textHex)
+    val secondaryText = Color(screenStyle.secondaryTextHex)
+    val surface = Color(screenStyle.surfaceHex)
+    val elevatedSurface = Color(screenStyle.elevatedHex)
+    val screenBackground = Color(screenStyle.backgroundHex)
     var searchOnlineMode by remember { mutableStateOf(true) }
     var localQuery by remember { mutableStateOf("") }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -170,25 +175,32 @@ fun SearchScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        VibeAmbientBackdrop(accentColor = SpotifyGreen.copy(alpha = 0.65f))
+    Box(modifier = Modifier.fillMaxSize().background(screenBackground)) {
+        if (screenStyle.useAmbientBackdrop) {
+            VibeAmbientBackdrop(accentColor = accent.copy(alpha = 0.65f))
+        }
 
         Column(modifier = Modifier.fillMaxSize()) {
             Text(
                 text = "Поиск",
-                style = MaterialTheme.typography.displaySmall,
-                color = SpotifyTextPrimary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+                style = if (screenStyle.editorialHeader) MaterialTheme.typography.displayMedium else MaterialTheme.typography.displaySmall,
+                color = primaryText,
+                modifier = Modifier.padding(horizontal = screenStyle.pagePaddingDp.dp, vertical = 14.dp)
             )
-
-            VibePillSelector(
-                items = listOf(true, false),
-                selected = searchOnlineMode,
-                label = { if (it) "Онлайн (найти и скачать)" else "В медиатеке (${allLocalTracks.size})" },
+            if (screenStyle.waveAccent) {
+                PresetWaveAccent(accent, Modifier.padding(start = screenStyle.pagePaddingDp.dp))
+            }
+            if (screenStyle.thinDividers) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = screenStyle.pagePaddingDp.dp).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+            }
+            SearchModeSelector(
+                selectedOnline = searchOnlineMode,
+                localTrackCount = allLocalTracks.size,
+                style = screenStyle,
                 onSelect = { searchOnlineMode = it }
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(if (screenStyle.compact) 8.dp else 12.dp))
 
             val activeQuery = if (searchOnlineMode) onlineQuery else localQuery
             OutlinedTextField(
@@ -199,13 +211,13 @@ fun SearchScreen(
                 placeholder = {
                     Text(
                         text = if (searchOnlineMode) "Трек, автор или строчка..." else "Поиск в медиатеке...",
-                        color = SpotifyTextSecondary,
+                        color = secondaryText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 },
                 leadingIcon = {
-                    Icon(Icons.Default.Search, contentDescription = null, tint = SpotifyGreen)
+                    Icon(Icons.Default.Search, contentDescription = null, tint = accent)
                 },
                 trailingIcon = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -213,7 +225,7 @@ fun SearchScreen(
                             IconButton(onClick = {
                                 if (searchOnlineMode) onOnlineQueryChange("") else localQuery = ""
                             }) {
-                                Icon(Icons.Default.Close, contentDescription = "Очистить", tint = SpotifyTextSecondary)
+                                Icon(Icons.Default.Close, contentDescription = "Очистить", tint = secondaryText)
                             }
                         }
                         if (searchOnlineMode) {
@@ -226,34 +238,34 @@ fun SearchScreen(
                                     voiceLauncher.launch(intent)
                                 }
                             }) {
-                                Icon(Icons.Default.Mic, contentDescription = "Голос / распознать текст", tint = SpotifyTextPrimary)
+                                Icon(Icons.Default.Mic, contentDescription = "Голос / распознать текст", tint = primaryText)
                             }
                             Box(
                                 modifier = Modifier
                                     .padding(end = 6.dp)
                                     .size(36.dp)
                                     .clip(CircleShape)
-                                    .background(SpotifyGreen)
+                                    .background(accent)
                                     .clickable {
                                         keyboard?.hide()
                                         onSearchOnline()
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Найти", tint = Color.Black, modifier = Modifier.size(18.dp))
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Найти", tint = Color(screenStyle.accentTextHex), modifier = Modifier.size(18.dp))
                             }
                         }
                     }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(screenStyle.searchFieldCornerRadiusDp.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = Color(0xFF1A1B23),
-                    unfocusedContainerColor = Color(0xFF171820),
-                    focusedBorderColor = SpotifyGreen.copy(alpha = 0.7f),
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.1f),
-                    focusedTextColor = SpotifyTextPrimary,
-                    unfocusedTextColor = SpotifyTextPrimary
+                    focusedContainerColor = elevatedSurface,
+                    unfocusedContainerColor = surface,
+                    focusedBorderColor = accent.copy(alpha = 0.72f),
+                    unfocusedBorderColor = Color.White.copy(alpha = if (screenStyle.thinDividers) 0.08f else 0.05f),
+                    focusedTextColor = primaryText,
+                    unfocusedTextColor = primaryText
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(
@@ -264,10 +276,10 @@ fun SearchScreen(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = screenStyle.pagePaddingDp.dp)
             )
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(if (screenStyle.compact) 6.dp else 10.dp))
 
             if (searchOnlineMode) {
                 if (!isOnline) {
@@ -292,16 +304,16 @@ fun SearchScreen(
                     TrackListSkeleton(count = 7)
                 } else if (selectedDiscoveryCategory != null && onlineQuery.isBlank()) {
                     val activeTile = DISCOVERY_TILES.firstOrNull { it.category == selectedDiscoveryCategory }
-                    val c1 = activeTile?.c1 ?: SpotifyGreen
-                    val c2 = activeTile?.c2 ?: Color(0xFF14151D)
+                    val c1 = if (screenStyle.keepCategoryPalette) activeTile?.c1 ?: accent else accent
+                    val c2 = if (screenStyle.keepCategoryPalette) activeTile?.c2 ?: screenBackground else surface
                     Column(modifier = Modifier.fillMaxSize()) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(Brush.linearGradient(listOf(c1.copy(alpha = 0.85f), c2)))
-                                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
+                                .padding(horizontal = screenStyle.pagePaddingDp.dp, vertical = 4.dp)
+                                .clip(RoundedCornerShape(screenStyle.cardCornerRadiusDp.dp))
+                                .background(Brush.linearGradient(listOf(c1.copy(alpha = if (screenStyle.keepCategoryPalette) 0.88f else 0.30f), c2)))
+                                .then(if (screenStyle.borderAlpha > 0f) Modifier.border(1.dp, Color.White.copy(alpha = screenStyle.borderAlpha), RoundedCornerShape(screenStyle.cardCornerRadiusDp.dp)) else Modifier)
                                 .padding(14.dp)
                         ) {
                             Row(
@@ -309,11 +321,12 @@ fun SearchScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                VibeCircleGlassButton(onClick = onCloseDiscoveryCategory, size = 36.dp) {
+                                PresetCircleButton(onClick = onCloseDiscoveryCategory, accent = accent, size = 36.dp) {
                                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад", tint = Color.White, modifier = Modifier.size(18.dp))
                                 }
-                                VibeCircleGlassButton(
+                                PresetCircleButton(
                                     onClick = { onOpenDiscoveryCategory(selectedDiscoveryCategory, true) },
+                                    accent = accent,
                                     size = 36.dp
                                 ) {
                                     if (isLoadingDiscovery) {
@@ -339,7 +352,7 @@ fun SearchScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(
                                         onClick = { onPlayDiscoveryAll(discoveryTracks, false) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(screenStyle.accentTextHex)),
                                         shape = RoundedCornerShape(18.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
@@ -349,7 +362,7 @@ fun SearchScreen(
                                     }
                                     OutlinedButton(
                                         onClick = { onPlayDiscoveryAll(discoveryTracks, true) },
-                                        shape = RoundedCornerShape(18.dp),
+                                        shape = RoundedCornerShape(screenStyle.cardCornerRadiusDp.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Icon(Icons.Default.Shuffle, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
@@ -385,6 +398,7 @@ fun SearchScreen(
                                     val progress = downloadProgress[item.videoId]
                                     OnlineTrackRow(
                                         item = item,
+                                        style = screenStyle,
                                         isDownloaded = isDownloaded,
                                         downloadProgress = progress,
                                         onPlay = { onPlayOnlineTrack(item) },
@@ -406,7 +420,7 @@ fun SearchScreen(
                 } else if (onlineResults.isEmpty()) {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 165.dp),
+                        contentPadding = PaddingValues(start = screenStyle.pagePaddingDp.dp, end = screenStyle.pagePaddingDp.dp, top = 6.dp, bottom = 165.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         if (searchHistory.isNotEmpty()) {
@@ -417,12 +431,12 @@ fun SearchScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.History, contentDescription = null, tint = SpotifyTextSecondary, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.History, contentDescription = null, tint = secondaryText, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
                                         Text("История поиска", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     }
                                     TextButton(onClick = onClearSearchHistory) {
-                                        Text("Очистить", color = SpotifyTextSecondary)
+                                        Text("Очистить", color = secondaryText)
                                     }
                                 }
                                 FlowRow(
@@ -432,16 +446,16 @@ fun SearchScreen(
                                     searchHistory.forEach { q ->
                                         Box(
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(18.dp))
-                                                .background(Color.White.copy(alpha = 0.07f))
-                                                .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(18.dp))
+                                                .clip(RoundedCornerShape(screenStyle.rowCornerRadiusDp.dp))
+                                                .background(surface.copy(alpha = 0.82f))
+                                                .then(if (screenStyle.borderAlpha > 0f) Modifier.border(1.dp, Color.White.copy(alpha = screenStyle.borderAlpha), RoundedCornerShape(screenStyle.rowCornerRadiusDp.dp)) else Modifier)
                                                 .clickable {
                                                     onOnlineQueryChange(q)
                                                     onSearchOnline()
                                                 }
                                                 .padding(horizontal = 12.dp, vertical = 7.dp)
                                         ) {
-                                            Text(q, style = MaterialTheme.typography.labelMedium, color = SpotifyTextPrimary)
+                                            Text(q, style = MaterialTheme.typography.labelMedium, color = primaryText)
                                         }
                                     }
                                 }
@@ -452,30 +466,36 @@ fun SearchScreen(
                             Text(
                                 text = "Обзор по жанрам и настроению",
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                color = SpotifyTextPrimary
+                                color = primaryText
                             )
                         }
 
                         items(DISCOVERY_TILES.chunked(2)) { pair ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(screenStyle.categoryGridGapDp.dp)
                             ) {
                                 pair.forEach { tile ->
-                                    val shape = RoundedCornerShape(16.dp)
+                                    val shape = RoundedCornerShape(screenStyle.categoryCornerRadiusDp.dp)
+                                    val tileColors = when {
+                                        screenStyle.keepCategoryPalette -> listOf(tile.c1, tile.c2)
+                                        screenStyle.bentoCards -> listOf(accent.copy(alpha = 0.34f), elevatedSurface)
+                                        screenStyle.layout == SearchLibraryLayout.APPLE_EDITORIAL -> listOf(elevatedSurface, surface)
+                                        else -> listOf(surface, elevatedSurface)
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(78.dp)
+                                            .then(if (screenStyle.squareCategoryTiles) Modifier.aspectRatio(1f) else Modifier.height(screenStyle.categoryTileHeightDp.dp))
                                             .vibePressScale()
                                             .clip(shape)
-                                            .background(Brush.linearGradient(listOf(tile.c1, tile.c2)))
-                                            .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
+                                            .background(Brush.linearGradient(tileColors))
+                                            .then(if (screenStyle.borderAlpha > 0f) Modifier.border(1.dp, Color.White.copy(alpha = screenStyle.borderAlpha), shape) else Modifier)
                                             .clickable {
                                                 keyboard?.hide()
                                                 onOpenDiscoveryCategory(tile.category, false)
                                             }
-                                            .padding(12.dp)
+                                            .padding(if (screenStyle.compact) 10.dp else 12.dp)
                                     ) {
                                         Text(
                                             text = tile.category.title,
@@ -487,11 +507,14 @@ fun SearchScreen(
                                         Icon(
                                             imageVector = tile.icon,
                                             contentDescription = null,
-                                            tint = Color.White.copy(alpha = 0.34f),
+                                            tint = if (screenStyle.bentoCards) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.34f),
                                             modifier = Modifier
                                                 .size(34.dp)
                                                 .align(Alignment.BottomEnd)
                                         )
+                                        if (screenStyle.waveAccent) {
+                                            PresetWaveAccent(accent, Modifier.align(Alignment.BottomEnd).padding(10.dp))
+                                        }
                                     }
                                 }
                             }
@@ -511,6 +534,7 @@ fun SearchScreen(
 
                             OnlineTrackRow(
                                 item = item,
+                                style = screenStyle,
                                 isDownloaded = isDownloaded,
                                 downloadProgress = progress,
                                 onPlay = {
@@ -540,6 +564,12 @@ fun SearchScreen(
                     contentPadding = PaddingValues(bottom = 165.dp)
                 ) {
                     itemsIndexed(filtered, key = { _, t -> t.id }) { index, track ->
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = screenStyle.rowHorizontalPaddingDp.dp, vertical = screenStyle.rowVerticalSpacingDp.dp)
+                                .background(surface.copy(alpha = screenStyle.rowBackgroundAlpha), RoundedCornerShape(screenStyle.rowCornerRadiusDp.dp))
+                        ) {
                         TrackRow(
                             track = track,
                             isPlaying = track.uri == currentPlayingUri && isPlaybackPlaying,
@@ -554,6 +584,7 @@ fun SearchScreen(
                             onDelete = { onDeleteTrack(track) },
                             onDeleteFromDevice = { onDeleteFromDevice(track) }
                         )
+                        }
                     }
                 }
             }
@@ -564,11 +595,16 @@ fun SearchScreen(
 @Composable
 private fun OnlineTrackRow(
     item: OnlineTrackResult,
+    style: SearchLibraryStyleSpec,
     isDownloaded: Boolean,
     downloadProgress: Float?,
     onPlay: () -> Unit,
     onDownload: () -> Unit
 ) {
+    val accent = Color(style.accentHex)
+    val primaryText = Color(style.textHex)
+    val secondaryText = Color(style.secondaryTextHex)
+    val surface = Color(style.surfaceHex)
     val sourceBadge = when {
         item.videoId.startsWith("sc_") || item.watchUrl.contains("soundcloud") -> "SC"
         item.videoId.startsWith("itunes_") -> "ТОП"
@@ -578,11 +614,11 @@ private fun OnlineTrackRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.03f))
+            .padding(horizontal = style.rowHorizontalPaddingDp.dp, vertical = style.rowVerticalSpacingDp.dp)
+            .clip(RoundedCornerShape(style.rowCornerRadiusDp.dp))
+            .background(surface.copy(alpha = style.rowBackgroundAlpha))
             .clickable(onClick = onPlay)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = style.rowHorizontalPaddingDp.dp, vertical = style.rowVerticalPaddingDp.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         ArtworkImage(
@@ -603,7 +639,7 @@ private fun OnlineTrackRow(
                 Text(
                     text = item.title,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = SpotifyTextPrimary,
+                    color = primaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
@@ -618,15 +654,18 @@ private fun OnlineTrackRow(
                         .clip(RoundedCornerShape(5.dp))
                         .background(
                             if (sourceBadge == "SC") Color(0xFFFF5500).copy(alpha = 0.22f)
-                            else SpotifyGreen.copy(alpha = 0.18f)
+                            else accent.copy(alpha = 0.18f)
                         )
                         .padding(horizontal = 5.dp, vertical = 1.dp)
                 ) {
                     Text(
                         text = sourceBadge,
                         style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                        color = if (sourceBadge == "SC") Color(0xFFFF8844) else SpotifyGreen
+                        color = if (sourceBadge == "SC") Color(0xFFFF8844) else accent
                     )
+                }
+                if (style.waveAccent) {
+                    PresetWaveAccent(accent)
                 }
                 Text(
                     text = buildString {
@@ -637,6 +676,7 @@ private fun OnlineTrackRow(
                         }
                     },
                     style = MaterialTheme.typography.bodyMedium,
+                    color = secondaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -646,14 +686,14 @@ private fun OnlineTrackRow(
         when {
             isDownloaded -> {
                 IconButton(onClick = onPlay) {
-                    Icon(Icons.Default.DownloadDone, contentDescription = "Уже скачано", tint = SpotifyGreen)
+                    Icon(Icons.Default.DownloadDone, contentDescription = "Уже скачано", tint = accent)
                 }
             }
             downloadProgress != null -> {
                 Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(
                         progress = { downloadProgress.coerceIn(0.05f, 1f) },
-                        color = SpotifyGreen,
+                        color = accent,
                         strokeWidth = 3.dp,
                         modifier = Modifier.size(24.dp)
                     )
@@ -661,7 +701,7 @@ private fun OnlineTrackRow(
             }
             else -> {
                 IconButton(onClick = onDownload) {
-                    Icon(Icons.Default.Download, contentDescription = "Скачать", tint = SpotifyTextPrimary)
+                    Icon(Icons.Default.Download, contentDescription = "Скачать", tint = primaryText)
                 }
             }
         }

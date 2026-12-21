@@ -1325,7 +1325,8 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                 onPlayDiscoveryAll = { list, shuf -> vm.playDiscoveryCategory(list, shuf) },
                                 hideAiTracks = prefsState.hideAiTracks,
                                 blockedArtists = prefsState.blockedArtists,
-                                onBlockArtist = { vm.blockArtist(it) }
+                                onBlockArtist = { vm.blockArtist(it) },
+                                stylePreset = prefsState.stylePreset
                             )
                         }
                         target == BottomTab.LIBRARY.name -> {
@@ -1375,7 +1376,8 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                 onBlockArtist = { vm.blockArtist(it) },
                                 canSyncLibrary = accountState.isCloudAccount && accountState.isCloudConfigured,
                                 isLibrarySyncing = isLibrarySyncing,
-                                onSyncLibrary = { vm.syncLibrary() }
+                                onSyncLibrary = { vm.syncLibrary() },
+                                stylePreset = prefsState.stylePreset
                             )
                         }
                         target == BottomTab.PROFILE.name -> {
