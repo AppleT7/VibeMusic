@@ -87,6 +87,8 @@ class YouTubeMusicSearchClient {
         return false
     }
 
+    private val resolvedAudioCache = StreamUrlCache<List<ResolvedVideoStream>>(ttlMs = 180_000L)
+
     private val searchCache = object : LinkedHashMap<String, Pair<Long, List<OnlineTrackResult>>>(60, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, List<OnlineTrackResult>>>?): Boolean = size > 60
     }
@@ -642,8 +644,21 @@ class YouTubeMusicSearchClient {
         return scored.sortedByDescending { it.first }.map { it.second }.distinctBy { it.url }
     }
 
-    suspend fun resolvePlayableAudioStreams(videoId: String, maxStreams: Int = 1): List<ResolvedVideoStream> = withContext(Dispatchers.IO) {
+    suspend fun resolvePlayableAudioStreams(
+        videoId: String,
+        maxStreams: Int = 1,
+        forceRefresh: Boolean = false
+    ): List<ResolvedVideoStream> = withContext(Dispatchers.IO) {
         val limit = maxStreams.coerceAtLeast(1)
+        if (!forceRefresh) {
+            // Prefer the cached playback URL immediately. DownloadTrack explicitly asks for a
+            // fresh candidate list only after this cached URL fails to transfer.
+            resolvedAudioCache.get(videoId)?.takeIf { it.isNotEmpty() }?.let {
+                return@withContext it.take(limit)
+            }
+        } else {
+            resolvedAudioCache.remove(videoId)
+        }
         val out = mutableListOf<ResolvedVideoStream>()
         val seen = mutableSetOf<String>()
         for (clientConfig in innertubeClients) {
@@ -673,7 +688,16 @@ class YouTubeMusicSearchClient {
                 }
             }
         }
+        if (out.isNotEmpty()) resolvedAudioCache.put(videoId, out.toList())
         out
+    }
+
+    /** Resolve the next queue item in the background so playback can reuse its short-lived URL. */
+    suspend fun prefetchAudioStream(videoId: String) {
+        if (!Regex("^[A-Za-z0-9_-]{11}$").matches(videoId)) return
+        if (resolvedAudioCache.get(videoId).isNullOrEmpty()) {
+            resolvePlayableAudioStreams(videoId, maxStreams = 1)
+        }
     }
 
     suspend fun resolveVideoStreamFast(videoId: String): ResolvedVideoStream? = withContext(Dispatchers.IO) {

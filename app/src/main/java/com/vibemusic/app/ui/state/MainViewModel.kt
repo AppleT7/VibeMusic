@@ -1227,7 +1227,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         discoveryPlayJob?.cancel()
         discoveryPlayJob = viewModelScope.launch {
             var startedFirst = false
-            for (item in pool.take(14)) {
+            var prefetchJob: Job? = null
+            val queueItems = pool.take(14)
+            for ((index, item) in queueItems.withIndex()) {
+                // Start resolving the following item while this one is being prepared/queued.
+                // Await it before moving to that item to avoid duplicate Innertube requests.
+                prefetchJob?.join()
+                val next = queueItems.getOrNull(index + 1)
+                prefetchJob = next?.let { upcoming ->
+                    viewModelScope.launch { repository.prefetchStreamUrl(upcoming) }
+                }
                 val resolved = resolveOnlineItemToTrackEntity(item) ?: continue
                 if (!startedFirst) {
                     playerController.playQueue(listOf(resolved), 0)
