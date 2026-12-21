@@ -274,6 +274,10 @@
       case 'share-theme': body = shareThemeHtml(m); label = 'Поделиться темой'; break;
       case 'install-help': body = installHelpHtml(); label = 'Установка'; break;
       case 'about': body = aboutHtml(); label = 'О приложении'; break;
+      case 'wrapped':
+        body = VM.listeningTools.wrappedHtml(VM.collection.getHistory(), VM.listeningStats.getData(), m.days || 30, esc);
+        label = 'Vibe Wrapped'; break;
+      case 'ambient': body = VM.listeningTools.ambientHtml(VM.ambientMixer, esc); label = 'Фоновые звуки'; break;
       default: body = '';
     }
     return `<div class="sheet-backdrop"><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(label)}">${body}</div></div>`;

@@ -105,6 +105,8 @@
           </div>
         </section>
 
+        ${VM.waveEngine ? VM.waveEngine.homeHtml(esc) : ''}
+
         ${!logged ? `<section class="card" style="border-color: color-mix(in srgb, var(--accent) 35%, transparent)">
           <div class="row wrap">
             <div class="grow">
