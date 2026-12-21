@@ -98,6 +98,25 @@ class SavedUserThemePresetTest {
     }
 
     @Test
+    fun storedJsonSupportsManyFullHudSnapshots() {
+        var nextId = 0
+        val largeStore = SavedUserThemePresetStore(
+            idFactory = { "large-" + (++nextId) },
+            clock = { 1L }
+        )
+        val fullHud = HudElements.allIds.associateWith { HudElements.defaultLayouts.getValue(it) }
+        val fullSnapshot = snapshot().copy(hudLayouts = fullHud)
+
+        repeat(60) { index ->
+            largeStore.save("Тема " + index, fullSnapshot)
+        }
+
+        val encoded = largeStore.toJson()
+        assertTrue(encoded.length > 64 * 1024)
+        assertEquals(60, SavedUserThemePresetStore(encoded).all().size)
+    }
+
+    @Test
     fun vm2ExportImportRoundTripPreservesSnapshotAndRussianName() {
         val sourceStore = store()
         val source = sourceStore.save("Тёплый звук", snapshot())
