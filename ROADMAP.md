@@ -6,20 +6,15 @@ runs each inside an isolated `auto/<slug>` branch, and never touches `main`.
 
 ## Active Queue (Autopilot-Safe)
 
-- [ ] [version-check-ui-all-platforms] [app,desktop,web-pwa,ios] Add clear current version display ("Версия X.Y.Z") and a "Проверить обновления" button in Settings/About on Android, Desktop, PWA, and iOS wired to existing update checks.
-- [ ] [desktop-audio-cleanup-tests] [desktop] Add unit tests in desktop/ covering stream-cache cleanup and MP3 vs M4A/WebM transcode routing decisions.
-- [ ] [android-visualizer-config-model] [app] Add VisualizerConfig data class, rich VisualizerStyle options (OFF, BARS, MIRRORED_BARS, WAVE, RING, SOUNDCLOUD_WAVE, GLOW_PULSE, DOTS), built-in presets, JSON serialization/deserialization, and user-saved named visualizer presets in a dedicated file with JVM unit tests.
-- [ ] [android-saved-theme-presets-model] [app] Add SoundCloud to AppStylePreset (#FF5500, dark surfaces, waveform seekbar) and add SavedUserThemePreset (name, full theme+HUD+visualizer snapshot, CRUD + VM2 export/import) in AppPreferences.kt with JVM unit tests.
+<!-- Add next autopilot-safe tasks here -->
 
 ## Architecture / Lead Sprints (Antigravity + Team)
 
-- [ ] [android-hud-editor-v2] [app] Rebuild HUD editor UX: direct drag-to-resize corner/edge handles on canvas (no endless +/- clicks), single clear collapse/close button on inspector, safe Undo/Save/Exit confirmation (Cancel never silently wipes work), 20+ functional widgets (EQ, lyrics, timer, queue, download, share, SoundCloud waveform seekbar, custom visualizer), zero cluttered hint text.
-- [ ] [android-visualizer-studio] [app] Full custom audio visualizer engine & studio: VisualizerConfig (Ring, Bars, Mirrored Bars, SoundCloud Waveform, Smooth Wave, Glow/Pulse, Dots), controls for bar count, sensitivity, smoothing, thickness, corner radius, color/gradient/cover-palette mode, bass boost, plus built-in & user-saved named visualizer presets.
-- [ ] [android-theme-studio-soundcloud] [app] Full-app Theme Studio & presets parity: add SoundCloud preset (#FF5500 orange, dark surfaces, waveform progress, SC cards/nav) and upgrade Spotify, Apple Music, Yandex Music, Deezer, and VibeMusic presets so switching a preset transforms the ENTIRE app (home layout, nav bar, cards, typography, mini-player, NowPlaying, visualizer) using ONLY user-editable controls; add Save/Rename/Duplicate/Delete custom user presets + VM2 share codes.
-- [ ] [cross-platform-parity-android-reference] [desktop,web-pwa,ios] Port Android's upgraded UX, unified search, lyrics, and Theme/Visualizer presets across Desktop (full overhaul from current bare state), Web/PWA, and iOS.
+- [ ] [cross-platform-parity-android-reference] [desktop,web-pwa,ios] Continue porting Android's upgraded HUD Editor 2.0 & 8-mode Visualizer Studio parity across Desktop, Web/PWA, and iOS.
 
 ## Lead / ChatGPT / Manual Queue
 
+- [ ] [usb-ui-screenshots-qa] [qa] Unlock `R5GL63QD3FE` and capture/inspect interactive screenshots of Home, Settings (version/update block), Theme & Visualizer Studio, and HUD Editor 2.0.
 - [ ] [prod-rate-limit-deploy] [supabase] Deploy community play rate-limit migration to production after manual preflight and backup (`docs/community-play-rate-limit.md`).
 - [ ] [sync-two-device-qa] [qa] Run live two-device / two-account library sync acceptance test (offline queue, tombstones, conflict recovery, account switching) per `docs/staging-library-sync-setup.md`.
 - [ ] [google-oauth-live-qa] [qa] Verify Google OAuth login & post-login friends/chat/stats flows on real Android/Desktop/PWA builds.
@@ -36,3 +31,11 @@ runs each inside an isolated `auto/<slug>` branch, and never touches `main`.
 - [x] [desktop-android-parity-ui] [desktop] Improved Desktop player, queue, library UX, and SoundCloud theme foundation. (merged PR #38)
 - [x] [pwa-lyrics-multisource] [web-pwa] Mirrored Android multi-source lyrics normalization, LRCLIB scoring, lyrics.ovh fallback, and caching + lyrics.test.cjs. (merged on main)
 - [x] [desktop-lyrics-and-search-parity] [desktop] Unified YouTube search provider and added multi-source LyricsClient + DesktopSearchLyricsTest.kt. (merged on main)
+- [x] [android-hud-editor-v2] [app] Rebuilt HUD editor UX: 27 functional widgets, SoundCloud HUD preset, 4 corner drag-to-resize handles, Undo/Redo, single collapse button, safe 3-choice Exit dialog, zero cluttered hint text + HudElementsTest.kt. (merged on main `1d1dc57`)
+- [x] [android-saved-theme-presets-model] [app] Added SoundCloud to AppStylePreset (#FF5500) and SavedUserThemePreset CRUD + raised PresetJson token cap to 65536 for 27-widget HUD snapshots. (merged PR #40 + `b258e5e`)
+- [x] [desktop-audio-cleanup-tests] [desktop] Added unit tests in desktop/ covering stream-cache cleanup and MP3 vs M4A/WebM transcode routing decisions. (merged on main `f731b51`)
+- [x] [desktop-full-android-parity] [desktop] Synced LRC lyrics UI, theme presets, and clean Russian UI. (merged PR #41)
+- [x] [android-visualizer-studio] [app] Custom Audio Visualizer Studio (`VisualizerStudio.kt`, 8 modes, 4 color modes, sliders, live preview, built-in & user-saved named presets CRUD) + VisualizerStudioTest.kt. (merged on main `bcb5b1c`, supersedes `android-visualizer-config-model`)
+- [x] [android-theme-studio-soundcloud] [app] Full-App Theme Studio & SoundCloud preset + Save/Apply/Share/Rename/Duplicate/Delete custom user presets + clean modern Russian UI. (merged on main `bcb5b1c`)
+- [x] [pwa-theme-studio-soundcloud] [web-pwa] Full-app Theme Studio, SoundCloud preset, and localStorage saved user presets + theme-studio.test.cjs. (merged PR #42)
+- [x] [version-check-ui-all-platforms] [app,desktop,web-pwa,ios] Clear version display ("Версия X.Y.Z") and manual "Проверить обновления" button wired to existing update checks on Android, Desktop, PWA, and cleaned jargon in iOS MoreView. (merged on main `f2c88e1`)

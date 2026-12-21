@@ -27,19 +27,23 @@ Repository: `AppleT7/VibeMusic` (`main`)
   - PWA multi-source lyrics (`web-pwa/js/music.js` + `lyrics.test.cjs`): normalization, translit, LRCLIB scoring, `lyrics.ovh` fallback, in-memory cache.
   - Desktop unified YouTube search & lyrics (`SearchProviders.kt`, `LyricsClient.kt`, `DesktopSearchLyricsTest.kt`).
 
-## Active Product Focus (Android as Reference Ideal)
-
-1. **Lyrics everywhere:** Multi-source normalization, scoring, LRCLIB + `lyrics.ovh` fallback, caching on Android, PWA, and Desktop.
-2. **YouTube speed:** Fast online playback startup, chunked HTTP Range downloads, URL reuse (play → download), and next-track pre-resolution on Android.
-3. **Unified search & cross-platform parity:** Merge YouTube/YouTube Music into one clean YouTube source (no confusing split) and bring Web/PWA and Desktop (full overhaul) up to Android quality.
-4. **HUD Editor v2:** Direct drag-to-resize handles on canvas, single collapse/close control, safe Undo/Save/Exit flow, 20+ functional widgets, zero cluttered meta-hints.
-5. **Custom Audio Visualizer Studio:** Rich `VisualizerConfig` (Ring, Bars, Mirrored Bars, SoundCloud Waveform, Smooth Wave, Glow/Pulse, Dots) + user-saved named presets.
-6. **Full-App Theme Studio:** SoundCloud preset + upgraded Spotify / Apple Music / Yandex Music / Deezer / VibeMusic presets transforming the entire app via user-editable controls + Save/Rename/Duplicate/Delete custom presets & VM2 share codes.
+- **Phase 2 Completed (2026-12-21):**
+  - **HUD Editor 2.0 (`1d1dc57`):** 27 real working widgets (`HudElements`, `HudCanvasGeometry.kt`, `HudEditorOverlay.kt`, `CustomHudPlayer.kt`), SoundCloud HUD preset, 4 corner drag-to-resize handles with live `%` badge, Undo/Redo stack, single `✕` inspector collapse button, safe 3-choice Exit confirmation dialog, categorized `+ Виджеты` modal sheet, zero meta-hints, `HudElementsTest.kt`.
+  - **Custom Audio Visualizer Studio (`bcb5b1c`):** `VisualizerStudio.kt` with 8 live draw-phase modes (`OFF`, `BARS`, `MIRRORED_BARS`, `SOUNDCLOUD_WAVE`, `SMOOTH_WAVE`, `RING`, `GLOW_PULSE`, `DOTS`), 4 color modes, sensitivity/smoothing/thickness/corner-radius/opacity/bass-boost controls, live animated preview, built-in & user-saved named presets CRUD, `VisualizerStudioTest.kt`.
+  - **Full-App Theme Studio & Saved User Presets (`PR #40`, `b258e5e`, `bcb5b1c`):** `AppStylePreset.SOUNDCLOUD` (`#FF5500`) + upgraded Spotify/Apple Music/Yandex Music/Deezer/VibeMusic presets, `SavedUserThemePreset.kt` (raised `PresetJson` token cap to `65536` for 27-widget HUD snapshots), `applySavedUserThemeSnapshot`, `"Мои пресеты"` CRUD (Save/Apply/Share/Rename/Duplicate/Delete), SoundCloud feed header & hero shell styling in `HomeScreen.kt`, clean modern Russian UI without developer jargon.
+  - **Desktop & PWA Phase 2 Parity (`desktop-audio-cleanup-tests`, `PR #41`, `PR #42`):** Desktop `DesktopAudioCleanupRoutingTest.kt`, synced LRC lyrics UI & theme presets, clean Russian UI; PWA `theme-studio.js`, `theme-studio.test.cjs`, SoundCloud + upgraded presets, and `localStorage` saved user presets.
+  - **Version Display & Manual Update Check UI (`f2c88e1`):** Added clear `"Версия X.Y.Z"` display and manual `"Проверить обновления"` button wired to existing update checks on Android (`AppUpdateManager.checkForUpdateDetailed`, `SettingsScreen.kt`, `MainActivity.kt`), Desktop (`AppController.kt`, `ScreensAccountSettings.kt`), Web/PWA (`update-notice.js`, `modals.js`, `views.js`, `app.js`), and cleaned jargon in iOS `MoreView.swift`.
+- **Verification (2026-12-21):**
+  - `python3 scripts/run_fast_checks.py` -> **20/20 PASS** (2.2s, 15 PWA test files).
+  - Desktop `compileKotlin audioCleanupTest searchLyricsTest collectionTest` -> **BUILD SUCCESSFUL** (32s).
+  - Android `:app:testDebugUnitTest` -> **BUILD SUCCESSFUL** (52s).
+  - Android `:app:assembleDebug` (56M) & signed `:app:assembleRelease` (48M, synced `1.2.9` / `1002009`) -> **BUILD SUCCESSFUL** (2m 46s).
+  - USB device `R5GL63QD3FE`: in-place upgrade via `adb -s R5GL63QD3FE install -r app/build/outputs/apk/release/app-release.apk` -> **Success**, launched cleanly (`PID=8395`), **0 crashes** in `logcat -b crash` and **0 errors** in `AndroidRuntime:E`. Screen was locked (`deviceLocked=1`), so interactive UI screenshots await unlocking the phone.
 
 ## Known Gaps & Next Priorities
 
+- **Interactive USB screenshots:** Unlock `R5GL63QD3FE` to visually inspect Home, Settings (version/update block), Theme & Visualizer Studio, and HUD Editor 2.0 screenshots.
 - **Production rate-limit migration:** `increment_community_track_play(uuid)` rate-limiting is verified on staging but not yet deployed to production (`docs/community-play-rate-limit.md`).
 - **Two-device acceptance tests:** Staging library sync tests (offline replay, tombstones, conflict recovery, account switching) still need live execution with 2 test accounts/devices (`docs/staging-library-sync-setup.md`).
 - **Live auth verification:** Verify Google OAuth and post-login social/chat/stats flows on real devices.
-- **Test coverage & tooling:** Fast unified local check runner, extra offline unit tests for PWA sync conflict/tombstone logic and Desktop audio routing/cleanup, and updated parity audit notes for `v1.2.3`–`v1.2.9`.
 - **iOS physical testing:** CI compiles on `macos-latest`, but real device execution requires Apple Developer/TestFlight or sideloading (`ios/SIDELOAD_IOS.md`).
