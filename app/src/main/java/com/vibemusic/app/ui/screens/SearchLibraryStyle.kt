@@ -4,6 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -15,6 +20,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontWeight
 import com.vibemusic.app.data.prefs.AppStylePreset
 
 enum class SearchLibraryLayout {
@@ -232,6 +239,50 @@ fun PresetWaveAccent(
                     .background(color.copy(alpha = if (index % 3 == 0) 0.55f else 0.9f))
             )
             if (index != heights.lastIndex) Spacer(Modifier.width(2.dp))
+        }
+    }
+}
+
+
+@androidx.compose.runtime.Composable
+fun SearchModeSelector(
+    selectedOnline: Boolean,
+    localTrackCount: Int,
+    style: SearchLibraryStyleSpec,
+    onSelect: (Boolean) -> Unit
+) {
+    val accent = Color(style.accentHex)
+    val selectedText = Color(style.accentTextHex)
+    val textColor = Color(style.textHex)
+    val surface = Color(style.surfaceHex)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = style.pagePaddingDp.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (style.compact) 6.dp else 8.dp)
+    ) {
+        listOf(
+            true to "Онлайн (найти и скачать)",
+            false to "В медиатеке ($localTrackCount)"
+        ).forEach { (online, label) ->
+            val selected = selectedOnline == online
+            val shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                if (style.layout == SearchLibraryLayout.APPLE_EDITORIAL) 20.dp else style.rowCornerRadiusDp.dp
+            )
+            Box(
+                modifier = Modifier
+                    .clip(shape)
+                    .background(if (selected) accent else surface)
+                    .clickable { onSelect(online) }
+                    .padding(horizontal = if (style.compact) 12.dp else 14.dp, vertical = 9.dp)
+            ) {
+                Text(
+                    text = label,
+                    color = if (selected) selectedText else textColor,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                )
+            }
         }
     }
 }
