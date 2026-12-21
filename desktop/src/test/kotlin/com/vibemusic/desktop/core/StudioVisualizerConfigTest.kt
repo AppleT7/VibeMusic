@@ -43,6 +43,11 @@ fun main() {
     check(StudioVisualizerPresetStore.decodeConfig(StudioVisualizerPresetStore.encodeConfig(studio2)) == studio2.normalized())
     check(StudioVisualizerConfig(heightDp = 999f, barGapDp = -4f).normalized().let { it.heightDp == 220f && it.barGapDp == 0f })
 
+    val legacy = StudioVisualizerPresetStore.decodeConfig("{\"mode\":\"BARS\",\"barCount\":28}")
+    check(legacy.mode == "BARS" && legacy.barCount == 28)
+    check(legacy.placement == "BELOW_COVER" && legacy.heightDp == 120f && legacy.barGapDp == 2f)
+    check(!legacy.autoGain && !legacy.peakCaps && !legacy.glow && !legacy.mirrorReflection && !legacy.centerOutSymmetry)
+
     val saved = StudioVisualizerPresetStore.save(emptyList(), "  My Wave  ", custom, "user-1")
     val decoded = StudioVisualizerPresetStore.decode(StudioVisualizerPresetStore.encode(saved))
     check(decoded.single().name == "My Wave")
