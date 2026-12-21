@@ -188,10 +188,17 @@ fun SearchScreen(
                 modifier = Modifier.padding(horizontal = screenStyle.pagePaddingDp.dp, vertical = 14.dp)
             )
             if (screenStyle.waveAccent) {
-                PresetWaveAccent(accent, Modifier.padding(start = screenStyle.pagePaddingDp.dp))
+                PresetWaveAccent(accent, Modifier.padding(start = screenStyle.pagePaddingDp.dp, bottom = 10.dp))
             }
             if (screenStyle.thinDividers) {
-                Box(Modifier.fillMaxWidth().padding(horizontal = screenStyle.pagePaddingDp.dp).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = screenStyle.pagePaddingDp.dp)
+                        .padding(bottom = 10.dp)
+                        .height(1.dp)
+                        .background(Color.White.copy(alpha = 0.12f))
+                )
             }
             SearchModeSelector(
                 selectedOnline = searchOnlineMode,
@@ -513,7 +520,7 @@ fun SearchScreen(
                                                 .align(Alignment.BottomEnd)
                                         )
                                         if (screenStyle.waveAccent) {
-                                            PresetWaveAccent(accent, Modifier.align(Alignment.BottomEnd).padding(10.dp))
+                                            PresetWaveAccent(accent, Modifier.align(Alignment.BottomStart).padding(bottom = 2.dp))
                                         }
                                     }
                                 }
