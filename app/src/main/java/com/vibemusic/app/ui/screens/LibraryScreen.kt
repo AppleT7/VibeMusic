@@ -282,6 +282,9 @@ fun LibraryScreen(
                             style = MaterialTheme.typography.labelMedium,
                             color = secondaryText
                         )
+                        if (screenStyle.waveAccent) {
+                            PresetWaveAccent(accent, Modifier.padding(top = 4.dp))
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (canSyncLibrary) {
