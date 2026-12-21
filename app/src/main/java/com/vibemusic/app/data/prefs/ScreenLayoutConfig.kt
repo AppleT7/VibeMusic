@@ -10,9 +10,29 @@ enum class LayoutScreen(val wireName: String, val title: String) {
 enum class LayoutCardStyle { ORIGINAL, FLAT, ROUNDED, COMPACT, COVER_FIRST }
 enum class LayoutDensity(val value: Int) { COMFORTABLE(0), STANDARD(1), COMPACT(2) }
 enum class LayoutHeaderStyle { LARGE, COMPACT, CENTERED, MINIMAL }
-enum class LayoutNavigationStyle { LABELS_AND_ICONS, ICONS_ONLY, PILL, FLOATING, RAIL }
+enum class LayoutNavigationStyle { LABELS_AND_ICONS, ICONS_ONLY, PILL, FLOATING }
 
-data class LayoutAction(val id: String, val title: String, val icon: String, val enabled: Boolean = true)
+enum class LayoutActionCommand(val title: String, val icon: String) {
+    TOGGLE_FAVORITE("Добавить в любимое", "heart"),
+    SHUFFLE_LIBRARY("Перемешать медиатеку", "shuffle"),
+    NEXT_TRACK("Следующий трек", "skip-forward"),
+    PREVIOUS_TRACK("Предыдущий трек", "skip-back"),
+    OPEN_HOME("Открыть главную", "home"),
+    OPEN_SEARCH("Открыть поиск", "search"),
+    OPEN_LIBRARY("Открыть медиатеку", "library"),
+    OPEN_PLAYER("Открыть плеер", "play"),
+    OPEN_EQUALIZER("Открыть эквалайзер", "sliders"),
+    OPEN_AUDIO_OUTPUT("Вывод звука", "headphones"),
+    OPEN_SLEEP_TIMER("Таймер сна", "timer")
+}
+
+data class LayoutAction(
+    val id: String,
+    val title: String,
+    val icon: String,
+    val enabled: Boolean = true,
+    val command: LayoutActionCommand = LayoutActionCommand.TOGGLE_FAVORITE
+)
 
 data class ScreenLayoutConfig(
     val presetId: String = "vibemusic",
@@ -51,7 +71,7 @@ data class ScreenLayoutConfig(
             listOf(a.id, a.title, a.icon, if (a.enabled) "1" else "0").joinToString(",") { encode(it) }
         }
         return listOf(
-            "v1", encode(c.presetId), order, c.hiddenSections.sorted().joinToString(","),
+            "v2", encode(c.presetId), order, c.hiddenSections.sorted().joinToString(","),
             c.cardStyle.name, c.density.value.toString(), c.headerStyle.name, c.navigationStyle.name, actions
         ).joinToString("|")
     }
@@ -61,15 +81,28 @@ data class ScreenLayoutConfig(
             if (raw.isNullOrBlank()) return ScreenLayoutConfig()
             return runCatching {
                 val parts = raw.split("|")
-                require(parts.size == 9 && parts[0] == "v1")
+                require(parts.size == 9 && parts[0] in setOf("v1", "v2"))
                 val order = parts[2].split(";").mapNotNull { entry ->
                     val pair = entry.split("=", limit = 2)
                     val screen = LayoutScreen.values().firstOrNull { it.wireName == pair.firstOrNull() }
                     if (screen == null || pair.size != 2) null else screen to pair[1].split(",").filter(String::isNotBlank)
                 }.toMap()
+                val legacy = parts[0] == "v1"
                 val actions = parts[8].split(";").filter(String::isNotBlank).mapNotNull { row ->
                     val fields = row.split(",").map(::decode)
-                    if (fields.size != 4) null else LayoutAction(fields[0], fields[1], fields[2], fields[3] == "1")
+                    when {
+                        legacy && fields.size == 4 -> LayoutAction(
+                            id = fields[0], title = fields[1], icon = fields[2],
+                            enabled = fields[3] == "1",
+                            command = legacyCommand(fields[0])
+                        )
+                        !legacy && fields.size == 5 -> LayoutAction(
+                            id = fields[0], title = fields[1], icon = fields[2],
+                            enabled = fields[4] == "1",
+                            command = runCatching { LayoutActionCommand.valueOf(fields[3]) }.getOrDefault(LayoutActionCommand.TOGGLE_FAVORITE)
+                        )
+                        else -> null
+                    }
                 }
                 ScreenLayoutConfig(
                     presetId = decode(parts[1]), sectionOrder = order,
@@ -81,6 +114,20 @@ data class ScreenLayoutConfig(
                     actions = actions
                 ).normalized()
             }.getOrElse { ScreenLayoutConfig() }
+        }
+
+        private fun legacyCommand(id: String): LayoutActionCommand = when (id) {
+            "shuffle" -> LayoutActionCommand.SHUFFLE_LIBRARY
+            "next" -> LayoutActionCommand.NEXT_TRACK
+            "previous" -> LayoutActionCommand.PREVIOUS_TRACK
+            "home" -> LayoutActionCommand.OPEN_HOME
+            "search" -> LayoutActionCommand.OPEN_SEARCH
+            "library" -> LayoutActionCommand.OPEN_LIBRARY
+            "player" -> LayoutActionCommand.OPEN_PLAYER
+            "equalizer" -> LayoutActionCommand.OPEN_EQUALIZER
+            "output" -> LayoutActionCommand.OPEN_AUDIO_OUTPUT
+            "timer" -> LayoutActionCommand.OPEN_SLEEP_TIMER
+            else -> LayoutActionCommand.TOGGLE_FAVORITE
         }
 
         private inline fun <reified T : Enum<T>> enumValueOr(value: String, fallback: T): T =
@@ -99,7 +146,7 @@ object ScreenLayoutCatalog {
         LayoutScreen.SEARCH to listOf("search_field" to "Строка поиска", "categories" to "Жанры и настроения", "history" to "История", "trending" to "Популярное", "results" to "Результаты").map { LayoutSection(it.first, it.second) },
         LayoutScreen.LIBRARY to listOf("library_header" to "Шапка медиатеки", "filters" to "Фильтры", "all_tracks" to "Все треки", "downloads" to "Загрузки", "local_tracks" to "С устройства", "favorites" to "Избранное", "playlists" to "Плейлисты", "albums" to "Альбомы", "smart" to "Умные подборки", "artists" to "Исполнители", "folders" to "Папки").map { LayoutSection(it.first, it.second) },
         LayoutScreen.NAVIGATION to listOf("home_tab" to "Главная", "search_tab" to "Поиск", "library_tab" to "Медиатека", "profile_tab" to "Профиль").map { LayoutSection(it.first, it.second) },
-        LayoutScreen.MINI_PLAYER to listOf("cover" to "Обложка", "track_info" to "Название и исполнитель", "output" to "Вывод звука", "favorite" to "Избранное", "play_pause" to "Воспроизведение", "next" to "Следующий трек", "progress" to "Полоса прогресса").map { LayoutSection(it.first, it.second) }
+        LayoutScreen.MINI_PLAYER to listOf("cover" to "Обложка", "track_info" to "Название и исполнитель", "output" to "Вывод звука", "favorite" to "Избранное", "custom_actions" to "Свои кнопки", "play_pause" to "Воспроизведение", "next" to "Следующий трек", "progress" to "Полоса прогресса").map { LayoutSection(it.first, it.second) }
     )
 
     val presets: List<Pair<String, ScreenLayoutConfig>> = listOf(
@@ -119,10 +166,9 @@ fun defaultSectionOrder(): Map<LayoutScreen, List<String>> =
     ScreenLayoutCatalog.sections.mapValues { (_, sections) -> sections.map { it.id } }
 
 fun defaultActions(): List<LayoutAction> = listOf(
-    LayoutAction("shuffle", "Перемешать", "shuffle"),
-    LayoutAction("download", "Скачать", "download"),
-    LayoutAction("queue", "Очередь", "list-music"),
-    LayoutAction("favorite", "Избранное", "heart")
+    LayoutAction("shuffle", "Перемешать", "shuffle", command = LayoutActionCommand.SHUFFLE_LIBRARY),
+    LayoutAction("favorite", "Любимое", "heart", command = LayoutActionCommand.TOGGLE_FAVORITE),
+    LayoutAction("next", "Следующий", "skip-forward", command = LayoutActionCommand.NEXT_TRACK)
 )
 
 fun ScreenLayoutConfig.isSectionVisible(sectionId: String): Boolean = sectionId !in hiddenSections
