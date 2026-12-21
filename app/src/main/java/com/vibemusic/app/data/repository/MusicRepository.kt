@@ -450,11 +450,17 @@ class MusicRepository(
         }
     }
 
-    suspend fun resolveStreamUrl(item: OnlineTrackResult): Result<String> =
-        downloader.resolveStreamUrl(item)
+    suspend fun resolveStreamUrl(
+        item: OnlineTrackResult,
+        forceRefresh: Boolean = false
+    ): Result<String> = downloader.resolveStreamUrl(item, forceRefresh)
 
     suspend fun prefetchStreamUrl(item: OnlineTrackResult) {
-        searchClient.prefetchAudioStream(item.videoId)
+        prefetchStreamUrl(item.videoId)
+    }
+
+    suspend fun prefetchStreamUrl(videoId: String) {
+        searchClient.prefetchAudioStream(videoId)
     }
 
     suspend fun fetchAggregatedCharts(
