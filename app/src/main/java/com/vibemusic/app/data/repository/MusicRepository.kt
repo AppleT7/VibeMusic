@@ -527,54 +527,47 @@ class MusicRepository(
         tracks: List<TrackEntity>,
         mood: WaveMood = WaveMood.ANY,
         character: WaveCharacter = WaveCharacter.MIX,
-        language: WaveLanguage = WaveLanguage.ALL
+        language: WaveLanguage = WaveLanguage.ALL,
+        seedTracks: List<TrackEntity> = emptyList(),
+        excludeKeys: Set<String> = emptySet(),
+        batchIndex: Int = 0
     ): List<OnlineTrackResult> {
         val prefState = prefs.state.value
-        val topArtists = tracks
-            .filter {
-                !isUnknownArtist(it.artist) &&
-                    !it.dislikedInWave &&
-                    !AppPreferences.isArtistBlocked(it.artist, prefState.blockedArtists) &&
-                    !(prefState.hideAiTracks && AiTrackDetector.isAiTrack(it))
-            }
-            .groupBy { it.artist }
-            .entries
-            .sortedByDescending { (_, list) ->
-                list.sumOf { (if (it.isFavorite) 5 else 1) + it.playCount }
-            }
-            .take(4)
-            .map { it.key }
-            .ifEmpty { listOf("pop", "rap", "phonk") }
+        val libraryIndex = WaveFilterPolicy.buildLibraryExclusionIndex(tracks)
+        val queries = WaveFilterPolicy.buildWaveQueries(
+            allTracks = tracks,
+            seedTracks = seedTracks,
+            mood = mood,
+            character = character,
+            language = language,
+            batchIndex = batchIndex,
+            blockedArtists = prefState.blockedArtists,
+            hideAiTracks = prefState.hideAiTracks
+        )
 
-        val queries = mutableListOf<String>()
-        if (mood != WaveMood.ANY) {
-            val kw = mood.keywords.firstOrNull().orEmpty()
-            topArtists.take(2).forEach { queries.add("$it $kw") }
-            if (kw.isNotBlank()) queries.add(if (language == WaveLanguage.RUSSIAN) "$kw русская музыка" else kw)
-        }
-        topArtists.forEach { queries.add(it) }
-
-        val hasCyrillic = Regex("[а-яА-ЯёЁ]")
-        val existingTitles = tracks.map { normalizeTitleKey(it.title) }.toSet()
+        val seenKeys = HashSet<String>()
         val recs = mutableListOf<OnlineTrackResult>()
-        for (q in queries.distinct().take(5)) {
-            val found = searchClient.soundCloud.searchTracks(q, limit = 10)
-            for (item in found) {
-                if (AppPreferences.isArtistBlocked(item.artist, prefState.blockedArtists)) continue
-                if (prefState.hideAiTracks && AiTrackDetector.isAiTrack(item.title, item.artist, item.album)) continue
-                val titleKey = normalizeTitleKey(item.title)
-                if (character == WaveCharacter.DISCOVERY && existingTitles.contains(titleKey)) continue
-                if (!existingTitles.contains(titleKey)) {
-                    when (language) {
-                        WaveLanguage.RUSSIAN -> if (!hasCyrillic.containsMatchIn(item.title + item.artist)) continue
-                        WaveLanguage.FOREIGN -> if (hasCyrillic.containsMatchIn(item.title + item.artist)) continue
-                        WaveLanguage.ALL -> Unit
-                    }
-                    recs.add(item)
-                }
+        for (q in queries.take(6)) {
+            val ytFound = runCatching { searchOnline(q).getOrDefault(emptyList()) }.getOrDefault(emptyList())
+            val scFound = runCatching { searchClient.soundCloud.searchTracks(q, limit = 10) }.getOrDefault(emptyList())
+            for (item in (ytFound.take(8) + scFound)) {
+                if (WaveFilterPolicy.isExcluded(
+                        candidate = item,
+                        libraryIndex = libraryIndex,
+                        excludeKeys = excludeKeys,
+                        blockedArtists = prefState.blockedArtists,
+                        hideAiTracks = prefState.hideAiTracks,
+                        language = language
+                    )
+                ) continue
+                val key = WaveFilterPolicy.canonicalKey(item.artist, item.title)
+                if (item.videoId in seenKeys || key in seenKeys) continue
+                seenKeys.add(item.videoId)
+                seenKeys.add(key)
+                recs.add(item)
             }
         }
-        return recs.distinctBy { it.videoId }.shuffled().take(18)
+        return recs.shuffled().take(24)
     }
 
     suspend fun findSongByLyricSnippet(phrase: String): String? {

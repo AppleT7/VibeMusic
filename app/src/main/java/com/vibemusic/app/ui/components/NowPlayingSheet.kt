@@ -713,83 +713,23 @@ fun NowPlayingSheet(
                                                 },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            val isRing = prefs.visualizerStyle == VisualizerStyle.RING
+                                            val isRing = studioVisConfig.mode == VisualizerStudioMode.RING ||
+                                                (studioVisConfig.mode == VisualizerStudioMode.OFF && prefs.visualizerStyle == VisualizerStyle.RING)
                                             val coverSquareRadius = if (prefs.playerLayout == PlayerLayoutStyle.FULLSCREEN) 22.dp else 18.dp
                                             if (isRing) {
-                                                Canvas(modifier = Modifier.fillMaxSize()) {
-                                                    val rawBars = hudBarsState.value
-                                                    val bars = if (rawBars.isNotEmpty()) rawBars else FloatArray(24) { if (state.isPlaying) 0.16f else 0.08f }
-                                                    val avg = bars.average().toFloat().coerceIn(0f, 1f)
-                                                    if (prefs.playerLayout == PlayerLayoutStyle.VINYL) {
-                                                        val baseR = (size.minDimension / 2f) * (0.84f + avg * 0.05f)
-                                                        drawCircle(
-                                                            color = SpotifyGreen.copy(alpha = 0.22f + avg * 0.35f),
-                                                            radius = baseR + 4.dp.toPx(),
-                                                            style = Stroke(width = 8.dp.toPx())
-                                                        )
-                                                        drawCircle(
-                                                            color = SpotifyGreen.copy(alpha = 0.78f),
-                                                            radius = baseR,
-                                                            style = Stroke(width = 2.5.dp.toPx())
-                                                        )
-                                                        val count = 32
-                                                        val cx = size.width / 2f
-                                                        val cy = size.height / 2f
-                                                        val innerR = (size.minDimension / 2f) * 0.85f
-                                                        val maxExtend = (size.minDimension / 2f) * 0.14f
-                                                        for (i in 0 until count) {
-                                                            val amp = bars[i % bars.size].coerceIn(0.05f, 1f)
-                                                            val angle = (2.0 * PI * i) / count
-                                                            val x1 = cx + cos(angle).toFloat() * innerR
-                                                            val y1 = cy + sin(angle).toFloat() * innerR
-                                                            val outerR = innerR + maxExtend * amp
-                                                            val x2 = cx + cos(angle).toFloat() * outerR
-                                                            val y2 = cy + sin(angle).toFloat() * outerR
-                                                            drawLine(
-                                                                color = SpotifyGreen.copy(alpha = 0.45f + amp * 0.55f),
-                                                                start = Offset(x1, y1),
-                                                                end = Offset(x2, y2),
-                                                                strokeWidth = 3.dp.toPx(),
-                                                                cap = StrokeCap.Round
-                                                            )
-                                                        }
-                                                    } else {
-                                                        val inset = size.minDimension * 0.065f
-                                                        val glowExpand = avg * 7.dp.toPx()
-                                                        val cr = (coverSquareRadius + 4.dp).toPx()
-                                                        drawRoundRect(
-                                                            color = SpotifyGreen.copy(alpha = 0.22f + avg * 0.38f),
-                                                            topLeft = Offset(inset - glowExpand, inset - glowExpand),
-                                                            size = Size(size.width - (inset - glowExpand) * 2f, size.height - (inset - glowExpand) * 2f),
-                                                            cornerRadius = CornerRadius(cr + glowExpand, cr + glowExpand),
-                                                            style = Stroke(width = 7.dp.toPx())
-                                                        )
-                                                        drawRoundRect(
-                                                            color = SpotifyGreen.copy(alpha = 0.85f),
-                                                            topLeft = Offset(inset, inset),
-                                                            size = Size(size.width - inset * 2f, size.height - inset * 2f),
-                                                            cornerRadius = CornerRadius(cr, cr),
-                                                            style = Stroke(width = 2.5.dp.toPx())
-                                                        )
-                                                        val perSide = 7
-                                                        val usable = size.width - inset * 2f - cr * 0.9f
-                                                        val startOffset = inset + cr * 0.45f
-                                                        val maxBar = (inset * 0.78f).coerceAtLeast(6.dp.toPx())
-                                                        for (k in 0 until perSide) {
-                                                            val frac = (k + 0.5f) / perSide
-                                                            val p = startOffset + usable * frac
-                                                            val ampTop = bars[k % bars.size].coerceIn(0.08f, 1f) * maxBar
-                                                            val ampRight = bars[(k + 7) % bars.size].coerceIn(0.08f, 1f) * maxBar
-                                                            val ampBot = bars[(k + 14) % bars.size].coerceIn(0.08f, 1f) * maxBar
-                                                            val ampLeft = bars[(k + 19) % bars.size].coerceIn(0.08f, 1f) * maxBar
-                                                            val strokeW = 3.dp.toPx()
-                                                            drawLine(SpotifyGreen.copy(alpha = 0.85f), Offset(p, inset), Offset(p, inset - ampTop), strokeW, StrokeCap.Round)
-                                                            drawLine(SpotifyGreen.copy(alpha = 0.85f), Offset(size.width - inset, p), Offset(size.width - inset + ampRight, p), strokeW, StrokeCap.Round)
-                                                            drawLine(SpotifyGreen.copy(alpha = 0.85f), Offset(size.width - p, size.height - inset), Offset(size.width - p, size.height - inset + ampBot), strokeW, StrokeCap.Round)
-                                                            drawLine(SpotifyGreen.copy(alpha = 0.85f), Offset(inset, size.height - p), Offset(inset - ampLeft, size.height - p), strokeW, StrokeCap.Round)
-                                                        }
-                                                    }
+                                                val ringConfig = if (studioVisConfig.mode == VisualizerStudioMode.RING) {
+                                                    studioVisConfig
+                                                } else {
+                                                    VisualizerStudioConfig(mode = VisualizerStudioMode.RING)
                                                 }
+                                                VisualizerStudioCanvas(
+                                                    config = ringConfig,
+                                                    barsState = hudBarsState,
+                                                    accentColor = SpotifyGreen,
+                                                    coverColor = tertiaryColor,
+                                                    isPlaying = state.isPlaying,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
                                             }
 
                                             when (prefs.playerLayout) {
@@ -862,21 +802,19 @@ fun NowPlayingSheet(
                 fun BottomPlayerControls(compact: Boolean = false) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         // Live Audio Visualizer (draw-phase isolated, all 8 Studio modes)
-                        if (!compact &&
-                            prefs.nowPlayingVisualMode == NowPlayingVisualMode.COVER &&
-                            (
-                                studioVisConfig.mode != VisualizerStudioMode.OFF &&
-                                    studioVisConfig.mode != VisualizerStudioMode.RING
-                                )
+                        if (prefs.nowPlayingVisualMode == NowPlayingVisualMode.COVER &&
+                            studioVisConfig.mode != VisualizerStudioMode.OFF &&
+                            studioVisConfig.mode != VisualizerStudioMode.RING
                         ) {
                             VisualizerStudioCanvas(
                                 config = studioVisConfig,
                                 barsState = hudBarsState,
                                 accentColor = SpotifyGreen,
                                 coverColor = tertiaryColor,
+                                isPlaying = state.isPlaying,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(40.dp)
+                                    .height(if (compact) 30.dp else 44.dp)
                                     .padding(bottom = 6.dp)
                             )
                         } else if (!compact &&

@@ -516,6 +516,7 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
     val chartsError by vm.chartsError.collectAsState()
     val isLoadingCharts by vm.isLoadingCharts.collectAsState()
     val waveRecommendations by vm.waveRecommendations.collectAsState()
+    val waveSeedTracks by vm.waveSeedTracks.collectAsState()
     val currentWaveform by vm.currentWaveform.collectAsState()
     val savedQueues by vm.savedQueues.collectAsState()
     val artistOnlineTracks by vm.artistOnlineTracks.collectAsState()
@@ -553,6 +554,7 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
     var showSettings by remember { mutableStateOf(false) }
     var showStats by remember { mutableStateOf(false) }
     var showCustomization by remember { mutableStateOf(false) }
+    var showHudEditor by remember { mutableStateOf(false) }
     var showAccount by remember { mutableStateOf(false) }
     var showSocialHub by remember { mutableStateOf(false) }
     var showCarMode by remember { mutableStateOf(false) }
@@ -811,7 +813,7 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
     }
 
     // Hierarchical Android System Back Gesture / Button Handling
-    val canHandleRootBack = showAudioOutput || showCarMode || showNowPlaying || showCustomization || showAccount ||
+    val canHandleRootBack = showAudioOutput || showCarMode || showHudEditor || showNowPlaying || showCustomization || showAccount ||
         showSocialHub || showStats || showSettings || selectedPlaylistId != null || selectedArtist != null ||
         (currentTab == BottomTab.SEARCH && selectedDiscoveryCategory != null) ||
         currentTab != BottomTab.HOME
@@ -820,6 +822,7 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
         when {
             showAudioOutput -> showAudioOutput = false
             showCarMode -> showCarMode = false
+            showHudEditor -> showHudEditor = false
             showNowPlaying -> showNowPlaying = false
             showCustomization -> showCustomization = false
             showAccount -> showAccount = false
@@ -1025,6 +1028,7 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                 onLogoBorderWidthChange = { vm.setCustomLogoBorderWidthDp(it) },
                                 onPlayerLayoutChange = { vm.setPlayerLayout(it) },
                                 onApplyHudLayouts = { vm.setHudLayouts(it) },
+                                onOpenHudEditor = { showHudEditor = true },
                                 onVisualizerStyleChange = { vm.setVisualizerStyle(it) },
                                 onSeekbarStyleChange = { vm.setSeekbarStyle(it) },
                                 onShowPlayerLyricsPillChange = { vm.setShowPlayerLyricsPill(it) },
@@ -1423,6 +1427,7 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                 isLoadingCharts = isLoadingCharts,
                                 downloadingChartKeys = downloadingChartKeys,
                                 waveRecommendations = waveRecommendations,
+                                waveSeedTracks = waveSeedTracks,
                                 currentPlayingUri = playbackState.currentTrack?.uri,
                                 isPlaybackPlaying = playbackState.isPlaying,
                                 onPlayTracks = { list, idx -> vm.playTracks(list, idx) },
@@ -1449,6 +1454,8 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                 onOpenStats = { showStats = true },
                                 onOpenTravelPack = { showTravelPack = true },
                                 onSelectWaveFilters = { m, c, l -> vm.setWaveFilters(m, c, l) },
+                                onSetWaveSeedTracks = { vm.setWaveSeedTracks(it) },
+                                onClearWaveSeedTracks = { vm.clearWaveSeedTracks() },
                                 onDislikeWaveItem = { vm.dislikeWaveItem(it) },
                                 dailyMixes = dailyMixes,
                                 communityTracks = communityTracks,
@@ -1470,6 +1477,21 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                     }
                 }
             }
+        }
+
+        // Fullscreen HUD Editor 2.0 (mounts above Scaffold so bottom nav bar is completely hidden)
+        if (showHudEditor) {
+            com.vibemusic.app.ui.components.HudEditorOverlay(
+                prefs = prefsState,
+                initialLayouts = prefsState.hudLayouts,
+                onSave = { layouts ->
+                    vm.setHudLayouts(layouts)
+                    showHudEditor = false
+                    vm.showMessage("Раскладка сохранена")
+                },
+                onDismiss = { showHudEditor = false },
+                onNotify = { vm.showMessage(it) }
+            )
         }
 
         // Fullscreen Now Playing Sheet

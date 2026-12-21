@@ -91,7 +91,7 @@ class ChartsClient {
                 val isHistorical = toDays > 90 || fromDays >= 30
 
                 if (!isHistorical) {
-                    if (useYandex && includeRu) {
+                    if (platform == ChartPlatform.YANDEX || (useYandex && includeRu)) {
                         tasks += async { fetchYandexChart() }
                     }
 
@@ -167,7 +167,7 @@ class ChartsClient {
             // Enrich standalone Spotify charts (Kworb entries have blank covers/year/genre) using lightweight metadata lookup
             val enrichedEntries = if (platform == ChartPlatform.SPOTIFY && allEntries.any { it.artworkUrl.isBlank() }) {
                 val metaPool = coroutineScope {
-                    val m1 = async { if (region != ChartRegion.WORLD) fetchYandexChart() else emptyList() }
+                    val m1 = async { if (platform == ChartPlatform.YANDEX || region != ChartRegion.WORLD) fetchYandexChart() else emptyList() }
                     val m2 = async { if (region != ChartRegion.WORLD) fetchAppleRss("ru", "most-played", "Apple RU") else fetchAppleRss("us", "most-played", "Apple US") }
                     val m3 = async { if (region != ChartRegion.RU) fetchDeezerChart(0) else emptyList() }
                     m1.await() + m2.await() + m3.await()

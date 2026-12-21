@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudUpload
@@ -73,6 +75,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -178,6 +181,7 @@ fun HomeScreen(
     isLoadingCharts: Boolean,
     downloadingChartKeys: Set<String> = emptySet(),
     waveRecommendations: List<OnlineTrackResult>,
+    waveSeedTracks: List<TrackEntity> = emptyList(),
     currentPlayingUri: String?,
     isPlaybackPlaying: Boolean = true,
     onPlayTracks: (List<TrackEntity>, Int) -> Unit,
@@ -198,6 +202,8 @@ fun HomeScreen(
     onOpenStats: () -> Unit = {},
     onOpenTravelPack: () -> Unit = {},
     onSelectWaveFilters: (WaveMood, WaveCharacter, WaveLanguage) -> Unit = { _, _, _ -> },
+    onSetWaveSeedTracks: (List<TrackEntity>) -> Unit = {},
+    onClearWaveSeedTracks: () -> Unit = {},
     onDislikeWaveItem: (OnlineTrackResult) -> Unit = {},
     dailyMixes: List<DailyMix> = remember(allTracks) { DailyMixGenerator.generate(allTracks) },
     communityTracks: List<CommunityTrackEntity> = emptyList(),
@@ -602,9 +608,15 @@ fun HomeScreen(
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = "${prefs.waveMood.label} • ${prefs.waveCharacter.label} • ${prefs.waveLanguage.label}",
+                                    text = if (waveSeedTracks.isNotEmpty()) {
+                                        "По трекам: " + waveSeedTracks.joinToString(", ") { it.title }
+                                    } else {
+                                        "${prefs.waveMood.label} • ${prefs.waveCharacter.label} • ${prefs.waveLanguage.label}"
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White.copy(alpha = 0.8f)
+                                    color = Color.White.copy(alpha = 0.8f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Spacer(Modifier.height(16.dp))
                                 Box(
@@ -706,7 +718,11 @@ fun HomeScreen(
                                     )
                                     Spacer(Modifier.height(4.dp))
                                     Text(
-                                        text = "${prefs.waveMood.label} • ${prefs.waveCharacter.label} • ${prefs.waveLanguage.label}",
+                                        text = if (waveSeedTracks.isNotEmpty()) {
+                                            "По трекам: " + waveSeedTracks.joinToString(", ") { it.title }
+                                        } else {
+                                            "${prefs.waveMood.label} • ${prefs.waveCharacter.label} • ${prefs.waveLanguage.label}"
+                                        },
                                         style = MaterialTheme.typography.labelMedium,
                                         color = Color.White.copy(alpha = 0.8f),
                                         maxLines = 1,
@@ -780,6 +796,148 @@ fun HomeScreen(
                                 label = { it.label },
                                 onSelect = { onSelectWaveFilters(prefs.waveMood, prefs.waveCharacter, it) }
                             )
+                            var showSeedPicker by remember { mutableStateOf(false) }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (waveSeedTracks.isEmpty()) "Опорные треки волны (до 5)" else "По трекам (${waveSeedTracks.size}/5)",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White.copy(alpha = 0.9f)
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (waveSeedTracks.isNotEmpty()) {
+                                            Text(
+                                                text = "Сбросить",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = Color(0xFFFF8A8A),
+                                                modifier = Modifier.clickable { onClearWaveSeedTracks() }
+                                            )
+                                        }
+                                        Text(
+                                            text = "Выбрать треки",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = SpotifyGreen,
+                                            modifier = Modifier.clickable { showSeedPicker = true }
+                                        )
+                                    }
+                                }
+                                if (waveSeedTracks.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        waveSeedTracks.forEach { st ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(SpotifyGreen.copy(alpha = 0.18f))
+                                                    .clickable {
+                                                        onSetWaveSeedTracks(waveSeedTracks.filterNot { it.id == st.id && it.uri == st.uri })
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text(
+                                                    text = st.title,
+                                                    color = Color.White,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Icon(Icons.Default.Close, contentDescription = "Убрать", tint = SpotifyGreen, modifier = Modifier.size(13.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (showSeedPicker) {
+                                var seedQuery by remember { mutableStateOf("") }
+                                var selectedSet by remember(waveSeedTracks) { mutableStateOf(waveSeedTracks.map { it.uri }.toSet()) }
+                                val filtered = remember(allTracks, seedQuery) {
+                                    val q = seedQuery.trim().lowercase()
+                                    if (q.isEmpty()) allTracks.take(40)
+                                    else allTracks.filter {
+                                        it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
+                                    }.take(40)
+                                }
+                                AlertDialog(
+                                    onDismissRequest = { showSeedPicker = false },
+                                    containerColor = Color(0xFF1A1B23),
+                                    title = {
+                                        Text("Выберите треки для волны (до 5)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                    },
+                                    text = {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            OutlinedTextField(
+                                                value = seedQuery,
+                                                onValueChange = { seedQuery = it },
+                                                label = { Text("Поиск по библиотеке") },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                            LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
+                                                items(filtered, key = { it.uri }) { tr ->
+                                                    val checked = tr.uri in selectedSet
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .background(if (checked) SpotifyGreen.copy(alpha = 0.16f) else Color.Transparent)
+                                                            .clickable {
+                                                                selectedSet = if (checked) {
+                                                                    selectedSet - tr.uri
+                                                                } else if (selectedSet.size < 5) {
+                                                                    selectedSet + tr.uri
+                                                                } else selectedSet
+                                                            }
+                                                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(tr.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                            Text(tr.artist, color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        }
+                                                        if (checked) {
+                                                            Icon(Icons.Default.Check, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(18.dp))
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    confirmButton = {
+                                        Button(
+                                            onClick = {
+                                                val chosen = allTracks.filter { it.uri in selectedSet }.take(5)
+                                                onSetWaveSeedTracks(chosen)
+                                                showSeedPicker = false
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black)
+                                        ) {
+                                            Text("Применить", fontWeight = FontWeight.Bold)
+                                        }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { showSeedPicker = false }) {
+                                            Text("Отмена", color = Color.White.copy(alpha = 0.7f))
+                                        }
+                                    }
+                                )
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

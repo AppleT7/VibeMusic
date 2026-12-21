@@ -40,6 +40,7 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Equalizer
@@ -72,7 +73,9 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -94,6 +97,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -213,6 +217,18 @@ fun HudEditorOverlay(
     val surfaceColor = Color(prefs.surfaceColorHex)
     val bgColor = Color(prefs.bgColorHex)
     val density = LocalDensity.current
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        HudCustomButtonStore.ensureLoaded(context)
+    }
+    val customWidgets by HudCustomButtonStore.widgets.collectAsState()
+    val allElementIds = HudElements.allIds + customWidgets.map { it.id }
+
+    fun labelForElement(id: String): String =
+        HudElements.labels[id] ?: customWidgets.firstOrNull { it.id == id }?.label ?: id
+
+    fun defaultLayoutFor(id: String): HudElementLayout =
+        HudElements.defaultLayouts[id] ?: HudElementLayout(0.5f, 0.75f, 1f, 1f, true)
 
     val baseline = remember(initialLayouts) { HudElements.normalize(initialLayouts) }
     var savedBaseline by remember { mutableStateOf(baseline) }
@@ -225,6 +241,7 @@ fun HudEditorOverlay(
     var activePreset by remember { mutableStateOf<String?>(null) }
     var inspectorOpen by remember { mutableStateOf(false) }
     var showWidgetPicker by remember { mutableStateOf(false) }
+    var showCustomBuilder by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
     var isDraggingElement by remember { mutableStateOf(false) }
     var canvasW by remember { mutableFloatStateOf(0f) }
@@ -271,7 +288,7 @@ fun HudEditorOverlay(
 
     fun updateSelected(recordUndo: Boolean = true, transform: (HudElementLayout) -> HudElementLayout) {
         val id = selectedId
-        val current = layouts[id] ?: HudElements.defaultLayouts.getValue(id)
+        val current = layouts[id] ?: defaultLayoutFor(id)
         val next = HudElements.clamp(transform(current))
         if (next != current) {
             if (recordUndo) pushUndo(layouts)
@@ -281,20 +298,20 @@ fun HudEditorOverlay(
     }
 
     fun hideElement(id: String) {
-        val current = layouts[id] ?: HudElements.defaultLayouts.getValue(id)
+        val current = layouts[id] ?: defaultLayoutFor(id)
         if (!current.visible) return
         pushUndo(layouts)
         layouts = layouts + (id to current.copy(visible = false))
         activePreset = null
         if (selectedId == id) {
-            HudElements.allIds.firstOrNull { it != id && (layouts[it]?.visible == true) }?.let {
+            allElementIds.firstOrNull { it != id && (layouts[it]?.visible == true) }?.let {
                 selectedId = it
             }
         }
     }
 
     fun toggleWidget(id: String) {
-        val current = layouts[id] ?: HudElements.defaultLayouts.getValue(id)
+        val current = layouts[id] ?: defaultLayoutFor(id)
         if (current.visible) {
             hideElement(id)
         } else {
@@ -346,7 +363,7 @@ fun HudEditorOverlay(
             }
 
             // Optional grid & magnetic center guides
-            val selectedLayout = layouts[selectedId] ?: HudElements.defaultLayouts.getValue(selectedId)
+            val selectedLayout = layouts[selectedId] ?: defaultLayoutFor(selectedId)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 if (snapToGrid && (isDraggingElement || inspectorOpen)) {
                     val cols = 12
@@ -384,8 +401,8 @@ fun HudEditorOverlay(
             }
 
             // Render visible elements
-            HudElements.allIds.forEach { id ->
-                val layout = layouts[id] ?: HudElements.defaultLayouts.getValue(id)
+            allElementIds.forEach { id ->
+                val layout = layouts[id] ?: defaultLayoutFor(id)
                 if (layout.visible) {
                     val base = hudElementBaseSize(id)
                     val visualW = base.first * layout.scale
@@ -410,7 +427,7 @@ fun HudEditorOverlay(
                                     val down = awaitFirstDown(requireUnconsumed = false)
                                     selectedId = id
                                     val startSnapshot = layouts
-                                    val startLayout = startSnapshot[id] ?: HudElements.defaultLayouts.getValue(id)
+                                    val startLayout = startSnapshot[id] ?: defaultLayoutFor(id)
                                     var totalDx = 0f
                                     var totalDy = 0f
                                     var pushed = false
@@ -505,7 +522,7 @@ fun HudEditorOverlay(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "${HudElements.labels[selectedId] ?: selectedId} · ${(selectedLayout.scale * 100).roundToInt()}%",
+                        text = "${labelForElement(selectedId)} · ${(selectedLayout.scale * 100).roundToInt()}%",
                         color = Color.White,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -694,7 +711,7 @@ fun HudEditorOverlay(
                 Text("Настроить элемент", color = textColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
         } else {
-            val selectedLayout = layouts[selectedId] ?: HudElements.defaultLayouts.getValue(selectedId)
+            val selectedLayout = layouts[selectedId] ?: defaultLayoutFor(selectedId)
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -714,7 +731,7 @@ fun HudEditorOverlay(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = HudElements.labels[selectedId] ?: selectedId,
+                        text = labelForElement(selectedId),
                         color = accent,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 14.sp,
@@ -852,7 +869,7 @@ fun HudEditorOverlay(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Виджеты (${layouts.values.count { it.visible }}/${HudElements.allIds.size})",
+                            text = "Виджеты (${layouts.values.count { it.visible }}/${allElementIds.size})",
                             color = textColor,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 16.sp,
@@ -863,12 +880,71 @@ fun HudEditorOverlay(
                         }
                     }
 
+                    Button(
+                        onClick = { showCustomBuilder = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.Black),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Создать свою кнопку", fontWeight = FontWeight.Bold)
+                    }
+
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        if (customWidgets.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "Мои кнопки",
+                                    color = accent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                customWidgets.forEach { cw ->
+                                    val isVisible = layouts[cw.id]?.visible == true
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color.White.copy(alpha = 0.06f))
+                                            .clickable { toggleWidget(cw.id) }
+                                            .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isVisible) Icons.Default.Check else Icons.Default.Add,
+                                            contentDescription = null,
+                                            tint = if (isVisible) accent else textColor,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "${cw.label} · ${cw.action.label}",
+                                            color = textColor,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                pushUndo(layouts)
+                                                HudCustomButtonStore.delete(context, cw.id)
+                                                layouts = layouts - cw.id
+                                                if (selectedId == cw.id) selectedId = HudElements.ARTWORK
+                                            },
+                                            modifier = Modifier.size(30.dp)
+                                        ) {
+                                            Icon(Icons.Default.DeleteOutline, contentDescription = "Удалить", tint = Color(0xFFFF7070), modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         HudElements.categories.forEach { (category, ids) ->
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
@@ -908,6 +984,31 @@ fun HudEditorOverlay(
                     }
                 }
             }
+        }
+
+        if (showCustomBuilder) {
+            HudCustomWidgetBuilderDialog(
+                accent = accent,
+                onDismiss = { showCustomBuilder = false },
+                onSave = { widget ->
+                    val saved = HudCustomButtonStore.save(context, widget)
+                    pushUndo(layouts)
+                    val (fx, fy) = findFreeHudSpot(
+                        saved.id,
+                        layouts,
+                        canvasW.coerceAtLeast(1f),
+                        canvasH.coerceAtLeast(1f),
+                        density
+                    )
+                    layouts = layouts + (saved.id to HudElementLayout(fx, fy, 1f, 1f, true))
+                    selectedId = saved.id
+                    activePreset = null
+                    showCustomBuilder = false
+                    showWidgetPicker = false
+                    inspectorOpen = true
+                    onNotify("Добавлена кнопка «${saved.label}»")
+                }
+            )
         }
 
         // Safe exit confirmation when there are unsaved edits
@@ -1126,7 +1227,7 @@ private fun BoxScope.HudEditorDemoElement(
         HudElements.PLAY_PAUSE -> {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .size(62.dp)
                     .clip(CircleShape)
                     .background(accent),
                 contentAlignment = Alignment.Center
@@ -1139,6 +1240,11 @@ private fun BoxScope.HudEditorDemoElement(
                 )
             }
         }
+        HudElements.VOLUME_SLIDER -> HudLiveVolumeSlider(
+            accent = accent,
+            vertical = false,
+            interactive = false
+        )
         HudElements.LYRICS_PILL -> HudEditorPill(Icons.Default.Lyrics, "Текст", accent, textColor, cardColor)
         HudElements.SPEED_BTN -> Box(
             modifier = Modifier
@@ -1165,13 +1271,26 @@ private fun BoxScope.HudEditorDemoElement(
         HudElements.AMBIENT_BTN -> HudEditorIcon(Icons.Default.Spa, accent, textColor, cardColor)
         HudElements.CAR_MODE_BTN -> HudEditorIcon(Icons.Default.DirectionsCar, accent, textColor, cardColor)
         HudElements.RADIO_BTN -> HudEditorIcon(Icons.Default.Radio, accent, textColor, cardColor)
-        else -> Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(surfaceColor.copy(alpha = 0.4f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(id.take(4), color = textColor, fontSize = 9.sp)
+        else -> {
+            val custom = HudCustomButtonStore.getById(id)
+            if (custom != null) {
+                val wColor = custom.colorHex?.let { Color(it) } ?: accent
+                when (custom.style) {
+                    HudCustomWidgetStyle.SLIDER_H -> HudLiveVolumeSlider(accent = wColor, vertical = false, interactive = false)
+                    HudCustomWidgetStyle.SLIDER_V -> HudLiveVolumeSlider(accent = wColor, vertical = true, interactive = false)
+                    HudCustomWidgetStyle.PILL -> HudEditorPill(hudCustomIconForKey(custom.iconKey), custom.label, wColor, textColor, cardColor)
+                    HudCustomWidgetStyle.CIRCLE -> HudEditorIcon(hudCustomIconForKey(custom.iconKey), wColor, textColor, cardColor)
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(surfaceColor.copy(alpha = 0.4f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(id.take(4), color = textColor, fontSize = 9.sp)
+                }
+            }
         }
     }
 }

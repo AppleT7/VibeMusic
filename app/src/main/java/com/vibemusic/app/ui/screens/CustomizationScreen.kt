@@ -141,6 +141,7 @@ fun CustomizationScreen(
     onLogoBorderWidthChange: (Int) -> Unit,
     onPlayerLayoutChange: (PlayerLayoutStyle) -> Unit = {},
     onApplyHudLayouts: (Map<String, HudElementLayout>) -> Unit = {},
+    onOpenHudEditor: (() -> Unit)? = null,
     onVisualizerStyleChange: (VisualizerStyle) -> Unit = {},
     onSeekbarStyleChange: (SeekbarStyle) -> Unit = {},
     onShowPlayerLyricsPillChange: (Boolean) -> Unit = {},
@@ -782,7 +783,9 @@ fun CustomizationScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 OutlinedButton(
-                    onClick = { showHudEditor = true },
+                    onClick = {
+                        if (onOpenHudEditor != null) onOpenHudEditor() else showHudEditor = true
+                    },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Default.Edit, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(16.dp))

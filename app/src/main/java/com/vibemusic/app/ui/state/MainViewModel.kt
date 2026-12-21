@@ -55,7 +55,10 @@ import com.vibemusic.app.data.remote.VibeJamServer
 import com.vibemusic.app.data.remote.WifiTransferServer
 import com.vibemusic.app.data.repository.MusicRepository
 import com.vibemusic.app.data.repository.SocialRepository
+import com.vibemusic.app.data.repository.WaveFilterPolicy
 import com.vibemusic.app.data.repository.communityLocalIdFromPlaybackRemoteId
+import com.vibemusic.app.ui.components.VisualizerStudioMode
+import com.vibemusic.app.ui.components.VisualizerStudioStore
 import com.vibemusic.app.player.AmbientSoundEngine
 import com.vibemusic.app.player.AudioTechInfo
 import com.vibemusic.app.player.AudioTechInspector
@@ -315,6 +318,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _waveRecommendations = MutableStateFlow<List<OnlineTrackResult>>(emptyList())
     val waveRecommendations: StateFlow<List<OnlineTrackResult>> = _waveRecommendations.asStateFlow()
 
+    private val _waveSeedTracks = MutableStateFlow<List<TrackEntity>>(emptyList())
+    val waveSeedTracks: StateFlow<List<TrackEntity>> = _waveSeedTracks.asStateFlow()
+
+    private val waveHistoryPrefs by lazy {
+        getApplication<Application>().getSharedPreferences("vibemusic_wave_history", Context.MODE_PRIVATE)
+    }
+    private val waveSessionKeys = HashSet<String>()
+    @Volatile private var isMyWaveSessionActive = false
+    @Volatile private var isExtendingWave = false
+    private var waveBatchIndex = 0
+    private var waveLaunchJob: kotlinx.coroutines.Job? = null
+
     private val _artistOnlineTracks = MutableStateFlow<List<OnlineTrackResult>>(emptyList())
     val artistOnlineTracks: StateFlow<List<OnlineTrackResult>> = _artistOnlineTracks.asStateFlow()
 
@@ -462,6 +477,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     lastLoadedLyricsUri = null
                 }
                 bindVisualizer(st)
+                if (isMyWaveSessionActive && _isOnline.value && !isExtendingWave &&
+                    st.queue.isNotEmpty() && (st.queue.size - 1 - st.currentIndex) <= 3
+                ) {
+                    extendMyWaveQueue()
+                }
             }
         }
         viewModelScope.launch {
@@ -469,16 +489,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 bindVisualizer(playerController.uiState.value)
             }
         }
+        VisualizerStudioStore.ensureLoaded(getApplication(), prefs.state.value.visualizerStyle)
+        viewModelScope.launch {
+            VisualizerStudioStore.config.collect {
+                bindVisualizer(playerController.uiState.value)
+            }
+        }
     }
 
     private fun bindVisualizer(st: PlaybackUiState) {
         val prefsState = prefs.state.value
+        val studioEnabled = VisualizerStudioStore.config.value.mode != VisualizerStudioMode.OFF
         AudioVisualizerEngine.bind(
             context = getApplication(),
             scope = viewModelScope,
             audioSessionId = 0,
             isPlaying = st.isPlaying,
             enabled = prefsState.visualizerStyle != VisualizerStyle.OFF ||
+                studioEnabled ||
                 prefsState.playerLayout == PlayerLayoutStyle.CUSTOM_HUD,
             waveformProvider = { _currentWaveform.value },
             progressFractionProvider = {
@@ -525,6 +553,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playTracks(tracks: List<TrackEntity>, startIndex: Int = 0) {
+        isMyWaveSessionActive = false
         viewModelScope.launch {
             val resolved = repository.resolvePlayableTracks(tracks)
             if (resolved.isEmpty()) {
@@ -675,46 +704,161 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun loadPersistedWaveHistory(): MutableList<String> {
+        val raw = waveHistoryPrefs.getString("keys", "").orEmpty()
+        return if (raw.isBlank()) mutableListOf() else raw.lines().filter { it.isNotBlank() }.toMutableList()
+    }
+
+    private fun recordWaveHistory(items: List<Pair<String, String>>) {
+        if (items.isEmpty()) return
+        val history = loadPersistedWaveHistory()
+        items.forEach { (vid, key) ->
+            if (vid.isNotBlank()) {
+                waveSessionKeys.add(vid)
+                history.add(vid)
+            }
+            if (key.isNotBlank()) {
+                waveSessionKeys.add(key)
+                history.add(key)
+            }
+        }
+        val trimmed = WaveFilterPolicy.trimHistory(history.distinct())
+        waveHistoryPrefs.edit().putString("keys", trimmed.joinToString("\n")).apply()
+    }
+
+    private fun resetHalfWaveHistory() {
+        val history = loadPersistedWaveHistory()
+        val kept = history.takeLast((history.size / 2).coerceAtLeast(0))
+        waveHistoryPrefs.edit().putString("keys", kept.joinToString("\n")).apply()
+    }
+
+    fun setWaveSeedTracks(tracks: List<TrackEntity>) {
+        _waveSeedTracks.value = tracks.distinctBy { it.id.takeIf { id -> id > 0 } ?: it.uri.hashCode().toLong() }.take(5)
+        waveBatchIndex = 0
+        loadWaveRecommendations()
+    }
+
+    fun clearWaveSeedTracks() {
+        _waveSeedTracks.value = emptyList()
+        waveBatchIndex = 0
+        loadWaveRecommendations()
+    }
+
+    fun startWaveFromTrack(track: TrackEntity) {
+        _waveSeedTracks.value = listOf(track)
+        waveBatchIndex = 0
+        playMyWave()
+    }
+
     fun playMyWave() {
         val tracks = allTracks.value
+        val seeds = _waveSeedTracks.value
         if (_isOnline.value) {
             val wState = prefs.state.value
-            viewModelScope.launch {
-                _messages.tryEmit("Подбираю вашу волну...")
-                val recs = runCatching {
+            waveLaunchJob?.cancel()
+            waveBatchIndex = 0
+            waveSessionKeys.clear()
+            isMyWaveSessionActive = false
+            waveLaunchJob = viewModelScope.launch {
+                _messages.tryEmit(
+                    if (seeds.isNotEmpty()) "Подбираю волну по выбранным трекам..."
+                    else "Подбираю вашу бесконечную волну..."
+                )
+                val history = loadPersistedWaveHistory().toSet()
+                var exclude = history + waveSessionKeys
+                var recs = runCatching {
                     repository.fetchOnlineWaveRecommendations(
                         tracks = tracks,
                         mood = wState.waveMood,
                         character = wState.waveCharacter,
-                        language = wState.waveLanguage
+                        language = wState.waveLanguage,
+                        seedTracks = seeds,
+                        excludeKeys = exclude,
+                        batchIndex = waveBatchIndex
                     )
                 }.getOrDefault(emptyList())
+
+                if (recs.isEmpty() && history.isNotEmpty()) {
+                    resetHalfWaveHistory()
+                    exclude = loadPersistedWaveHistory().toSet()
+                    recs = runCatching {
+                        repository.fetchOnlineWaveRecommendations(
+                            tracks = tracks,
+                            mood = wState.waveMood,
+                            character = wState.waveCharacter,
+                            language = wState.waveLanguage,
+                            seedTracks = seeds,
+                            excludeKeys = exclude,
+                            batchIndex = ++waveBatchIndex
+                        )
+                    }.getOrDefault(emptyList())
+                }
+
                 if (recs.isNotEmpty()) {
                     _waveRecommendations.value = recs
-                    val resolvedTracks = recs.take(10).map { item ->
-                        async {
-                            val streamUrl = repository.resolveStreamUrl(item).getOrNull()
-                            if (!streamUrl.isNullOrBlank()) {
-                                TrackEntity(
-                                    id = 0L,
-                                    title = item.title,
-                                    artist = item.artist,
-                                    album = item.album,
-                                    durationMs = item.durationMs,
-                                    uri = streamUrl,
-                                    artworkUri = item.thumbnailUrl,
-                                    remoteId = item.videoId
-                                )
-                            } else null
-                        }
-                    }.awaitAll().filterNotNull()
+                    val startedTracks = mutableListOf<TrackEntity>()
+                    val historyPairs = mutableListOf<Pair<String, String>>()
+                    var queueStarted = false
 
-                    if (resolvedTracks.isNotEmpty()) {
-                        playerController.playQueue(resolvedTracks, 0)
-                        _messages.tryEmit("Моя волна: ${resolvedTracks.size} новых треков по вашему вкусу")
+                    for (chunk in recs.take(16).chunked(4)) {
+                        val resolved = chunk.map { item ->
+                            async {
+                                val streamUrl = runCatching { repository.resolveStreamUrl(item).getOrNull() }.getOrNull()
+                                if (!streamUrl.isNullOrBlank()) {
+                                    Triple(
+                                        item,
+                                        WaveFilterPolicy.canonicalKey(item.artist, item.title),
+                                        TrackEntity(
+                                            id = 0L,
+                                            title = item.title,
+                                            artist = item.artist,
+                                            album = item.album,
+                                            durationMs = item.durationMs,
+                                            uri = streamUrl,
+                                            artworkUri = item.thumbnailUrl,
+                                            remoteId = item.videoId
+                                        )
+                                    )
+                                } else null
+                            }
+                        }.awaitAll().filterNotNull()
+
+                        if (resolved.isEmpty()) continue
+                        resolved.forEach { (item, key, entity) ->
+                            historyPairs.add(item.videoId to key)
+                            if (!queueStarted) {
+                                startedTracks.add(entity)
+                            } else {
+                                playerController.addToQueue(entity)
+                            }
+                        }
+                        if (!queueStarted && startedTracks.size >= 2) {
+                            playerController.ensureNotRepeatOne()
+                            playerController.playQueue(startedTracks.toList(), 0)
+                            isMyWaveSessionActive = true
+                            queueStarted = true
+                            _messages.tryEmit("Моя волна запущена • новые треки будут добавляться автоматически")
+                        }
+                    }
+
+                    if (!queueStarted && startedTracks.isNotEmpty()) {
+                        playerController.ensureNotRepeatOne()
+                        playerController.playQueue(startedTracks.toList(), 0)
+                        isMyWaveSessionActive = true
+                        queueStarted = true
+                        _messages.tryEmit("Моя волна запущена")
+                    }
+
+                    if (queueStarted) {
+                        recordWaveHistory(historyPairs)
+                        waveBatchIndex++
+                        if (playerController.uiState.value.queue.size <= 4) {
+                            extendMyWaveQueue()
+                        }
                         return@launch
                     }
                 }
+
                 // Fallback to offline smart wave if online resolution returned nothing
                 if (tracks.isNotEmpty()) {
                     val wave = repository.generateSmartWave(
@@ -723,6 +867,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         character = wState.waveCharacter,
                         language = wState.waveLanguage
                     )
+                    playerController.ensureNotRepeatOne()
                     playerController.playQueue(wave, 0)
                     _messages.tryEmit("Моя волна (офлайн): ${wave.size} треков")
                 } else {
@@ -741,21 +886,104 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 character = wState.waveCharacter,
                 language = wState.waveLanguage
             )
+            playerController.ensureNotRepeatOne()
             playerController.playQueue(wave, 0)
             _messages.tryEmit("Моя волна (офлайн): ${wave.size} треков по вашему вкусу")
+        }
+    }
+
+    private fun extendMyWaveQueue() {
+        if (isExtendingWave || !isMyWaveSessionActive || !_isOnline.value) return
+        isExtendingWave = true
+        val tracks = allTracks.value
+        val seeds = _waveSeedTracks.value
+        val wState = prefs.state.value
+        viewModelScope.launch {
+            try {
+                val history = loadPersistedWaveHistory().toSet()
+                var exclude = history + waveSessionKeys
+                var recs = runCatching {
+                    repository.fetchOnlineWaveRecommendations(
+                        tracks = tracks,
+                        mood = wState.waveMood,
+                        character = wState.waveCharacter,
+                        language = wState.waveLanguage,
+                        seedTracks = seeds,
+                        excludeKeys = exclude,
+                        batchIndex = waveBatchIndex++
+                    )
+                }.getOrDefault(emptyList())
+
+                if (recs.isEmpty() && history.isNotEmpty()) {
+                    resetHalfWaveHistory()
+                    exclude = loadPersistedWaveHistory().toSet() + waveSessionKeys
+                    recs = runCatching {
+                        repository.fetchOnlineWaveRecommendations(
+                            tracks = tracks,
+                            mood = wState.waveMood,
+                            character = wState.waveCharacter,
+                            language = wState.waveLanguage,
+                            seedTracks = seeds,
+                            excludeKeys = exclude,
+                            batchIndex = waveBatchIndex++
+                        )
+                    }.getOrDefault(emptyList())
+                }
+
+                val historyPairs = mutableListOf<Pair<String, String>>()
+                val resolved = recs.take(10).map { item ->
+                    async {
+                        val url = runCatching { repository.resolveStreamUrl(item).getOrNull() }.getOrNull()
+                        if (!url.isNullOrBlank()) {
+                            Triple(
+                                item,
+                                WaveFilterPolicy.canonicalKey(item.artist, item.title),
+                                TrackEntity(
+                                    id = 0L,
+                                    title = item.title,
+                                    artist = item.artist,
+                                    album = item.album,
+                                    durationMs = item.durationMs,
+                                    uri = url,
+                                    artworkUri = item.thumbnailUrl,
+                                    remoteId = item.videoId
+                                )
+                            )
+                        } else null
+                    }
+                }.awaitAll().filterNotNull()
+
+                if (isMyWaveSessionActive) {
+                    resolved.forEach { (item, key, entity) ->
+                        playerController.addToQueue(entity)
+                        historyPairs.add(item.videoId to key)
+                    }
+                    recordWaveHistory(historyPairs)
+                    if (recs.isNotEmpty()) {
+                        _waveRecommendations.value = recs
+                    }
+                }
+            } finally {
+                isExtendingWave = false
+            }
         }
     }
 
     fun loadWaveRecommendations() {
         if (!_isOnline.value) return
         val wState = prefs.state.value
+        val seeds = _waveSeedTracks.value
+        val exclude = loadPersistedWaveHistory().toSet() + waveSessionKeys
         viewModelScope.launch {
             val recs = runCatching {
                 repository.fetchOnlineWaveRecommendations(
                     tracks = allTracks.value,
                     mood = wState.waveMood,
                     character = wState.waveCharacter,
-                    language = wState.waveLanguage
+                    language = wState.waveLanguage,
+                    seedTracks = seeds,
+                    excludeKeys = exclude,
+                    batchIndex = waveBatchIndex
                 )
             }.getOrDefault(emptyList())
             _waveRecommendations.value = recs
@@ -801,6 +1029,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playChartTrack(item: AggregatedChartTrack) {
+        isMyWaveSessionActive = false
         viewModelScope.launch {
             // 1. Check offline library first
             val local = allTracks.value.firstOrNull {
@@ -1023,6 +1252,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playOnlineTrack(item: OnlineTrackResult) {
+        isMyWaveSessionActive = false
         viewModelScope.launch {
             // 1. Offline library track match
             val local = allTracks.value.firstOrNull {
@@ -1597,6 +1827,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun smartShufflePlay(tracks: List<TrackEntity>) {
+        isMyWaveSessionActive = false
         playerController.smartShufflePlay(tracks)
     }
 

@@ -97,7 +97,8 @@ enum class VisualizerColorMode(val label: String) {
     ACCENT("Акцент"),
     COVER("Обложка"),
     GRADIENT("Градиент"),
-    WHITE("Белый")
+    WHITE("Белый"),
+    CUSTOM("Свой цвет")
 }
 
 data class VisualizerStudioConfig(
@@ -199,6 +200,24 @@ object VisualizerStudioPresets {
             isBuiltIn = true
         ),
         VisualizerStudioPreset(
+            id = "bi_vibemusic",
+            name = "VibeMusic",
+            config = VisualizerStudioConfig(
+                mode = VisualizerStudioMode.MIRRORED_BARS,
+                barCount = 36,
+                sensitivity = 1.3f,
+                smoothing = 0.55f,
+                thicknessDp = 3.2f,
+                cornerRadiusDp = 4.0f,
+                opacity = 0.94f,
+                bassBoost = 1.0f,
+                colorMode = VisualizerColorMode.GRADIENT,
+                primaryHex = 0xFF1ED760,
+                secondaryHex = 0xFF38BDF8
+            ),
+            isBuiltIn = true
+        ),
+        VisualizerStudioPreset(
             id = "bi_soundcloud",
             name = "SoundCloud",
             config = VisualizerStudioConfig(
@@ -210,9 +229,81 @@ object VisualizerStudioPresets {
                 cornerRadiusDp = 2.0f,
                 opacity = 0.95f,
                 bassBoost = 1.0f,
-                colorMode = VisualizerColorMode.ACCENT,
+                colorMode = VisualizerColorMode.CUSTOM,
                 primaryHex = 0xFFFF5500,
                 secondaryHex = 0xFFFF9A3C
+            ),
+            isBuiltIn = true
+        ),
+        VisualizerStudioPreset(
+            id = "bi_spotify",
+            name = "Spotify",
+            config = VisualizerStudioConfig(
+                mode = VisualizerStudioMode.BARS,
+                barCount = 32,
+                sensitivity = 1.25f,
+                smoothing = 0.55f,
+                thicknessDp = 3.4f,
+                cornerRadiusDp = 3.0f,
+                opacity = 0.94f,
+                bassBoost = 0.95f,
+                colorMode = VisualizerColorMode.CUSTOM,
+                primaryHex = 0xFF1DB954,
+                secondaryHex = 0xFF1ED760
+            ),
+            isBuiltIn = true
+        ),
+        VisualizerStudioPreset(
+            id = "bi_yandex",
+            name = "Яндекс Музыка",
+            config = VisualizerStudioConfig(
+                mode = VisualizerStudioMode.GLOW_PULSE,
+                barCount = 28,
+                sensitivity = 1.45f,
+                smoothing = 0.60f,
+                thicknessDp = 3.8f,
+                cornerRadiusDp = 6.0f,
+                opacity = 0.92f,
+                bassBoost = 1.4f,
+                colorMode = VisualizerColorMode.GRADIENT,
+                primaryHex = 0xFFFFCC00,
+                secondaryHex = 0xFFFF7A00
+            ),
+            isBuiltIn = true
+        ),
+        VisualizerStudioPreset(
+            id = "bi_apple",
+            name = "Apple Music",
+            config = VisualizerStudioConfig(
+                mode = VisualizerStudioMode.SMOOTH_WAVE,
+                barCount = 44,
+                sensitivity = 1.3f,
+                smoothing = 0.68f,
+                thicknessDp = 3.0f,
+                cornerRadiusDp = 3.0f,
+                opacity = 0.95f,
+                bassBoost = 0.85f,
+                colorMode = VisualizerColorMode.GRADIENT,
+                primaryHex = 0xFFFA243C,
+                secondaryHex = 0xFFFF6B81
+            ),
+            isBuiltIn = true
+        ),
+        VisualizerStudioPreset(
+            id = "bi_deezer",
+            name = "Deezer",
+            config = VisualizerStudioConfig(
+                mode = VisualizerStudioMode.BARS,
+                barCount = 40,
+                sensitivity = 1.35f,
+                smoothing = 0.52f,
+                thicknessDp = 2.8f,
+                cornerRadiusDp = 3.0f,
+                opacity = 0.94f,
+                bassBoost = 1.05f,
+                colorMode = VisualizerColorMode.GRADIENT,
+                primaryHex = 0xFFA238FF,
+                secondaryHex = 0xFFEC4899
             ),
             isBuiltIn = true
         ),
@@ -449,44 +540,50 @@ fun VisualizerStudioCanvas(
     accentColor: Color,
     coverColor: Color = accentColor,
     previewAnimate: Boolean = false,
+    isPlaying: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "visPreview")
-    val previewPhase = if (previewAnimate) {
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
-            label = "visPreviewPhase"
-        )
-    } else null
+    val shouldAnimate = previewAnimate || isPlaying
+    val transition = if (shouldAnimate) rememberInfiniteTransition(label = "visPreview") else null
+    val animPhase = transition?.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
+        label = "visPreviewPhase"
+    )
 
     Canvas(modifier = modifier) {
         if (config.mode == VisualizerStudioMode.OFF) return@Canvas
         val raw = barsState.value
+        val rawHasSignal = raw.isNotEmpty() && raw.any { it > 0.08f }
         val count = config.barCount.coerceIn(12, 64)
-        val phase = previewPhase?.value ?: 0f
+        val phase = animPhase?.value ?: 0f
 
         val baseColor = when (config.colorMode) {
             VisualizerColorMode.ACCENT -> accentColor
             VisualizerColorMode.COVER -> coverColor
-            VisualizerColorMode.GRADIENT -> Color(config.primaryHex)
+            VisualizerColorMode.GRADIENT, VisualizerColorMode.CUSTOM -> Color(config.primaryHex)
             VisualizerColorMode.WHITE -> Color.White
         }
         val secondColor = when (config.colorMode) {
             VisualizerColorMode.GRADIENT -> Color(config.secondaryHex)
             VisualizerColorMode.COVER -> accentColor
+            VisualizerColorMode.CUSTOM -> Color(config.primaryHex).copy(alpha = (config.opacity * 0.45f).coerceIn(0.15f, 1f))
             else -> baseColor.copy(alpha = (config.opacity * 0.45f).coerceIn(0.15f, 1f))
         }
         val alpha = config.opacity.coerceIn(0.18f, 1f)
 
         val amps = FloatArray(count) { i ->
-            val src = if (previewAnimate || raw.isEmpty()) {
-                val t = i.toFloat() / count
-                0.22f + 0.58f * abs(sin(t * PI * 3.0 + phase)).toFloat() * (0.65f + 0.35f * cos(t * PI * 5.0 - phase * 1.4f).toFloat())
-            } else {
-                val mapped = (i.toFloat() / count * raw.size).toInt().coerceIn(0, raw.lastIndex)
-                raw[mapped]
+            val src = when {
+                previewAnimate || (isPlaying && !rawHasSignal) -> {
+                    val t = i.toFloat() / count
+                    0.22f + 0.58f * abs(sin(t * PI * 3.0 + phase)).toFloat() * (0.65f + 0.35f * cos(t * PI * 5.0 - phase * 1.4f).toFloat())
+                }
+                !isPlaying && !rawHasSignal -> 0.10f
+                else -> {
+                    val mapped = (i.toFloat() / count * raw.size).toInt().coerceIn(0, raw.lastIndex)
+                    raw[mapped]
+                }
             }
             val isBass = i < (count * 0.22f).coerceAtLeast(2f)
             val bassFactor = if (isBass) (1f + config.bassBoost * 0.35f) else 1f
@@ -717,15 +814,20 @@ fun VisualizerStudioCard(
         }
 
         // Presets strip (built-in + user)
+        Text("Пресеты", style = MaterialTheme.typography.labelMedium)
         val allPresets = VisualizerStudioPresets.builtIns + userPresets
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             allPresets.forEach { preset ->
+                val colorMatches = if (preset.config.colorMode == VisualizerColorMode.CUSTOM || preset.config.colorMode == VisualizerColorMode.GRADIENT) {
+                    preset.config.primaryHex == config.primaryHex
+                } else true
                 val active = preset.config.mode == config.mode &&
                     preset.config.barCount == config.barCount &&
                     preset.config.colorMode == config.colorMode &&
+                    colorMatches &&
                     abs(preset.config.sensitivity - config.sensitivity) < 0.05f
                 FilterChip(
                     selected = active,
@@ -817,6 +919,78 @@ fun VisualizerStudioCard(
                             selectedLabelColor = Color.Black
                         )
                     )
+                }
+            }
+
+            if (config.colorMode == VisualizerColorMode.CUSTOM || config.colorMode == VisualizerColorMode.GRADIENT) {
+                var editingSecondary by remember { mutableStateOf(false) }
+                val activeTargetSecondary = config.colorMode == VisualizerColorMode.GRADIENT && editingSecondary
+                if (config.colorMode == VisualizerColorMode.GRADIENT) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !editingSecondary,
+                            onClick = { editingSecondary = false },
+                            label = { Text("Основной цвет", fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accentColor, selectedLabelColor = Color.Black)
+                        )
+                        FilterChip(
+                            selected = editingSecondary,
+                            onClick = { editingSecondary = true },
+                            label = { Text("Второй цвет", fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accentColor, selectedLabelColor = Color.Black)
+                        )
+                    }
+                }
+                val currentHex = if (activeTargetSecondary) config.secondaryHex else config.primaryHex
+                val setHex: (Long) -> Unit = { hex ->
+                    if (activeTargetSecondary) {
+                        onConfigChange(config.copy(secondaryHex = hex))
+                    } else {
+                        onConfigChange(config.copy(primaryHex = hex))
+                    }
+                }
+                val swatches = remember {
+                    listOf(
+                        0xFF1ED760L, 0xFFFF5500L, 0xFFFFCC00L, 0xFFFA243CL,
+                        0xFFA238FFL, 0xFF38BDF8L, 0xFFEC4899L, 0xFFFFFFFFL,
+                        0xFFF97316L, 0xFF22C55EL, 0xFF6366F1L, 0xFFF43F5EL
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    swatches.forEach { hex ->
+                        val selected = (currentHex and 0xFFFFFFL) == (hex and 0xFFFFFFL)
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(Color(hex))
+                                .border(
+                                    width = if (selected) 2.5.dp else 1.dp,
+                                    color = if (selected) Color.White else Color.White.copy(alpha = 0.25f),
+                                    shape = CircleShape
+                                )
+                                .clickable { setHex(hex) }
+                        )
+                    }
+                }
+                val r = ((currentHex shr 16) and 0xFF).toInt()
+                val g = ((currentHex shr 8) and 0xFF).toInt()
+                val b = (currentHex and 0xFF).toInt()
+                val makeHex: (Int, Int, Int) -> Long = { nr, ng, nb ->
+                    (0xFFL shl 24) or ((nr.coerceIn(0, 255).toLong()) shl 16) or ((ng.coerceIn(0, 255).toLong()) shl 8) or nb.coerceIn(0, 255).toLong()
+                }
+                StudioSlider("R", "$r", r.toFloat(), 0f..255f, Color(0xFFFF5A5F)) {
+                    setHex(makeHex(it.roundToInt(), g, b))
+                }
+                StudioSlider("G", "$g", g.toFloat(), 0f..255f, Color(0xFF22C55E)) {
+                    setHex(makeHex(r, it.roundToInt(), b))
+                }
+                StudioSlider("B", "$b", b.toFloat(), 0f..255f, Color(0xFF38BDF8)) {
+                    setHex(makeHex(r, g, it.roundToInt()))
                 }
             }
 

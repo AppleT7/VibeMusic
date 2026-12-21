@@ -100,18 +100,20 @@ object HudElements {
     const val CAR_MODE_BTN = "CAR_MODE_BTN"
     const val RADIO_BTN = "RADIO_BTN"
     const val QUALITY_BADGE = "QUALITY_BADGE"
+    const val VOLUME_SLIDER = "VOLUME_SLIDER"
 
     val allIds: List<String> = listOf(
         VISUALIZER_RING, VISUALIZER_BAR,
         ARTWORK, VINYL_DISC, TITLE_ARTIST, FAVORITE_BTN, OUTPUT_BTN, SEEKBAR, TIME_PILL, QUALITY_BADGE,
         SHUFFLE_BTN, PREV_BTN, PLAY_PAUSE, NEXT_BTN, REPEAT_BTN,
+        VOLUME_SLIDER,
         LYRICS_PILL, LYRICS_CARD, EQ_BTN, SPEED_BTN, TIMER_BTN,
         QUEUE_BTN, PLAYLIST_BTN, DOWNLOAD_BTN, AMBIENT_BTN, CAR_MODE_BTN, RADIO_BTN, SHARE_BTN
     )
 
     val categories: List<Pair<String, List<String>>> = listOf(
         "Основа" to listOf(ARTWORK, VINYL_DISC, TITLE_ARTIST, SEEKBAR, TIME_PILL, QUALITY_BADGE),
-        "Управление" to listOf(PLAY_PAUSE, PREV_BTN, NEXT_BTN, SHUFFLE_BTN, REPEAT_BTN, FAVORITE_BTN),
+        "Управление" to listOf(PLAY_PAUSE, PREV_BTN, NEXT_BTN, SHUFFLE_BTN, REPEAT_BTN, FAVORITE_BTN, VOLUME_SLIDER),
         "Функции" to listOf(
             LYRICS_PILL, LYRICS_CARD, EQ_BTN, SPEED_BTN, TIMER_BTN,
             QUEUE_BTN, PLAYLIST_BTN, DOWNLOAD_BTN, OUTPUT_BTN,
@@ -146,26 +148,28 @@ object HudElements {
         CAR_MODE_BTN to "За рулём",
         RADIO_BTN to "Радио",
         SHARE_BTN to "Поделиться",
+        VOLUME_SLIDER to "Громкость",
         VISUALIZER_RING to "Кольцо визуализатора",
         VISUALIZER_BAR to "Спектр визуализатора"
     )
 
     val defaultLayouts: Map<String, HudElementLayout> = mapOf(
-        VISUALIZER_RING to HudElementLayout(0.5f, 0.27f, 1f, 0.9f, true),
-        VISUALIZER_BAR to HudElementLayout(0.5f, 0.78f, 1f, 0.85f, false),
-        ARTWORK to HudElementLayout(0.5f, 0.27f, 1f),
-        VINYL_DISC to HudElementLayout(0.5f, 0.27f, 1f, 1f, false),
-        TITLE_ARTIST to HudElementLayout(0.5f, 0.405f, 1f),
-        FAVORITE_BTN to HudElementLayout(0.86f, 0.27f, 1f),
-        OUTPUT_BTN to HudElementLayout(0.14f, 0.27f, 1f),
-        SEEKBAR to HudElementLayout(0.5f, 0.495f, 1f),
-        TIME_PILL to HudElementLayout(0.5f, 0.45f, 1f, 0.92f, false),
+        VISUALIZER_RING to HudElementLayout(0.5f, 0.255f, 1f, 0.9f, true),
+        VISUALIZER_BAR to HudElementLayout(0.5f, 0.80f, 1f, 0.85f, false),
+        ARTWORK to HudElementLayout(0.5f, 0.255f, 1f),
+        VINYL_DISC to HudElementLayout(0.5f, 0.255f, 1f, 1f, false),
+        TITLE_ARTIST to HudElementLayout(0.5f, 0.425f, 1f),
+        FAVORITE_BTN to HudElementLayout(0.86f, 0.255f, 1f),
+        OUTPUT_BTN to HudElementLayout(0.14f, 0.255f, 1f),
+        SEEKBAR to HudElementLayout(0.5f, 0.515f, 1f),
+        TIME_PILL to HudElementLayout(0.5f, 0.47f, 1f, 0.92f, false),
         QUALITY_BADGE to HudElementLayout(0.5f, 0.08f, 1f, 0.92f, false),
-        SHUFFLE_BTN to HudElementLayout(0.115f, 0.60f, 1f),
-        PREV_BTN to HudElementLayout(0.30f, 0.60f, 1f),
-        PLAY_PAUSE to HudElementLayout(0.5f, 0.60f, 1f),
-        NEXT_BTN to HudElementLayout(0.70f, 0.60f, 1f),
-        REPEAT_BTN to HudElementLayout(0.885f, 0.60f, 1f),
+        SHUFFLE_BTN to HudElementLayout(0.115f, 0.62f, 1f),
+        PREV_BTN to HudElementLayout(0.30f, 0.62f, 1f),
+        PLAY_PAUSE to HudElementLayout(0.5f, 0.62f, 1f),
+        NEXT_BTN to HudElementLayout(0.70f, 0.62f, 1f),
+        REPEAT_BTN to HudElementLayout(0.885f, 0.62f, 1f),
+        VOLUME_SLIDER to HudElementLayout(0.5f, 0.81f, 1f, 0.95f, false),
         LYRICS_PILL to HudElementLayout(0.20f, 0.80f, 1f, 1f, false),
         LYRICS_CARD to HudElementLayout(0.5f, 0.84f, 1f, 0.95f, false),
         EQ_BTN to HudElementLayout(0.35f, 0.88f, 1f, 1f, false),
@@ -177,7 +181,7 @@ object HudElements {
         AMBIENT_BTN to HudElementLayout(0.20f, 0.88f, 1f, 1f, false),
         CAR_MODE_BTN to HudElementLayout(0.80f, 0.88f, 1f, 1f, false),
         RADIO_BTN to HudElementLayout(0.80f, 0.72f, 1f, 1f, false),
-        SHARE_BTN to HudElementLayout(0.5f, 0.705f, 1f)
+        SHARE_BTN to HudElementLayout(0.5f, 0.725f, 1f)
     )
 
     val presets: List<HudPreset> = listOf(
@@ -287,10 +291,17 @@ object HudElements {
         visible = layout.visible
     )
 
+    fun isAllowedId(id: String): Boolean = id in allIds || id.startsWith("custom_")
+
     fun normalize(raw: Map<String, HudElementLayout>): Map<String, HudElementLayout> {
         val result = LinkedHashMap<String, HudElementLayout>()
         allIds.forEach { id ->
             result[id] = clamp(raw[id] ?: defaultLayouts.getValue(id))
+        }
+        raw.forEach { (id, layout) ->
+            if (id.startsWith("custom_")) {
+                result[id] = clamp(layout)
+            }
         }
         return result
     }
@@ -305,7 +316,7 @@ object HudElements {
         val obj = JSONObject()
         fun clean(v: Float): Double = ((v.coerceIn(-10f, 10f) * 10000f).roundToInt() / 10000f).toDouble()
         layouts.forEach { (id, layout) ->
-            if (id in allIds) {
+            if (isAllowedId(id)) {
                 val item = JSONObject()
                 item.put("x", clean(layout.xFraction))
                 item.put("y", clean(layout.yFraction))
@@ -327,8 +338,12 @@ object HudElements {
     fun parseJson(obj: JSONObject): Map<String, HudElementLayout> {
         val result = LinkedHashMap<String, HudElementLayout>()
         obj.keys().forEach { rawId ->
-            val id = rawId.uppercase()
-            if (id in allIds) {
+            val id = if (rawId.startsWith("custom_", ignoreCase = true)) {
+                "custom_" + rawId.substring(7)
+            } else {
+                rawId.uppercase()
+            }
+            if (isAllowedId(id)) {
                 val item = obj.optJSONObject(rawId) ?: return@forEach
                 val x = item.optDouble("x", item.optDouble("xFraction", 0.5)).toFloat()
                 val y = item.optDouble("y", item.optDouble("yFraction", 0.5)).toFloat()

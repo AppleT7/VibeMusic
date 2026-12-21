@@ -328,15 +328,19 @@ fun CustomHudPlayer(
     val visContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) {
         VisualizerStudioStore.ensureLoaded(visContext, prefs.visualizerStyle)
+        HudCustomButtonStore.ensureLoaded(visContext)
     }
     val studioVisConfig = VisualizerStudioStore.config.collectAsState()
+    val customWidgets = HudCustomButtonStore.widgets.collectAsState()
+    val isCurrentlyPlaying = playbackState.value.isPlaying
 
     BoxWithConstraints(modifier = modifier) {
         val maxW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val maxH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val renderIds = HudElements.allIds + customWidgets.value.map { it.id }
 
-        HudElements.allIds.forEach { id ->
-            val layout = hudLayouts[id] ?: HudElements.defaultLayouts.getValue(id)
+        renderIds.forEach { id ->
+            val layout = hudLayouts[id] ?: HudElements.defaultLayouts[id] ?: return@forEach
             if (layout.visible) {
                 val base = hudElementBaseSize(id)
                 val visualW = base.first * layout.scale
@@ -378,6 +382,7 @@ fun CustomHudPlayer(
                                     config = ringCfg,
                                     barsState = visualizerBars,
                                     accentColor = accent,
+                                    isPlaying = isCurrentlyPlaying,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
@@ -391,9 +396,15 @@ fun CustomHudPlayer(
                                     config = barCfg,
                                     barsState = visualizerBars,
                                     accentColor = accent,
+                                    isPlaying = isCurrentlyPlaying,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
+                            HudElements.VOLUME_SLIDER -> HudLiveVolumeSlider(
+                                accent = accent,
+                                vertical = false,
+                                interactive = true
+                            )
                             HudElements.ARTWORK -> ArtworkImage(
                                 artworkUri = track.artworkUri,
                                 contentDescription = track.title,
@@ -604,6 +615,59 @@ fun CustomHudPlayer(
                                     tint = SpotifyTextPrimary,
                                     modifier = Modifier.size(22.dp)
                                 )
+                            }
+                            else -> {
+                                val custom = customWidgets.value.firstOrNull { it.id == id }
+                                if (custom != null) {
+                                    val wColor = custom.colorHex?.let { Color(it) } ?: accent
+                                    val trigger: () -> Unit = {
+                                        when (custom.action) {
+                                            HudCustomAction.VOLUME_SLIDER -> Unit
+                                            HudCustomAction.VOLUME_UP -> adjustMediaVolume(visContext, 1)
+                                            HudCustomAction.VOLUME_DOWN -> adjustMediaVolume(visContext, -1)
+                                            HudCustomAction.SEEK_FWD_15 -> actions.onSeekTo((playbackState.value.positionMs + 15_000L).coerceAtMost(playbackState.value.durationMs.coerceAtLeast(0L)))
+                                            HudCustomAction.SEEK_BACK_15 -> actions.onSeekTo((playbackState.value.positionMs - 15_000L).coerceAtLeast(0L))
+                                            HudCustomAction.TOGGLE_FAVORITE -> actions.onToggleFavorite()
+                                            HudCustomAction.OPEN_EQUALIZER -> actions.onOpenEqualizer()
+                                            HudCustomAction.OPEN_LYRICS -> actions.onOpenLyrics()
+                                            HudCustomAction.OPEN_QUEUE -> actions.onOpenQueue()
+                                            HudCustomAction.OPEN_TIMER -> actions.onOpenSleepTimer()
+                                            HudCustomAction.OPEN_AUDIO_OUTPUT -> actions.onOpenAudioOutput()
+                                            HudCustomAction.START_MY_WAVE -> actions.onStartRadio()
+                                            HudCustomAction.DOWNLOAD_TRACK -> actions.onDownload()
+                                            HudCustomAction.SHARE_TRACK -> actions.onOpenShare()
+                                            HudCustomAction.CYCLE_SPEED -> actions.onOpenSpeed()
+                                            HudCustomAction.OPEN_CAR_MODE -> actions.onOpenCarMode()
+                                            HudCustomAction.OPEN_AMBIENT -> actions.onOpenAmbient()
+                                        }
+                                    }
+                                    when (custom.style) {
+                                        HudCustomWidgetStyle.SLIDER_H -> HudLiveVolumeSlider(accent = wColor, vertical = false, interactive = true)
+                                        HudCustomWidgetStyle.SLIDER_V -> HudLiveVolumeSlider(accent = wColor, vertical = true, interactive = true)
+                                        HudCustomWidgetStyle.PILL -> HudPill(
+                                            label = custom.label,
+                                            accent = wColor,
+                                            icon = hudCustomIconForKey(custom.iconKey),
+                                            onClick = trigger
+                                        )
+                                        HudCustomWidgetStyle.CIRCLE -> Box(
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.White.copy(alpha = 0.12f))
+                                                .border(1.dp, wColor.copy(alpha = 0.55f), CircleShape)
+                                                .clickable(onClick = trigger),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = hudCustomIconForKey(custom.iconKey),
+                                                contentDescription = custom.label,
+                                                tint = wColor,
+                                                modifier = Modifier.size(21.dp)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -914,7 +978,7 @@ private fun HudPlayPauseButton(
     val playing = playbackState.value.isPlaying
     Box(
         modifier = Modifier
-            .fillMaxSize()
+            .size(62.dp)
             .shadow(14.dp, CircleShape)
             .clip(CircleShape)
             .background(accent)
@@ -925,7 +989,7 @@ private fun HudPlayPauseButton(
             imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
             contentDescription = "Play/Pause",
             tint = Color.Black,
-            modifier = Modifier.size(32.dp)
+            modifier = Modifier.size(30.dp)
         )
     }
 }

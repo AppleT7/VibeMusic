@@ -73,4 +73,23 @@ class VisualizerStudioTest {
         assertEquals(VisualizerStudioMode.SMOOTH_WAVE, VisualizerStudioConfig.fromLegacy(VisualizerStyle.WAVE).mode)
         assertEquals(VisualizerStudioMode.RING, VisualizerStudioConfig.fromLegacy(VisualizerStyle.RING).mode)
     }
+
+    @Test
+    fun customColorModeRoundtripAndAllPlatformPresetsExist() {
+        val cfg = VisualizerStudioConfig(
+            mode = VisualizerStudioMode.BARS,
+            colorMode = VisualizerColorMode.CUSTOM,
+            primaryHex = 0xFFFF5500,
+            secondaryHex = 0xFFFA243C
+        )
+        val decoded = VisualizerStudioConfig.decode(cfg.encode())
+        assertNotNull(decoded)
+        assertEquals(VisualizerColorMode.CUSTOM, decoded!!.colorMode)
+        assertEquals(0xFFFF5500, decoded.primaryHex)
+
+        val names = VisualizerStudioPresets.builtIns.map { it.name }.toSet()
+        listOf("VibeMusic", "SoundCloud", "Spotify", "Яндекс Музыка", "Apple Music", "Deezer").forEach { required ->
+            assertTrue("Missing built-in preset: $required", required in names)
+        }
+    }
 }

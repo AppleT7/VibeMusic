@@ -561,6 +561,14 @@ class PlayerController(
         }
     }
 
+    fun ensureNotRepeatOne() {
+        val mc = controller ?: return
+        if (mc.repeatMode == Player.REPEAT_MODE_ONE) {
+            mc.repeatMode = Player.REPEAT_MODE_OFF
+            syncFromPlayer(mc)
+        }
+    }
+
     fun skipToQueueIndex(index: Int) {
         val mc = controller ?: return
         if (index in 0 until mc.mediaItemCount) {
