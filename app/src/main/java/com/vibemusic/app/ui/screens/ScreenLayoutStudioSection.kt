@@ -13,6 +13,8 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.vibemusic.app.data.prefs.LayoutDensity
 import com.vibemusic.app.data.prefs.LayoutAction
+import com.vibemusic.app.data.prefs.LayoutActionCommand
 import com.vibemusic.app.data.prefs.AppStylePreset
 import com.vibemusic.app.data.prefs.LayoutCardStyle
 import com.vibemusic.app.data.prefs.LayoutHeaderStyle
@@ -49,6 +52,8 @@ fun ScreenLayoutStudioSection(onApplyStylePreset: (AppStylePreset) -> Unit = {})
     val config by store.config.collectAsState()
     var selectedScreen by remember { mutableStateOf(LayoutScreen.HOME) }
     var newActionTitle by remember { mutableStateOf("") }
+    var selectedActionCommand by remember { mutableStateOf(LayoutActionCommand.TOGGLE_FAVORITE) }
+    var showActionCommandMenu by remember { mutableStateOf(false) }
     fun update(next: ScreenLayoutConfig) {
         store.save(next.normalized())
     }
@@ -147,18 +152,49 @@ fun ScreenLayoutStudioSection(onApplyStylePreset: (AppStylePreset) -> Unit = {})
                     singleLine = true,
                     label = { Text("Название кнопки") }
                 )
-                Button(
-                    enabled = newActionTitle.isNotBlank() && config.actions.size < 12,
-                    onClick = {
-                        val id = "custom_" + java.util.UUID.randomUUID().toString().take(8)
-                        update(config.copy(presetId = "custom", actions = config.actions + LayoutAction(id, newActionTitle.trim(), "star")))
-                        newActionTitle = ""
+                Box {
+                    OutlinedButton(onClick = { showActionCommandMenu = true }) {
+                        Text(selectedActionCommand.title.take(18))
                     }
-                ) { Text("Добавить") }
+                    DropdownMenu(
+                        expanded = showActionCommandMenu,
+                        onDismissRequest = { showActionCommandMenu = false }
+                    ) {
+                        LayoutActionCommand.values().forEach { command ->
+                            DropdownMenuItem(
+                                text = { Text(command.title) },
+                                onClick = {
+                                    selectedActionCommand = command
+                                    showActionCommandMenu = false
+                                }
+                            )
+                        }
+                    }
+                }
             }
+            Button(
+                enabled = newActionTitle.isNotBlank() && config.actions.size < 12,
+                onClick = {
+                    val id = "custom_" + java.util.UUID.randomUUID().toString().take(8)
+                    update(config.copy(
+                        presetId = "custom",
+                        actions = config.actions + LayoutAction(
+                            id = id,
+                            title = newActionTitle.trim(),
+                            icon = selectedActionCommand.icon,
+                            command = selectedActionCommand
+                        )
+                    ))
+                    newActionTitle = ""
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Добавить кнопку") }
             config.actions.forEach { action ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(action.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Column(Modifier.weight(1f)) {
+                        Text(action.title, style = MaterialTheme.typography.bodyMedium)
+                        Text(action.command.title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Switch(
                         checked = action.enabled,
                         onCheckedChange = { enabled ->
