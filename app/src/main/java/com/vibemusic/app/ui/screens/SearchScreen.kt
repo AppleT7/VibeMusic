@@ -202,7 +202,7 @@ fun SearchScreen(
             Spacer(Modifier.height(12.dp))
 
             val activeQuery = if (searchOnlineMode) onlineQuery else localQuery
-            OutlinedTextField(
+            if (layoutConfig.isSectionVisible("search_field")) OutlinedTextField(
                 value = activeQuery,
                 onValueChange = {
                     if (searchOnlineMode) onOnlineQueryChange(it) else localQuery = it
