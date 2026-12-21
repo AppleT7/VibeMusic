@@ -117,26 +117,17 @@ class TrackDownloader(
 
             // 2. Fast direct YouTube Innertube stream (IOS_PRODUCER -> direct m4a, no Python/yt-dlp boot!)
             if (downloadedFile == null && !track.videoId.startsWith("sc_")) {
-                val fallbackFile = File(musicDir, "${safeName}_${track.videoId}.m4a")
-
-                suspend fun tryDirectStreams(streams: List<ResolvedVideoStream>) {
-                    for (stream in streams) {
-                        runCatching {
-                            downloadStreamDirect(stream.url, fallbackFile, stream.userAgent, onProgress)
-                        }
-                        if (fallbackFile.exists() && fallbackFile.length() > 0) {
-                            downloadedFile = fallbackFile
-                            return
-                        }
-                        runCatching { fallbackFile.delete() }
+                val streams = resolveYouTubeStreamsForTrack(track, maxStreams = 2)
+                for (stream in streams) {
+                    val fallbackFile = File(musicDir, "${safeName}_${track.videoId}.m4a")
+                    runCatching {
+                        downloadStreamDirect(stream.url, fallbackFile, stream.userAgent, onProgress)
                     }
-                }
-
-                tryDirectStreams(resolveYouTubeStreamsForTrack(track, maxStreams = 2))
-                // Signed googlevideo URLs can become invalid before their cache TTL. On a
-                // failed transfer, discard the cached candidate and resolve once more.
-                if (downloadedFile == null && isYouTubeVideoId(track.videoId)) {
-                    tryDirectStreams(resolveYouTubeStreamsForTrack(track, maxStreams = 2, forceRefresh = true))
+                    if (fallbackFile.exists() && fallbackFile.length() > 0) {
+                        downloadedFile = fallbackFile
+                        break
+                    }
+                    runCatching { fallbackFile.delete() }
                 }
             }
 
@@ -281,12 +272,11 @@ class TrackDownloader(
 
     private suspend fun resolveYouTubeStreamsForTrack(
         track: OnlineTrackResult,
-        maxStreams: Int,
-        forceRefresh: Boolean = false
+        maxStreams: Int
     ): List<ResolvedVideoStream> {
         if (track.videoId.startsWith("sc_")) return emptyList()
         if (isYouTubeVideoId(track.videoId)) {
-            val primary = searchClient.resolvePlayableAudioStreams(track.videoId, maxStreams, forceRefresh)
+            val primary = searchClient.resolvePlayableAudioStreams(track.videoId, maxStreams)
             if (primary.isNotEmpty()) return primary
             val query = "${track.artist} - ${track.title}".trim()
             if (query.isNotBlank()) {
@@ -294,7 +284,7 @@ class TrackDownloader(
                     .filter { isYouTubeVideoId(it.videoId) && it.videoId != track.videoId }
                     .take(2)
                 for (alt in alternates) {
-                    val resolved = searchClient.resolvePlayableAudioStreams(alt.videoId, 1, forceRefresh)
+                    val resolved = searchClient.resolvePlayableAudioStreams(alt.videoId, 1)
                     if (resolved.isNotEmpty()) return resolved
                 }
             }
@@ -307,7 +297,7 @@ class TrackDownloader(
                 .filter { isYouTubeVideoId(it.videoId) }
                 .take(2)
             for (cand in matches) {
-                val resolved = searchClient.resolvePlayableAudioStreams(cand.videoId, maxStreams, forceRefresh)
+                val resolved = searchClient.resolvePlayableAudioStreams(cand.videoId, maxStreams)
                 if (resolved.isNotEmpty()) return resolved
             }
         }
@@ -635,8 +625,6 @@ class TrackDownloader(
             // response is treated as a capability miss and safely falls back to one GET.
             val ranged = downloadGoogleVideoInChunks(url, tmpFile, userAgent, onProgress)
             if (!ranged) {
-                // A failed chunk attempt may already have reported partial progress.
-                onProgress(0f)
                 runCatching { tmpFile.delete() }
                 val req = Request.Builder()
                     .url(url)
@@ -727,29 +715,18 @@ class TrackDownloader(
                                     resp.code, resp.header("Content-Range"), range, probe
                                 )
                             ) error("Range not supported or mismatched")
-                            val body = resp.body ?: error("Empty range body")
-                            val expected = range.endInclusive - range.start + 1L
-                            var received = 0L
-                            body.byteStream().use { input ->
-                                val bytes = ByteArray(16 * 1024)
-                                while (true) {
-                                    val count = input.read(bytes)
-                                    if (count < 0) break
-                                    if (count == 0) continue
-                                    received += count
-                                    if (received > expected) error("Range body exceeded requested length")
-                                    val buffer = java.nio.ByteBuffer.wrap(bytes, 0, count)
-                                    var position = range.start + received - count
-                                    while (buffer.hasRemaining()) {
-                                        val written = channel.write(buffer, position)
-                                        if (written <= 0) error("Unable to write range chunk")
-                                        position += written
-                                    }
-                                    val done = completedBytes.addAndGet(count.toLong())
-                                    onProgress((done.toFloat() / probe.toFloat()).coerceIn(0f, 1f))
-                                }
+                            val bytes = resp.body?.bytes() ?: error("Empty range body")
+                            val expected = (range.endInclusive - range.start + 1L).toInt()
+                            if (bytes.size != expected) error("Short range: ${bytes.size} / $expected")
+                            val buffer = java.nio.ByteBuffer.wrap(bytes)
+                            var position = range.start
+                            while (buffer.hasRemaining()) {
+                                val written = channel.write(buffer, position)
+                                if (written <= 0) error("Unable to write range chunk")
+                                position += written
                             }
-                            if (received != expected) error("Short range: $received / $expected bytes")
+                            val done = completedBytes.addAndGet(bytes.size.toLong())
+                            onProgress((done.toFloat() / probe.toFloat()).coerceIn(0f, 1f))
                         }
                     }
                 }.awaitAll()
