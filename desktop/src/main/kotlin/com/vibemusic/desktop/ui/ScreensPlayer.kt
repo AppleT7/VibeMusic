@@ -53,8 +53,8 @@ fun PlayerScreen(c: AppController, pal: VibePalette) {
 
         when (visualizer.placement) {
             StudioVisualizerPlacement.BELOW_COVER.name -> {
-                StudioVisualizerCanvas(visualizer, pal, state.isPlaying, Modifier.fillMaxWidth().height(visualizer.heightDp.dp), state.currentArtwork)
                 Artwork(source = state.currentArtwork, size = 248.dp, pal = pal, cornerRadius = 22.dp)
+                StudioVisualizerCanvas(visualizer, pal, state.isPlaying, Modifier.fillMaxWidth().height(visualizer.heightDp.dp), state.currentArtwork)
             }
             StudioVisualizerPlacement.BEHIND_COVER.name, StudioVisualizerPlacement.AROUND_COVER.name -> {
                 Box(Modifier.size(if (visualizer.placement == StudioVisualizerPlacement.AROUND_COVER.name) 300.dp else 276.dp), contentAlignment = Alignment.Center) {
