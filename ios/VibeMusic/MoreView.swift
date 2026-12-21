@@ -39,6 +39,7 @@ struct MoreView: View {
                     .buttonStyle(.plain)
                 }
                 supportRow
+                appUpdateCard
                 aboutCard
                 if store.isLoggedIn {
                     Button {
@@ -299,6 +300,80 @@ struct MoreView: View {
                 .foregroundColor(store.theme.mutedColor)
         }
         .padding(11)
+        .background(store.theme.cardColor)
+        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(store.theme.lineColor, lineWidth: 1))
+    }
+
+    private var appUpdateCard: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 8) {
+                Image(systemName: store.availableAppUpdate == nil ? "arrow.clockwise.circle" : "arrow.down.circle.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(store.theme.accentColor)
+                Text(store.availableAppUpdate == nil ? "Обновление приложения" : "Доступна новая версия")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(store.theme.textColor)
+                Spacer()
+                if store.isCheckingAppUpdate {
+                    ProgressView().tint(store.theme.accentColor)
+                }
+            }
+
+            if let update = store.availableAppUpdate {
+                Text("VibeMusic \(update.version)")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(store.theme.accentColor)
+                if !update.releaseNotes.isEmpty {
+                    Text(update.releaseNotes)
+                        .font(.system(size: 11))
+                        .foregroundColor(store.theme.mutedColor)
+                        .lineLimit(6)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Link(destination: update.releaseURL) {
+                    Label("Открыть страницу обновления", systemImage: "arrow.up.right.square")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(Color.black)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(store.theme.accentColor)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                Text("IPA для iOS сейчас без подписи. Обновление нужно установить через SideStore, AltStore или Sideloadly.")
+                    .font(.system(size: 10))
+                    .foregroundColor(store.theme.mutedColor)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Установлена версия \(AppConfig.appVersion)")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(store.theme.textColor)
+                        if let message = store.appUpdateCheckMessage {
+                            Text(message)
+                                .font(.system(size: 10))
+                                .foregroundColor(store.theme.mutedColor)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    Button {
+                        Task { await store.checkForAppUpdate(showResult: true) }
+                    } label: {
+                        Label("Проверить", systemImage: "arrow.clockwise")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(Color.black)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .background(store.theme.accentColor)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(store.isCheckingAppUpdate)
+                }
+            }
+        }
+        .padding(12)
         .background(store.theme.cardColor)
         .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(store.theme.lineColor, lineWidth: 1))

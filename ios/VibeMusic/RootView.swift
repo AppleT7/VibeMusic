@@ -37,7 +37,9 @@ struct MiniInset<Content: View>: View {
 
 struct RootView: View {
     @EnvironmentObject var store: AppStore
+    @Environment(\.openURL) private var openURL
     @State private var showPlayer = false
+    @State private var dismissedUpdateBannerVersion = ""
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -77,12 +79,60 @@ struct RootView: View {
             }
             .tint(store.theme.accentColor)
 
-            if let toast = store.toast {
-                ToastView(toast: toast)
-                    .padding(.top, 6)
+            VStack(spacing: 8) {
+                if let update = store.availableAppUpdate,
+                   dismissedUpdateBannerVersion != update.version {
+                    HStack(spacing: 10) {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .font(.system(size: 19, weight: .semibold))
+                            .foregroundColor(store.theme.accentColor)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Вышло обновление VibeMusic")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(store.theme.textColor)
+                            Text("Доступна версия \(update.version)")
+                                .font(.system(size: 11))
+                                .foregroundColor(store.theme.mutedColor)
+                        }
+                        Spacer(minLength: 4)
+                        Button {
+                            openURL(update.releaseURL)
+                        } label: {
+                            Text("Открыть")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(Color.black)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 8)
+                                .background(store.theme.accentColor)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        Button {
+                            dismissedUpdateBannerVersion = update.version
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(store.theme.mutedColor)
+                                .frame(width: 26, height: 30)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(11)
+                    .background(store.theme.cardColor)
+                    .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(store.theme.lineColor, lineWidth: 1))
+                    .shadow(color: Color.black.opacity(0.2), radius: 10, y: 4)
                     .transition(.move(edge: .top).combined(with: .opacity))
-                    .zIndex(10)
+                }
+                if let toast = store.toast {
+                    ToastView(toast: toast)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
             }
+            .padding(.horizontal, 10)
+            .padding(.top, 6)
+            .frame(maxWidth: .infinity)
+            .zIndex(10)
         }
         .animation(.easeInOut(duration: 0.2), value: store.toast)
         .onOpenURL { url in

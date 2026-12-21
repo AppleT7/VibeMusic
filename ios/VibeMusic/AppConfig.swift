@@ -4,6 +4,7 @@ import Foundation
 /// from repository secrets) or from UserDefaults overrides set in-app.
 enum AppConfig {
     static let appVersion = "1.2.3"
+    static let latestReleaseURL = URL(string: "https://github.com/AppleT7/VibeMusic/releases/latest")!
     static let supportTelegramURL = URL(string: "https://t.me/VAYRO012")!
     static let donateURL = URL(string: "https://boosty.to/vibemusic")!
     static let authCallback = "vibemusic://auth/callback"
