@@ -319,11 +319,18 @@ fun HomeScreen(
                 val isApple = prefs.stylePreset == AppStylePreset.APPLE
                 val isSpotify = prefs.stylePreset == AppStylePreset.SPOTIFY
                 val isSoundCloud = prefs.stylePreset == AppStylePreset.SOUNDCLOUD
-                Column {
+                Column(
+                    horizontalAlignment = if (layoutConfig.headerStyle == LayoutHeaderStyle.CENTERED) Alignment.CenterHorizontally else Alignment.Start
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = if (isApple) 18.dp else 14.dp),
+                            .padding(horizontal = 16.dp, vertical = when (layoutConfig.headerStyle) {
+                                LayoutHeaderStyle.LARGE -> if (isApple) 18.dp else 14.dp
+                                LayoutHeaderStyle.COMPACT -> 8.dp
+                                LayoutHeaderStyle.CENTERED -> 18.dp
+                                LayoutHeaderStyle.MINIMAL -> 6.dp
+                            }),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -352,10 +359,11 @@ fun HomeScreen(
                             Column {
                                 Text(
                                     text = if (isApple) "Слушать сейчас" else greeting,
-                                    style = if (isApple) {
-                                        MaterialTheme.typography.displayMedium.copy(fontSize = 24.sp, fontWeight = FontWeight.Black)
-                                    } else {
-                                        MaterialTheme.typography.displaySmall
+                                    style = when (layoutConfig.headerStyle) {
+                                        LayoutHeaderStyle.LARGE -> if (isApple) MaterialTheme.typography.displayMedium.copy(fontSize = 24.sp, fontWeight = FontWeight.Black) else MaterialTheme.typography.displaySmall
+                                        LayoutHeaderStyle.COMPACT -> MaterialTheme.typography.titleLarge
+                                        LayoutHeaderStyle.CENTERED -> MaterialTheme.typography.headlineSmall
+                                        LayoutHeaderStyle.MINIMAL -> MaterialTheme.typography.titleMedium
                                     },
                                     color = SpotifyTextPrimary,
                                     maxLines = 1,
