@@ -551,6 +551,27 @@
       `<option value="${k}" ${hudKey === k ? 'selected' : ''}>${esc(p.name)}</option>`).join('') +
       (hudKey === 'custom' ? '<option value="custom" selected>Своя раскладка (из VM2)</option>' : '');
 
+    const savedPresets = VM.themeStudio.list();
+    const savedPresetCards = savedPresets.map((saved) => {
+      if (VM.state.renamingThemePreset === saved.id) {
+        return `<form class="theme-saved-item theme-rename-form" data-form="theme-rename-preset" data-id="${esc(saved.id)}">
+          <div class="theme-saved-dot" style="background:${VM.argbToCss(saved.theme.accent || VM.PRESETS.VIBEMUSIC.accent)}"></div>
+          <input class="input" name="name" maxlength="48" value="${esc(saved.name)}" aria-label="Новое название оформления" required>
+          <button class="btn primary small" type="submit">Сохранить</button>
+          <button class="btn small" type="button" data-action="theme-preset-rename-cancel">Отмена</button>
+        </form>`;
+      }
+      return `<div class="theme-saved-item">
+        <div class="theme-saved-dot" style="background:${VM.argbToCss(saved.theme.accent || VM.PRESETS.VIBEMUSIC.accent)}"></div>
+        <div class="grow theme-saved-meta"><strong>${esc(saved.name)}</strong><span>Сохранено на этом устройстве</span></div>
+        <div class="row wrap theme-saved-actions">
+          <button class="btn primary small" type="button" data-action="theme-preset-apply" data-id="${esc(saved.id)}">Применить</button>
+          <button class="btn small" type="button" data-action="theme-preset-rename" data-id="${esc(saved.id)}">Переименовать</button>
+          <button class="btn small" type="button" data-action="theme-preset-duplicate" data-id="${esc(saved.id)}">Дублировать</button>
+          <button class="btn small danger" type="button" data-action="theme-preset-delete" data-id="${esc(saved.id)}">Удалить</button>
+        </div>
+      </div>`;
+    }).join('');
     const vm2 = VM.exportVm2(t);
     const layoutOptions = [['CLASSIC', 'Классический'], ['FULLSCREEN', 'На весь экран'], ['VINYL', 'Винил'], ['MINIMAL', 'Минимализм'], ['CUSTOM_HUD', 'Свой HUD']];
     const visOptions = [['OFF', 'Выкл'], ['BARS', 'Полосы'], ['WAVE', 'Волна'], ['RING', 'Кольцо']];
@@ -565,12 +586,22 @@
     return `<div class="stack">
       <div>
         <h1>Оформление и темы</h1>
-        <p class="note" style="margin-top:4px">5 оболочек, цвета, форма и совместимость тем <b>VM2:</b> с Android, Desktop и iOS (включая HUD-раскладки).</p>
+        <p class="note" style="margin-top:4px">Шесть полноценных стилей для всего интерфейса и ваши собственные оформления. Совместимость тем <b>VM2:</b> сохранена.</p>
       </div>
 
       <section>
-        <div class="section-head"><h2>Оболочки</h2><span class="badge">${Object.keys(VM.PRESETS).length} пресетов</span></div>
+        <div class="section-head"><h2>Стили приложения</h2><span class="badge">${Object.keys(VM.PRESETS).length} стилей</span></div>
         <div class="preset-row">${presetCards}</div>
+      </section>
+
+      <section class="card theme-saved-panel">
+        <div class="section-head"><h2>Мои оформления</h2><span class="badge">${savedPresets.length} / ${VM.themeStudio.maxPresets}</span></div>
+        <p class="note" style="margin:5px 0 10px">Сохраняйте свои сочетания цветов, формы, шрифта и настроек плеера.</p>
+        <form class="theme-save-form" data-form="theme-save-preset">
+          <input class="input" name="name" maxlength="48" placeholder="Название оформления" aria-label="Название оформления" required>
+          <button class="btn primary" type="submit">${icon('plus')} Сохранить текущее</button>
+        </form>
+        <div class="theme-saved-list">${savedPresetCards || '<div class="empty">Здесь появятся ваши сохранённые оформления.</div>'}</div>
       </section>
 
       <div class="home-grid">
@@ -699,7 +730,7 @@
         <div class="section-head"><h2>Разделы</h2></div>
         <div class="more-grid">
           ${tile('heart', 'Моя музыка', 'Избранное, плейлисты и история', 'nav', 'data-route="collection"')}
-          ${tile('palette', 'Оформление и темы', '5 оболочек, цвета и VM2', 'nav', 'data-route="themes"')}
+          ${tile('palette', 'Оформление и темы', '6 стилей и ваши оформления', 'nav', 'data-route="themes"')}
           ${tile('music', 'Общий чарт', 'Треки независимых авторов', 'nav', 'data-route="community"')}
           ${tile('friends', 'Друзья и чат', 'VM-XXXXXX, VMU, треки и темы', 'nav', 'data-route="social"')}
           ${tile('install', 'Установить PWA', 'На iPhone и Android', 'install')}
@@ -735,6 +766,7 @@
   // ---------- Player ----------
   function vizHtml(visualizer, playing) {
     if (visualizer === 'OFF') return '';
+    if (visualizer === 'RING') return `<div class="viz-ring ${playing ? '' : 'paused'}" aria-hidden="true"><span></span></div>`;
     const bars = [];
     const count = 24;
     for (let i = 0; i < count; i++) {
@@ -779,11 +811,14 @@
 
   function playerStandard(cur) {
     const p = VM.player;
+    const t = VM.state.theme;
     const art = /^https?:/i.test(cur.artworkUrl || '')
       ? `<img src="${esc(cur.artworkUrl)}" alt="" crossorigin="anonymous">` : icon('music');
     const repeatLabel = p.repeat === 'one' ? '<span style="position:absolute;font-size:9px;font-weight:900;transform:translate(9px,8px)">1</span>' : '';
     const fav = favoriteIds().includes(cur.id);
-    return `<div class="player-overlay">
+    const presetClass = String(t.preset || 'VIBEMUSIC').toLowerCase();
+    const layoutClass = String(t.playerLayout || 'CLASSIC').toLowerCase();
+    return `<div class="player-overlay theme-player theme-player-${esc(presetClass)} theme-layout-${esc(layoutClass)} ${p.playing ? 'is-playing' : ''}">
       <div class="player-head">
         <button class="icon-btn" type="button" data-action="close-player" aria-label="Свернуть">${icon('arrowleft')}</button>
         <div class="tiny muted" style="font-weight:800;letter-spacing:.09em;text-transform:uppercase">Сейчас играет</div>
