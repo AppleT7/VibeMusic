@@ -75,6 +75,7 @@ import com.vibemusic.app.data.local.PlaylistEntity
 import com.vibemusic.app.data.local.PlaylistWithTracks
 import com.vibemusic.app.data.local.TrackEntity
 import com.vibemusic.app.data.prefs.LayoutScreen
+import com.vibemusic.app.data.prefs.LayoutCardStyle
 import com.vibemusic.app.data.prefs.LayoutDensity
 import com.vibemusic.app.data.prefs.LayoutHeaderStyle
 import com.vibemusic.app.data.prefs.isSectionVisible
@@ -163,6 +164,13 @@ fun LibraryScreen(
 ) {
     val filter = selectedFilter
     val layoutConfig = rememberScreenLayoutConfig()
+    val layoutCardCornerRadius = when (layoutConfig.cardStyle) {
+        LayoutCardStyle.ORIGINAL -> 8.dp
+        LayoutCardStyle.FLAT -> 4.dp
+        LayoutCardStyle.ROUNDED -> 16.dp
+        LayoutCardStyle.COMPACT -> 8.dp
+        LayoutCardStyle.COVER_FIRST -> 18.dp
+    }
     val filterSectionIds = mapOf(
         LibraryFilter.ALL to "all_tracks",
         LibraryFilter.DOWNLOADED to "downloads",
@@ -475,7 +483,7 @@ fun LibraryScreen(
                                 onClick = onCreatePlaylist,
                                 tint = SpotifyGreen.copy(alpha = 0.14f),
                                 borderAlpha = 0.25f,
-                                cornerRadius = 16.dp
+                                cornerRadius = layoutCardCornerRadius
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -504,7 +512,7 @@ fun LibraryScreen(
                         items(playlists, key = { it.playlist.id }) { pw ->
                             VibeGlassCard(
                                 onClick = { onOpenPlaylist(pw) },
-                                cornerRadius = 16.dp
+                                cornerRadius = layoutCardCornerRadius
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -555,7 +563,7 @@ fun LibraryScreen(
                                 pair.forEach { (albumName, tracks) ->
                                     VibeGlassCard(
                                         modifier = Modifier.weight(1f),
-                                        cornerRadius = 16.dp,
+                                        cornerRadius = layoutCardCornerRadius,
                                         onClick = { selectedAlbum = albumName }
                                     ) {
                                         Column(modifier = Modifier.padding(10.dp)) {
@@ -597,7 +605,7 @@ fun LibraryScreen(
                         items(smartPlaylists, key = { it.first }) { (name, list) ->
                             VibeGlassCard(
                                 onClick = { selectedSmartTitle = name },
-                                cornerRadius = 16.dp
+                                cornerRadius = layoutCardCornerRadius
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -640,7 +648,7 @@ fun LibraryScreen(
                             val cover = tracks.firstOrNull { !it.artworkUri.isNullOrBlank() }?.artworkUri
                             VibeGlassCard(
                                 onClick = { onOpenArtist(artist) },
-                                cornerRadius = 16.dp
+                                cornerRadius = layoutCardCornerRadius
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -678,7 +686,7 @@ fun LibraryScreen(
                         items(folderGroups, key = { it.key }) { (folder, tracks) ->
                             VibeGlassCard(
                                 onClick = { selectedFolder = folder },
-                                cornerRadius = 16.dp
+                                cornerRadius = layoutCardCornerRadius
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -910,7 +918,7 @@ private fun LibraryActionSheetRow(
     tint: Color,
     onClick: () -> Unit
 ) {
-    VibeGlassCard(onClick = onClick, cornerRadius = 16.dp) {
+    VibeGlassCard(onClick = onClick, cornerRadius = layoutCardCornerRadius) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
