@@ -109,6 +109,7 @@ import com.vibemusic.app.data.local.TrackEntity
 import com.vibemusic.app.data.local.TrackMetadataCleaner
 import com.vibemusic.app.data.prefs.AppPreferences
 import com.vibemusic.app.data.prefs.LayoutHeaderStyle
+import com.vibemusic.app.data.prefs.LayoutCardStyle
 import com.vibemusic.app.data.prefs.LayoutScreen
 import com.vibemusic.app.data.prefs.orderedSections
 import com.vibemusic.app.data.prefs.LayoutScreen
@@ -609,7 +610,17 @@ fun HomeScreen(
                 val isYandexShell = prefs.stylePreset == AppStylePreset.YANDEX
                 val isDeezerShell = prefs.stylePreset == AppStylePreset.DEEZER
                 val isSoundCloudShell = prefs.stylePreset == AppStylePreset.SOUNDCLOUD
-                val heroShape = RoundedCornerShape(if (isSoundCloudShell) 10.dp else if (isYandexShell) 28.dp else 24.dp)
+                val heroShape = if (layoutConfig.presetId == "vibemusic") {
+                    RoundedCornerShape(if (isSoundCloudShell) 10.dp else if (isYandexShell) 28.dp else 24.dp)
+                } else {
+                    RoundedCornerShape(when (layoutConfig.cardStyle) {
+                        LayoutCardStyle.ORIGINAL -> 8.dp
+                        LayoutCardStyle.FLAT -> 4.dp
+                        LayoutCardStyle.ROUNDED -> 24.dp
+                        LayoutCardStyle.COMPACT -> 8.dp
+                        LayoutCardStyle.COVER_FIRST -> 18.dp
+                    })
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
