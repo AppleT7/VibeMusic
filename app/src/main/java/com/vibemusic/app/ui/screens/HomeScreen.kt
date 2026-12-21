@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -108,6 +109,8 @@ import com.vibemusic.app.data.local.TrackEntity
 import com.vibemusic.app.data.local.TrackMetadataCleaner
 import com.vibemusic.app.data.prefs.AppPreferences
 import com.vibemusic.app.data.prefs.LayoutHeaderStyle
+import com.vibemusic.app.data.prefs.LayoutScreen
+import com.vibemusic.app.data.prefs.orderedSections
 import com.vibemusic.app.data.prefs.LayoutScreen
 import com.vibemusic.app.data.prefs.isSectionVisible
 import com.vibemusic.app.data.prefs.rememberScreenLayoutConfig
@@ -314,6 +317,8 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 165.dp)
         ) {
+            val homeSectionRenderers: Map<String, LazyListScope.() -> Unit> = mapOf(
+                "greeting" to {
             // Header (adapts per AppStylePreset)
             if (layoutConfig.isSectionVisible("greeting")) item(key = "layout_greeting") {
                 val isApple = prefs.stylePreset == AppStylePreset.APPLE
@@ -478,6 +483,9 @@ fun HomeScreen(
                 }
             }
 
+
+                },
+                "recent" to {
             // Spotify Signature 2x3 Compact Grid above Wave/Mixes
             if (layoutConfig.isSectionVisible("recent") && prefs.stylePreset == AppStylePreset.SPOTIFY && allTracks.isNotEmpty()) {
                 item {
@@ -537,6 +545,54 @@ fun HomeScreen(
                 }
             }
 
+
+                val carouselCardWidth = if (prefs.stylePreset == AppStylePreset.APPLE) 172.dp else 142.dp
+                if (prefs.homeShowRecent && layoutConfig.isSectionVisible("recent") && recentTracks.isNotEmpty()) {
+                    item {
+                        SectionCarousel(
+                            title = "Недавно слушали",
+                            subtitle = "Быстрый возврат к трекам",
+                            tracks = recentTracks,
+                            currentPlayingUri = currentPlayingUri,
+                            isPlaybackPlaying = isPlaybackPlaying,
+                            cardWidth = carouselCardWidth,
+                            onPlayTracks = onPlayTracks
+                        )
+                        Spacer(Modifier.height(20.dp))
+                    }
+                }
+
+                if (layoutConfig.isSectionVisible("recent") && downloadedTracks.isNotEmpty()) {
+                    item {
+                        SectionCarousel(
+                            title = "Скачано для офлайна",
+                            subtitle = "${downloadedTracks.size} треков без интернета",
+                            tracks = downloadedTracks,
+                            currentPlayingUri = currentPlayingUri,
+                            isPlaybackPlaying = isPlaybackPlaying,
+                            cardWidth = carouselCardWidth,
+                            onPlayTracks = onPlayTracks
+                        )
+                        Spacer(Modifier.height(20.dp))
+                    }
+                }
+
+                if (layoutConfig.isSectionVisible("recent")) item {
+                    SectionCarousel(
+                        title = "Недавно добавленные",
+                        subtitle = "Свежие поступления в медиатеке",
+                        tracks = allTracks.take(15),
+                        currentPlayingUri = currentPlayingUri,
+                        isPlaybackPlaying = isPlaybackPlaying,
+                        cardWidth = carouselCardWidth,
+                        onPlayTracks = onPlayTracks
+                    )
+                }
+            }
+
+
+                },
+                "my_wave" to {
             // "Моя волна" Hero Stage (adapts to YANDEX centerpiece / DEEZER Flow / SPOTIFY compact / APPLE / VIBEMUSIC)
             if (prefs.homeShowWave && layoutConfig.isSectionVisible("my_wave")) {
             item {
@@ -994,6 +1050,9 @@ fun HomeScreen(
             }
             }
 
+
+                },
+                "quick_actions" to {
             if (allTracks.isEmpty() && layoutConfig.isSectionVisible("quick_actions")) {
                 item {
                     VibeGlassCard(
@@ -1095,6 +1154,9 @@ fun HomeScreen(
 
                 }
 
+
+                },
+                "mixes" to {
                 // Daily Mixes Carousel
                 if (prefs.homeShowMixes && layoutConfig.isSectionVisible("mixes") && filteredMixes.isNotEmpty()) {
                     item {
@@ -1118,50 +1180,9 @@ fun HomeScreen(
                     }
                 }
 
-                val carouselCardWidth = if (prefs.stylePreset == AppStylePreset.APPLE) 172.dp else 142.dp
-                if (prefs.homeShowRecent && layoutConfig.isSectionVisible("recent") && recentTracks.isNotEmpty()) {
-                    item {
-                        SectionCarousel(
-                            title = "Недавно слушали",
-                            subtitle = "Быстрый возврат к трекам",
-                            tracks = recentTracks,
-                            currentPlayingUri = currentPlayingUri,
-                            isPlaybackPlaying = isPlaybackPlaying,
-                            cardWidth = carouselCardWidth,
-                            onPlayTracks = onPlayTracks
-                        )
-                        Spacer(Modifier.height(20.dp))
-                    }
-                }
 
-                if (layoutConfig.isSectionVisible("recent") && downloadedTracks.isNotEmpty()) {
-                    item {
-                        SectionCarousel(
-                            title = "Скачано для офлайна",
-                            subtitle = "${downloadedTracks.size} треков без интернета",
-                            tracks = downloadedTracks,
-                            currentPlayingUri = currentPlayingUri,
-                            isPlaybackPlaying = isPlaybackPlaying,
-                            cardWidth = carouselCardWidth,
-                            onPlayTracks = onPlayTracks
-                        )
-                        Spacer(Modifier.height(20.dp))
-                    }
-                }
-
-                if (layoutConfig.isSectionVisible("recent")) item {
-                    SectionCarousel(
-                        title = "Недавно добавленные",
-                        subtitle = "Свежие поступления в медиатеке",
-                        tracks = allTracks.take(15),
-                        currentPlayingUri = currentPlayingUri,
-                        isPlaybackPlaying = isPlaybackPlaying,
-                        cardWidth = carouselCardWidth,
-                        onPlayTracks = onPlayTracks
-                    )
-                }
-            }
-
+                },
+                "recommendations" to {
             // Online Wave Recommendations
             if (layoutConfig.isSectionVisible("recommendations") && visibleWaveRecs.isNotEmpty()) {
                 item {
@@ -1230,6 +1251,13 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+
+
+                }
+            )
+            layoutConfig.orderedSections(LayoutScreen.HOME).forEach { sectionId ->
+                homeSectionRenderers[sectionId]?.invoke(this)
             }
 
             // Flagship Charts Section (or Community Uploaded Tracks)
