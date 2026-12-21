@@ -565,8 +565,7 @@ fun SearchScreen(
                             Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = screenStyle.rowHorizontalPaddingDp.dp, vertical = screenStyle.rowVerticalSpacingDp.dp)
-                                .clip(RoundedCornerShape(screenStyle.rowCornerRadiusDp.dp))
-                                .background(surface.copy(alpha = screenStyle.rowBackgroundAlpha))
+                                .background(surface.copy(alpha = screenStyle.rowBackgroundAlpha), RoundedCornerShape(screenStyle.rowCornerRadiusDp.dp))
                         ) {
                         TrackRow(
                             track = track,
