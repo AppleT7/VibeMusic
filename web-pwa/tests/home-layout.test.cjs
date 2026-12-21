@@ -37,7 +37,7 @@ test('sections move up and down and respect list boundaries', () => {
   const initial = HomeLayout.defaultConfig('VIBEMUSIC');
   const movedUp = HomeLayout.moveSection(initial, 'CHARTS', -1, 'VIBEMUSIC');
   assert.equal(movedUp.sectionOrder[6], 'CHARTS');
-  assert.equal(movedUp.sectionOrder[7], 'ADDED');
+  assert.equal(movedUp.sectionOrder[7], 'RECOMMENDATIONS');
   const movedDown = HomeLayout.moveSection(movedUp, 'CHARTS', 1, 'VIBEMUSIC');
   assert.deepEqual(movedDown.sectionOrder, initial.sectionOrder);
   assert.deepEqual(HomeLayout.moveSection(initial, 'WAVE', -1, 'VIBEMUSIC'), initial);
