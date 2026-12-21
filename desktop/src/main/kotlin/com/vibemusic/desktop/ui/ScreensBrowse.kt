@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -39,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -469,6 +471,7 @@ fun SearchScreen(c: AppController, pal: VibePalette) {
 @Composable
 private fun OnlineRow(track: OnlineTrack, c: AppController, pal: VibePalette) {
     val resolving = c.resolvingId == track.id
+    var showPlaylistPicker by remember(track.id) { mutableStateOf(false) }
     GlassCard(pal, Modifier.fillMaxWidth(), 12.dp) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -489,6 +492,10 @@ private fun OnlineRow(track: OnlineTrack, c: AppController, pal: VibePalette) {
                 c.toggleFavorite(track)
             }
             Spacer(Modifier.width(6.dp))
+            ActionButton("В очередь", pal) { c.enqueueOnlineTrack(track) }
+            Spacer(Modifier.width(6.dp))
+            ActionButton("В плейлист", pal) { showPlaylistPicker = true }
+            Spacer(Modifier.width(6.dp))
             if (!track.webpageUrl.isNullOrBlank()) {
                 ActionButton("Источник", pal) { c.openSource(track) }
                 Spacer(Modifier.width(6.dp))
@@ -497,6 +504,32 @@ private fun OnlineRow(track: OnlineTrack, c: AppController, pal: VibePalette) {
                 ActionButton("Скачать", pal) { c.downloadOnline(track) }
             }
         }
+    }
+    if (showPlaylistPicker) {
+        AlertDialog(
+            onDismissRequest = { showPlaylistPicker = false },
+            containerColor = pal.cardColor,
+            titleContentColor = pal.textColor,
+            textContentColor = pal.textColor,
+            title = { Text("Добавить в плейлист") },
+            text = {
+                if (c.collection.playlists.isEmpty()) {
+                    Text("Сначала создайте плейлист в разделе «Моя музыка».")
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        c.collection.playlists.forEach { playlist ->
+                            TextButton(onClick = {
+                                c.addTrackToPlaylist(playlist.id, track)
+                                showPlaylistPicker = false
+                            }) { Text(playlist.name, color = pal.accentColor) }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPlaylistPicker = false }) { Text("Закрыть", color = pal.accentColor) }
+            }
+        )
     }
 }
 

@@ -844,6 +844,8 @@ class AppController {
 
     fun toggleFavorite(track: OnlineTrack) = toggleFavorite(track.toPlayItem())
 
+    fun enqueueOnlineTrack(track: OnlineTrack) = enqueueSavedTrack(track.toPlayItem().toRecord())
+
     fun addTrackToPlaylist(playlistId: String, track: OnlineTrack) =
         addTrackToPlaylist(playlistId, track.toPlayItem())
 
