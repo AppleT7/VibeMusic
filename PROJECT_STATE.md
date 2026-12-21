@@ -16,6 +16,11 @@ Repository: `AppleT7/VibeMusic` (`main`)
   - iOS: static cleanups, in-app update detection, CI simulator build on `macos-latest`.
 - **Cross-Platform Parity & Monetization:** 10-band EQ (platform DSP boundaries documented in `PLATFORM_PARITY_AUDIT.md`), LRCLIB lyrics, sleep timer (fixed + end-of-track), Google OAuth (native Credential Manager on Android + PKCE elsewhere), Boosty link (`https://boosty.to/vibemusic`) & Telegram support across all clients and `README.md`.
 - **CI & Tooling:** GitHub Actions updated to Node 24 versions (`cross-platform-ci.yml`, `release.yml`, `pages.yml`, `library-sync-staging.yml`, `community-play-rate-limit-*.yml`). Unified offline fast verifier `scripts/run_fast_checks.py` is merged on `main` (20/20 checks, restores synced version files automatically).
+- **Batch 1 Merged (2026-12-21):**
+  - Android multi-source lyrics (`LyricsClient.kt` + `LyricsClientTest.kt`): smart normalization, Cyrillic-Latin transliteration, multi-query LRCLIB scoring with synced preference, `api.lyrics.ovh` fallback, bounded LRU cache.
+  - Android YouTube playback/download speed (`PR #36`, `StreamDownloadPolicy.kt` + `StreamDownloadPolicyTest.kt`): chunked HTTP Range downloads, short-TTL stream URL cache reused across play→download, next-queue prefetch with stale cancellation.
+  - PWA unified YouTube search (`web-pwa/js/music.js`, `views.js`, `app.js`, `sw.js`): merged `youtube_music` + `youtube` into one clean `YouTube` source while preserving backend compatibility.
+  - PWA offline library sync tests (`web-pwa/tests/collection-sync.test.cjs`): conflict resolution, tombstone handling, provider ID filtering.
 
 ## Active Product Focus (Android as Reference Ideal)
 
