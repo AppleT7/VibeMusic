@@ -97,9 +97,9 @@ object ScreenLayoutCatalog {
     val sections: Map<LayoutScreen, List<LayoutSection>> = mapOf(
         LayoutScreen.HOME to listOf("greeting" to "Приветствие", "quick_actions" to "Быстрые действия", "my_wave" to "Моя волна", "recent" to "Недавно слушали", "mixes" to "Подборки", "recommendations" to "Рекомендации", "charts" to "Чарты").map { LayoutSection(it.first, it.second) },
         LayoutScreen.SEARCH to listOf("search_field" to "Строка поиска", "categories" to "Жанры и настроения", "history" to "История", "trending" to "Популярное", "results" to "Результаты").map { LayoutSection(it.first, it.second) },
-        LayoutScreen.LIBRARY to listOf("library_header" to "Шапка медиатеки", "filters" to "Фильтры", "playlists" to "Плейлисты", "albums" to "Альбомы", "artists" to "Исполнители", "downloads" to "Загрузки").map { LayoutSection(it.first, it.second) },
+        LayoutScreen.LIBRARY to listOf("library_header" to "Шапка медиатеки", "filters" to "Фильтры", "all_tracks" to "Все треки", "downloads" to "Загрузки", "local_tracks" to "С устройства", "favorites" to "Избранное", "playlists" to "Плейлисты", "albums" to "Альбомы", "smart" to "Умные подборки", "artists" to "Исполнители", "folders" to "Папки").map { LayoutSection(it.first, it.second) },
         LayoutScreen.NAVIGATION to listOf("home_tab" to "Главная", "search_tab" to "Поиск", "wave_tab" to "Моя волна", "library_tab" to "Медиатека", "profile_tab" to "Профиль").map { LayoutSection(it.first, it.second) },
-        LayoutScreen.MINI_PLAYER to listOf("cover" to "Обложка", "track_info" to "Название и исполнитель", "favorite" to "Избранное", "play_pause" to "Воспроизведение", "next" to "Следующий трек", "progress" to "Полоса прогресса").map { LayoutSection(it.first, it.second) }
+        LayoutScreen.MINI_PLAYER to listOf("cover" to "Обложка", "track_info" to "Название и исполнитель", "output" to "Вывод звука", "favorite" to "Избранное", "play_pause" to "Воспроизведение", "next" to "Следующий трек", "progress" to "Полоса прогресса").map { LayoutSection(it.first, it.second) }
     )
 
     val presets: List<Pair<String, ScreenLayoutConfig>> = listOf(
