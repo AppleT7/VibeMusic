@@ -208,7 +208,7 @@
     if (s.loading) return '<div class="spinner"></div>';
     if (s.error) return `<div class="alert error">${esc(s.error)}</div>`;
     if (!s.searched) {
-      return `<div class="empty"><div class="big">🔎</div><div>Введите название трека или артиста.<br><span class="tiny">Поиск по YouTube Music, YouTube, SoundCloud и iTunes.</span></div></div>`;
+      return `<div class="empty"><div class="big">🔎</div><div>Введите название трека или артиста.<br><span class="tiny">Поиск по YouTube, SoundCloud и iTunes.</span></div></div>`;
     }
     if (!s.items.length) {
       const issues = (s.providers || []).filter((p) => p.error).map((p) => esc(p.id) + ': ' + esc(p.error)).join(' • ');
@@ -234,6 +234,7 @@
 
   views.search = () => {
     const s = VM.state.search;
+    const activeProvider = VM.normalizeSearchProvider ? VM.normalizeSearchProvider(s.provider) : s.provider;
     const providerStatus = (s.providers || []).map((p) => {
       const label = (VM.SEARCH_PROVIDERS || []).find((x) => x.id === p.id)?.label || p.id;
       return `<span class="search-source ${p.error ? 'is-error' : 'is-ok'}"><i></i>${esc(label)} ${p.error ? '· недоступен' : '· ' + Number(p.count || 0)}</span>`;
@@ -253,7 +254,7 @@
             <button class="btn primary search-submit" type="submit">${icon('search')} Найти</button>
           </form>
           <div class="search-provider-chips">
-            ${(VM.SEARCH_PROVIDERS || []).map((p) => `<button class="chip ${s.provider === p.id ? 'active' : ''}" type="button" data-action="search-provider" data-provider="${p.id}">${esc(p.label)}</button>`).join('')}
+            ${(VM.SEARCH_PROVIDERS || []).map((p) => `<button class="chip ${activeProvider === p.id ? 'active' : ''}" type="button" data-action="search-provider" data-provider="${p.id}">${esc(p.label)}</button>`).join('')}
           </div>
           <div class="search-source-legend">
             <span>SoundCloud — полные потоки, когда доступны</span>

@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..', '..');
 const music = fs.readFileSync(path.join(root, 'web-pwa/js/music.js'), 'utf8');
@@ -45,7 +46,77 @@ test('PWA exposes external source links and only displays permitted download act
 test('PWA shell cache changes when discovery client code changes', () => {
   const match = serviceWorker.match(/const VERSION = '([^']+)'/);
   assert.ok(match);
-  assert.equal(match[1], 'vibemusic-pwa-v1.3.16');
+  assert.equal(match[1], 'vibemusic-pwa-v1.3.17');
+});
+
+function loadMusicModule(api) {
+  const context = {
+    window: {
+      VM: {
+        clamp: (value, min, max) => Math.min(Math.max(value, min), max),
+        isConfigured: () => true,
+        api,
+      },
+    },
+  };
+  vm.runInNewContext(music, context, { filename: 'music.js' });
+  return context.window.VM;
+}
+
+test('PWA search providers expose one unified YouTube entry', () => {
+  const VM = loadMusicModule(async () => ({}));
+  const ids = VM.SEARCH_PROVIDERS.map((provider) => provider.id);
+  const youtubeEntries = VM.SEARCH_PROVIDERS.filter((provider) => provider.id === 'youtube');
+  assert.equal(youtubeEntries.length, 1);
+  assert.equal(youtubeEntries[0].label, 'YouTube');
+  assert.equal(ids.includes('youtube_music'), false);
+  assert.equal(VM.SEARCH_PROVIDERS.some((provider) => provider.label === 'YouTube Music'), false);
+  assert.equal(VM.normalizeSearchProvider('youtube_music'), 'youtube');
+});
+
+test('unified YouTube filter matches both youtube and youtube_music results', async () => {
+  let requestBody = null;
+  const VM = loadMusicModule(async (path, options) => {
+    requestBody = options.body;
+    return {
+      results: [
+        { id: 'ytm:1', title: 'Music result', artist: 'Artist A', provider: 'youtube_music', providerTrackId: 'aaaaaaaaaaa', source: 'YouTube Music' },
+        { id: 'youtube:2', title: 'Video result', artist: 'Artist B', provider: 'youtube', providerTrackId: 'bbbbbbbbbbb', source: 'YouTube · открыть видео' },
+        { id: 'sc:3', title: 'SoundCloud result', artist: 'Artist C', provider: 'soundcloud', providerTrackId: '3' },
+        { id: 'itunes:4', title: 'iTunes result', artist: 'Artist D', provider: 'itunes', providerTrackId: '4' },
+      ],
+      providers: [
+        { id: 'youtube_music', count: 1, error: '' },
+        { id: 'youtube', count: 1, error: '' },
+        { id: 'soundcloud', count: 1, error: '' },
+        { id: 'itunes', count: 1, error: '' },
+      ],
+    };
+  });
+
+  const response = await VM.searchOnline('track', 'youtube');
+  assert.equal(requestBody.provider, 'all');
+  assert.deepEqual(response.results.map((item) => item.provider), ['youtube_music', 'youtube']);
+  assert.deepEqual(response.results.map((item) => item.source), ['YouTube', 'YouTube']);
+  assert.equal(JSON.stringify(response.providers), JSON.stringify([{ id: 'youtube', count: 2, error: '' }]));
+});
+
+test('legacy youtube_music filter value normalizes to the unified YouTube source', async () => {
+  let requestBody = null;
+  const VM = loadMusicModule(async (path, options) => {
+    requestBody = options.body;
+    return {
+      results: [
+        { id: 'ytm:1', title: 'Music result', artist: 'Artist A', provider: 'youtube_music', providerTrackId: 'aaaaaaaaaaa' },
+        { id: 'youtube:2', title: 'Video result', artist: 'Artist B', provider: 'youtube', providerTrackId: 'bbbbbbbbbbb' },
+      ],
+      providers: [],
+    };
+  });
+
+  const response = await VM.searchOnline('track', 'youtube_music');
+  assert.equal(requestBody.provider, 'all');
+  assert.deepEqual(response.results.map((item) => item.provider), ['youtube_music', 'youtube']);
 });
 
 test('PWA resolves SoundCloud tracks on demand and never substitutes unrelated iTunes previews', () => {
