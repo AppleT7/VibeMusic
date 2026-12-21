@@ -59,34 +59,51 @@ class MusicDiscoveryClient {
                 results.mapNotNull { element ->
                     val obj = runCatching { element.jsonObject }.getOrNull() ?: return@mapNotNull null
                     parseDiscoveryTrack(obj, selectedProvider)
-                }
+                }.distinctBy { it.id }
             }
         }
 
     suspend fun resolveSoundCloud(config: SupabaseConfig, track: OnlineTrack): Result<OnlineTrack> =
         withContext(Dispatchers.IO) {
             runCatching {
+                val existingStream = track.streamUrl.orEmpty()
+                if (existingStream.startsWith("https://")) return@runCatching track
                 require(track.provider == "soundcloud" && !track.providerTrackId.isNullOrBlank()) {
                     "Некорректный трек SoundCloud"
                 }
-                val body = buildJsonObject {
-                    put("action", "resolve")
-                    put("provider", "soundcloud")
-                    put("trackId", track.providerTrackId!!)
+                val directResolve = runCatching {
+                    val body = buildJsonObject {
+                        put("action", "resolve")
+                        put("provider", "soundcloud")
+                        put("trackId", track.providerTrackId!!)
+                    }
+                    val root = post(config, body)
+                    val stream = root.text("streamUrl")
+                    require(stream.startsWith("https://")) { "SoundCloud не вернул доступный поток" }
+                    track.copy(
+                        title = root.text("title").ifBlank { track.title },
+                        artist = root.text("artist").ifBlank { track.artist },
+                        artworkUrl = root.text("artworkUrl").ifBlank { track.artworkUrl },
+                        streamUrl = stream,
+                        durationMs = root.number("durationMs").takeIf { it > 0L } ?: track.durationMs,
+                        webpageUrl = root.text("webpageUrl").ifBlank { track.webpageUrl },
+                        canDownload = root["canDownload"]?.jsonPrimitive?.booleanOrNull == true,
+                        downloadUrl = root.text("downloadUrl").ifBlank { null }
+                    )
                 }
-                val root = post(config, body)
-                val stream = root.text("streamUrl")
-                require(stream.startsWith("https://")) { "SoundCloud не вернул доступный поток" }
-                track.copy(
-                    title = root.text("title").ifBlank { track.title },
-                    artist = root.text("artist").ifBlank { track.artist },
-                    artworkUrl = root.text("artworkUrl").ifBlank { track.artworkUrl },
-                    streamUrl = stream,
-                    durationMs = root.number("durationMs").takeIf { it > 0L } ?: track.durationMs,
-                    webpageUrl = root.text("webpageUrl").ifBlank { track.webpageUrl },
-                    canDownload = root["canDownload"]?.jsonPrimitive?.booleanOrNull == true,
-                    downloadUrl = root.text("downloadUrl").ifBlank { null }
-                )
+                if (directResolve.isSuccess) return@runCatching directResolve.getOrThrow()
+
+                // Fallback for older deployed edge functions that return "Неизвестное действие" for resolve.
+                val found = search(config, "${track.artist} ${track.title}".trim(), "soundcloud").getOrNull().orEmpty()
+                val match = found.firstOrNull {
+                    it.providerTrackId == track.providerTrackId && it.streamUrl.orEmpty().startsWith("https://")
+                } ?: found.firstOrNull {
+                    it.streamUrl.orEmpty().startsWith("https://") &&
+                        it.title.equals(track.title, ignoreCase = true)
+                } ?: found.firstOrNull {
+                    it.streamUrl.orEmpty().startsWith("https://")
+                }
+                match ?: throw directResolve.exceptionOrNull() ?: error("SoundCloud не вернул доступный поток")
             }
         }
 
@@ -163,7 +180,9 @@ internal fun parseDiscoveryTrack(obj: JsonObject, selectedProvider: String): Onl
         else -> null
     }
     return OnlineTrack(
-        id = obj.text("id").ifBlank { obj.text("providerTrackId") },
+        id = obj.text("id")
+            .ifBlank { obj.text("providerTrackId") }
+            .ifBlank { "${canonicalProvider ?: "track"}:${title.lowercase()}:${artist.lowercase()}" },
         title = title,
         artist = artist,
         album = obj.text("album"),

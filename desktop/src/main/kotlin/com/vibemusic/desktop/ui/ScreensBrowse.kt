@@ -311,7 +311,7 @@ fun ChartsScreen(c: AppController, pal: VibePalette) {
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                items(c.chartList, key = { "${it.rank}:${it.title}:${it.artist}" }) { entry ->
+                itemsIndexed(c.chartList, key = { idx, entry -> "${idx}:${entry.rank}:${entry.title}:${entry.artist}" }) { _, entry ->
                     ChartRow(entry, c, pal)
                 }
             }
@@ -462,7 +462,7 @@ fun SearchScreen(c: AppController, pal: VibePalette) {
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(c.onlineResults, key = { it.id }) { track -> OnlineRow(track, c, pal) }
+                itemsIndexed(c.onlineResults, key = { idx, track -> "${idx}:${track.id}" }) { _, track -> OnlineRow(track, c, pal) }
             }
         }
     }

@@ -32,6 +32,46 @@ class ChartsClient {
         "Казахстан" to "kz"
     )
 
+    suspend fun fetchYandexChart(region: String = "РФ"): Result<List<ChartEntry>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = get("https://api.music.yandex.net/landing3/chart")
+            val tracks = json.parseToJsonElement(body).jsonObject["result"]
+                ?.jsonObject?.get("chart")?.jsonObject?.get("tracks")?.jsonArray
+                ?: error("Пустой чарт Яндекс Музыки")
+            tracks.mapIndexedNotNull { idx, el ->
+                val entry = runCatching { el.jsonObject }.getOrNull() ?: return@mapIndexedNotNull null
+                val track = entry["track"]?.jsonObject ?: return@mapIndexedNotNull null
+                val title = track["title"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                val artists = track["artists"]?.jsonArray?.mapNotNull {
+                    runCatching { it.jsonObject["name"]?.jsonPrimitive?.contentOrNull?.trim() }.getOrNull()
+                }?.filter { it.isNotBlank() }.orEmpty()
+                if (title.isBlank() || artists.isEmpty()) return@mapIndexedNotNull null
+                val rank = entry["chart"]?.jsonObject?.get("position")?.jsonPrimitive?.longOrNull?.toInt()
+                    ?.takeIf { it > 0 } ?: (idx + 1)
+                val cover = track["coverUri"]?.jsonPrimitive?.contentOrNull?.trim()
+                    ?.takeIf { it.isNotBlank() }?.let { "https://" + it.replace("%%", "400x400") }
+                val trackId = track["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val albumId = track["albums"]?.jsonArray?.firstOrNull()?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull.orEmpty()
+                val pageUrl = if (trackId.isNotBlank() && albumId.isNotBlank()) {
+                    "https://music.yandex.ru/album/$albumId/track/$trackId"
+                } else {
+                    "https://music.yandex.ru/search?text=" + URLEncoder.encode("${artists.first()} $title", "UTF-8")
+                }
+                ChartEntry(
+                    rank = rank,
+                    title = title,
+                    artist = artists.joinToString(", "),
+                    artworkUrl = cover,
+                    source = "Яндекс Музыка",
+                    region = region,
+                    provider = "yandex",
+                    providerTrackId = trackId.ifBlank { null },
+                    webpageUrl = pageUrl
+                )
+            }
+        }
+    }
+
     suspend fun fetchCharts(region: String): Result<List<ChartEntry>> = withContext(Dispatchers.IO) {
         runCatching {
             val code = regionCodes[region] ?: "us"

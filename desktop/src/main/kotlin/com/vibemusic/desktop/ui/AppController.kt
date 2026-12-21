@@ -49,6 +49,7 @@ import com.vibemusic.desktop.net.SupabaseClient
 import com.vibemusic.desktop.net.YtDlpService
 import com.vibemusic.desktop.net.RuntimeToolInstaller
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -120,7 +121,11 @@ class AppController {
     val lyrics = LyricsClient()
     val ytdlp = YtDlpService()
     val audio = DesktopAudioEngine()
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main + CoroutineExceptionHandler { _, throwable ->
+            notify("Ошибка: ${throwable.message ?: throwable.javaClass.simpleName}", true)
+        }
+    )
 
     val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
@@ -585,20 +590,22 @@ class AppController {
         scope.launch {
             chartLoading = true
             val config = prefs.supabaseConfig()
-            val result = if (config.isConfigured) {
-                discovery.charts(config, region, platform)
-            } else {
-                charts.fetchCharts(region)
+            val result = when {
+                platform == "yandex" -> {
+                    val direct = charts.fetchYandexChart(region)
+                    if (direct.isSuccess && direct.getOrDefault(emptyList()).isNotEmpty()) direct
+                    else if (config.isConfigured) discovery.charts(config, region, platform)
+                    else charts.fetchCharts("РФ")
+                }
+                config.isConfigured -> discovery.charts(config, region, platform)
+                else -> charts.fetchCharts(region)
             }
-            if (result.isSuccess) {
+            if (result.isSuccess && result.getOrDefault(emptyList()).isNotEmpty()) {
                 chartList = result.getOrDefault(emptyList())
-                if (chartList.isEmpty()) notify("Чарт пуст", true)
-            } else if (platform == "all" || platform == "apple") {
-                val fallback = charts.fetchCharts(region)
+            } else {
+                val fallback = charts.fetchCharts(if (platform == "yandex") "РФ" else region)
                 fallback.onSuccess { chartList = it }
                     .onFailure { notify("Чарт: ${result.exceptionOrNull()?.message ?: it.message}", true) }
-            } else {
-                notify("Чарт: ${result.exceptionOrNull()?.message ?: "источник недоступен"}", true)
             }
             chartLoading = false
         }
@@ -610,21 +617,29 @@ class AppController {
         scope.launch {
             onlineSearching = true
             onlineResults = emptyList()
-            val result = if (useYtDlp) {
-                ytdlp.search(query)
-            } else {
-                val config = prefs.supabaseConfig()
-                if (config.isConfigured) {
-                    discovery.search(config, query, provider)
+            try {
+                val result = if (useYtDlp) {
+                    ytdlp.search(query)
                 } else {
-                    Result.failure(IllegalStateException(
-                        "Мульти-поиск не настроен. Проверьте подключение Supabase в параметрах приложения."
-                    ))
+                    val config = prefs.supabaseConfig()
+                    if (config.isConfigured) {
+                        discovery.search(config, query, provider)
+                    } else {
+                        Result.failure(IllegalStateException(
+                            "Мульти-поиск не настроен. Проверьте подключение Supabase в параметрах приложения."
+                        ))
+                    }
                 }
+                result.onSuccess { list ->
+                    onlineResults = list.distinctBy { tr ->
+                        tr.id.ifBlank { "${tr.title}|${tr.artist}|${tr.source}" }
+                    }
+                }.onFailure { notify("Поиск: ${it.message}", true) }
+            } catch (t: Throwable) {
+                notify("Поиск: ${t.message ?: "ошибка поиска"}", true)
+            } finally {
+                onlineSearching = false
             }
-            result.onSuccess { onlineResults = it }
-                .onFailure { notify("Поиск: ${it.message}", true) }
-            onlineSearching = false
         }
     }
 

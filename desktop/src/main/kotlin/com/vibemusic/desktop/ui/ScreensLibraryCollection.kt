@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -84,7 +85,7 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                     )
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        items(c.collection.favorites, key = { it.id }) { track ->
+                        itemsIndexed(c.collection.favorites, key = { idx, track -> "${idx}:${track.id}" }) { _, track ->
                             CollectionTrackRow(
                                 track = track,
                                 pal = pal,
@@ -114,7 +115,7 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                             Text("Создайте первый плейлист.", color = pal.textColor.copy(alpha = 0.6f), fontSize = 12.sp)
                         } else {
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(c.collection.playlists, key = { it.id }) { playlist ->
+                                itemsIndexed(c.collection.playlists, key = { idx, playlist -> "${idx}:${playlist.id}" }) { _, playlist ->
                                     PlaylistListRow(
                                         playlist = playlist,
                                         selected = selectedPlaylistId == playlist.id,
@@ -159,7 +160,7 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                                 )
                             } else {
                                 LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    items(selected.tracks, key = { it.id }) { track ->
+                                    itemsIndexed(selected.tracks, key = { idx, track -> "${idx}:${track.id}" }) { _, track ->
                                         CollectionTrackRow(
                                             track = track,
                                             pal = pal,
@@ -194,7 +195,7 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                     )
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        items(c.collection.history, key = { it.id }) { track ->
+                        itemsIndexed(c.collection.history, key = { idx, track -> "${idx}:${track.id}" }) { _, track ->
                             CollectionTrackRow(
                                 track = track,
                                 pal = pal,
@@ -255,7 +256,7 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                     Text("Сначала добавьте папку с музыкой в разделе «Библиотека».", color = pal.textColor.copy(alpha = 0.7f))
                 } else {
                     LazyColumn(Modifier.width(500.dp).height(380.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        items(c.library, key = { it.id }) { track ->
+                        itemsIndexed(c.library, key = { idx, track -> "${idx}:${track.id}" }) { _, track ->
                             val alreadyAdded = selected?.tracks?.any { it.id == track.id } == true
                             Row(
                                 Modifier.fillMaxWidth()

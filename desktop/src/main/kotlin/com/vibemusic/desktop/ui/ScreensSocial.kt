@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -124,7 +125,7 @@ fun CommunityScreen(c: AppController, pal: VibePalette) {
             }
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(c.community, key = { it.id }) { track ->
+                itemsIndexed(c.community, key = { idx, track -> "${idx}:${track.id}" }) { _, track ->
                     CommunityCard(track, c, pal, onReport = { reportTarget = track })
                 }
             }
@@ -336,7 +337,7 @@ fun SocialScreen(c: AppController, pal: VibePalette) {
                 }
                 Spacer(Modifier.height(4.dp))
                 LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    items(c.friends, key = { it.id }) { peer ->
+                    itemsIndexed(c.friends, key = { idx, peer -> "${idx}:${peer.id}" }) { _, peer ->
                         val selected = c.selectedPeer?.id == peer.id
                         Row(
                             modifier = Modifier
@@ -440,7 +441,7 @@ private fun ChatPane(c: AppController, pal: VibePalette, peer: FriendProfile) {
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                items(c.messages, key = { it.id }) { msg ->
+                itemsIndexed(c.messages, key = { idx, msg -> "${idx}:${msg.id}" }) { _, msg ->
                     ChatBubble(msg, pal, json, onApplyTheme = { c.importVm2(it) }, onPlayUrl = { title, artist, url ->
                         c.playQueue(listOf(PlayItem(id = "shared:${msg.id}", title = title, artist = artist, streamUrl = url, source = "Из чата")), 0)
                     })

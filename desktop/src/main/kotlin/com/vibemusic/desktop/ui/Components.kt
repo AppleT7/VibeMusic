@@ -99,17 +99,19 @@ import kotlin.math.sin
 // ---------- Artwork loader (URL + local file) ----------
 
 object ArtworkCache {
-    private val cache = ConcurrentHashMap<String, ImageBitmap?>()
+    private val cache = ConcurrentHashMap<String, ImageBitmap>()
+    private val failed = ConcurrentHashMap.newKeySet<String>()
     private val http = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
         .build()
 
-    fun peek(source: String?): ImageBitmap? = if (source == null) null else cache[source]
+    fun peek(source: String?): ImageBitmap? = if (source.isNullOrBlank()) null else cache[source]
 
     suspend fun load(source: String?): ImageBitmap? {
         if (source.isNullOrBlank()) return null
-        if (cache.containsKey(source)) return cache[source]
+        cache[source]?.let { return it }
+        if (source in failed) return null
         val bmp = withContext(Dispatchers.IO) {
             runCatching {
                 val bytes = if (source.startsWith("http://") || source.startsWith("https://")) {
@@ -126,7 +128,12 @@ object ArtworkCache {
             }.getOrNull()
         }
         if (cache.size > 300) cache.clear()
-        cache[source] = bmp
+        if (failed.size > 300) failed.clear()
+        if (bmp != null) {
+            cache[source] = bmp
+        } else {
+            failed.add(source)
+        }
         return bmp
     }
 }

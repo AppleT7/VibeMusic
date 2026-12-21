@@ -81,7 +81,8 @@ class YtDlpService {
                 "--socket-timeout", "15"
             )
             val out = run(args, 60)
-            val root = json.parseToJsonElement(out).jsonObject
+            val jsonLine = out.lineSequence().firstOrNull { it.trimStart().startsWith("{") } ?: out.trim()
+            val root = json.parseToJsonElement(jsonLine).jsonObject
             val entries = root["entries"]?.jsonArray ?: return@runCatching emptyList()
             entries.mapNotNull { el ->
                 val o = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
@@ -100,7 +101,7 @@ class YtDlpService {
                     ?: (if (id.isNotBlank()) "https://i.ytimg.com/vi/$id/hqdefault.jpg" else null)
                 val stableVideoId = id.takeIf { it.matches(Regex("^[A-Za-z0-9_-]{11}$")) }
                 OnlineTrack(
-                    id = "yt:$id",
+                    id = "yt:${id.ifBlank { url.hashCode().toString() }}",
                     title = title,
                     artist = artist,
                     artworkUrl = thumb,
@@ -180,11 +181,13 @@ class YtDlpService {
 
     private fun run(args: List<String>, timeoutSeconds: Long): String {
         val pb = ProcessBuilder(args).redirectErrorStream(true)
+        pb.environment()["PYTHONIOENCODING"] = "utf-8"
+        pb.environment()["PYTHONUTF8"] = "1"
         val proc = pb.start()
         val buf = StringBuilder()
         val drain = Thread {
             runCatching {
-                proc.inputStream.bufferedReader().use { reader ->
+                proc.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
                     val chunk = CharArray(4096)
                     while (true) {
                         val n = reader.read(chunk)
