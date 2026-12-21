@@ -115,4 +115,5 @@ fun PlayerScreen(c: AppController, pal: VibePalette) {
             Text("${state.volume}%", color = pal.textColor, fontSize = 12.sp)
         }
     }
+    }
 }
