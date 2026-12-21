@@ -63,6 +63,14 @@ class ScreenLayoutConfigTest {
         assertEquals(LayoutActionCommand.SHUFFLE_LIBRARY, restored.actions.single().command)
     }
 
+    @Test fun everyScreenKeepsAtLeastOneVisibleSection() {
+        val everySection = ScreenLayoutCatalog.sections.values.flatten().map { it.id }.toSet()
+        val config = ScreenLayoutConfig(hiddenSections = everySection).normalized()
+        LayoutScreen.values().forEach { screen ->
+            assertTrue(config.orderedSections(screen).isNotEmpty())
+        }
+    }
+
     @Test fun actionsAreClampedToSafeLimits() {
         val actions = (1..20).map { index ->
             LayoutAction("id_$index", "Кнопка $index".repeat(12), "icon".repeat(12))
