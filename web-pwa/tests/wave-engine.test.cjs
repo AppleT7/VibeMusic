@@ -20,6 +20,7 @@ test('title normalization removes feat clauses and official-video labels', () =>
     'night drive'
   );
   assert.equal(canonicalKey('Artist feat. Guest', 'Night Drive - Official Audio'), 'artist|night drive');
+  assert.equal(normalizeCoreTitle('Night Drive Official Video'), 'night drive');
 });
 
 test('Android-style query builder applies mood, character, language and up to five seed tracks', () => {
@@ -162,7 +163,7 @@ test('foreign-language filter and remembered dislikes exclude matching results',
     search: async () => ({
       results: [
         track(variant ? 'fresh-new-id' : 'fresh-old-id',
-          variant ? 'Fresh Song (feat. Guest) [Official Video]' : 'Fresh Song', 'Fresh Artist'),
+          variant ? 'Fresh Song (feat. Guest) [Official Video]' : 'Fresh Song', variant ? 'Different Artist' : 'Fresh Artist'),
         track('russian-id', 'Русская песня', 'Исполнитель'),
         track('other-id', 'Clear Morning', 'Other Artist'),
       ],

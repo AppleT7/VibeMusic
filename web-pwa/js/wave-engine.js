@@ -35,6 +35,7 @@
     value = value.replace(NOISE_PARENS, ' ');
     value = value.replace(FEAT_TAIL, ' ');
     value = value.replace(/\s*[-–—]\s*(?:topic|official(?:\s+(?:music\s+)?)?(?:video|audio|lyrics?)|lyrics?|visualizer|audio|video)\s*$/i, ' ');
+    value = value.replace(/\s+(?:official\s+(?:music\s+)?(?:video|audio|lyrics?)|lyrics?|visualizer|audio|video|hd|4k|hq|explicit|clean)\s*$/i, ' ');
     return value.toLocaleLowerCase().replace(NON_WORD, ' ').trim().replace(/\s+/g, ' ');
   }
   function normalizeArtistTokens(raw) {
@@ -282,7 +283,9 @@
     function library() { try { return uniqueTracks(getLibrary()); } catch (_) { return []; } }
     function allSaved() {
       const items = library();
-      return items.concat(state.disliked.map(function (key) { return { id: key, title: key, artist: '' }; }));
+      return items.concat(state.disliked.map(function (key) {
+        return { id: key, title: key.split('|').slice(1).join('|'), artist: '' };
+      }));
     }
     function historyKeys() {
       const keys = new Set();
@@ -367,6 +370,7 @@
           const items = Array.isArray(result) ? result : (Array.isArray(result && result.results) ? result.results : []);
           const filtered = items.filter(function (track) { return !isExcluded(track, index, recent); });
           filtered.forEach(function (track) {
+            if (found.length >= targetCount) return;
             const id = trackIdentity(track), key = canonicalKey(track.artist, track.title);
             if (!id || seen.has(id) || seen.has(key)) return;
             seen.add(id); seen.add(key); found.push(track);
