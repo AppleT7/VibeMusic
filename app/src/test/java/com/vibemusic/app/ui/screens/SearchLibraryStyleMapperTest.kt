@@ -43,7 +43,7 @@ class SearchLibraryStyleMapperTest {
     @Test
     fun soundCloudUsesOrangeDenseRowsAndWaveAccent() {
         val style = SearchLibraryStyleMapper.from(AppStylePreset.SOUNDCLOUD)
-        assertEquals(0xFFFF5500, style.accentHex)
+        assertEquals(0xFFFF5500L, style.accentHex)
         assertEquals(SearchLibraryLayout.SOUNDCLOUD_DENSE, style.layout)
         assertEquals(6, style.rowCornerRadiusDp)
         assertTrue(style.compact)
