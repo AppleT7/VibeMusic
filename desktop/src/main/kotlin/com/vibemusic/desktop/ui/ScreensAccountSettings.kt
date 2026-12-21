@@ -506,7 +506,7 @@ fun CustomizationScreen(c: AppController, pal: VibePalette) {
         GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
             Column(Modifier.padding(18.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    SectionTitle("5 стилей оболочек", pal)
+                    SectionTitle("6 стилей оболочек", pal)
                     ActionButton("Сбросить стиль", pal) { c.resetStyle() }
                 }
                 Spacer(Modifier.height(10.dp))

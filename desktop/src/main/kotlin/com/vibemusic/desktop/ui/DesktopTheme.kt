@@ -52,10 +52,10 @@ fun DesktopRoot(controller: AppController) {
     val title = when (controller.currentScreen) {
         "home" -> "Главная"
         "charts" -> "Чарты мира и РФ"
-        "search" -> "Поиск и загрузка через yt-dlp"
+        "search" -> "Поиск музыки"
         "library" -> "Локальная библиотека"
         "collection" -> "Моя музыка • избранное, плейлисты и история"
-        "community" -> "Выложенные здесь • анти-фейк проверка"
+        "community" -> "Сообщество"
         "social" -> "Друзья и чат"
         "account" -> "Аккаунт VibeMusic"
         "custom" -> "Кастомизация и HUD-темы"

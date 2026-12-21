@@ -46,6 +46,8 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -376,8 +378,6 @@ fun TopBar(controller: AppController, pal: VibePalette, title: String) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            val st = controller.audio.state.value
-            PillBadge(if (st.engine.startsWith("VLC")) st.engine else "Аудио: ${st.engine}", if (st.engine.startsWith("VLC")) Color(0xFF4ADE80) else Color(0xFFF87171))
             val s = controller.session
             if (s != null) {
                 PillBadge("${s.publicId} • ${s.role}", Color(0xFF93C5FD))
@@ -450,6 +450,7 @@ fun NowPlayingBar(controller: AppController, pal: VibePalette) {
     val idx = controller.queueIndex
     val hasTrack = st.currentUri != null || controller.resolvingId != null
     var dragPos by remember(st.currentUri) { mutableStateOf<Float?>(null) }
+    var queueMenuExpanded by remember { mutableStateOf(false) }
     val duration = st.durationMs.coerceAtLeast(0L)
     val position = dragPos?.toLong() ?: st.positionMs.coerceAtLeast(0L)
 
@@ -484,7 +485,7 @@ fun NowPlayingBar(controller: AppController, pal: VibePalette) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = when {
-                            controller.resolvingId != null -> "Загрузка потока…"
+                            controller.resolvingId != null -> "Подготавливаем трек…"
                             st.currentTitle.isNotBlank() -> st.currentTitle
                             else -> "Ничего не играет"
                         },
@@ -495,7 +496,7 @@ fun NowPlayingBar(controller: AppController, pal: VibePalette) {
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = st.currentArtist.ifBlank { "Выберите трек в чартах, поиске или библиотеке" },
+                        text = st.currentArtist.ifBlank { "Выберите музыку для воспроизведения" },
                         color = pal.textColor.copy(alpha = 0.65f),
                         fontSize = 11.sp,
                         maxLines = 1,
@@ -503,7 +504,7 @@ fun NowPlayingBar(controller: AppController, pal: VibePalette) {
                     )
                     if (wide && queue.isNotEmpty() && idx in queue.indices) {
                         Text(
-                            "Очередь ${idx + 1}/${queue.size} • ${queue[idx].source}",
+                            "Трек ${idx + 1} из ${queue.size}",
                             color = pal.accentColor.copy(alpha = 0.8f),
                             fontSize = 10.sp,
                             maxLines = 1,
@@ -586,6 +587,46 @@ fun NowPlayingBar(controller: AppController, pal: VibePalette) {
                             tint = if (controller.repeatMode == DesktopRepeatMode.OFF)
                                 pal.textColor.copy(alpha = 0.55f) else pal.accentColor
                         )
+                    }
+                }
+                Box {
+                    ActionButton(
+                        text = "Очередь",
+                        pal = pal,
+                        modifier = Modifier.padding(start = 6.dp),
+                        enabled = queue.isNotEmpty(),
+                        onClick = { queueMenuExpanded = true }
+                    )
+                    DropdownMenu(
+                        expanded = queueMenuExpanded,
+                        onDismissRequest = { queueMenuExpanded = false },
+                        modifier = Modifier.background(pal.cardColor)
+                    ) {
+                        Text("Очередь воспроизведения", color = pal.textColor, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                        queue.forEachIndexed { queueItemIndex, item ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(item.title, color = if (queueItemIndex == idx) pal.accentColor else pal.textColor,
+                                            fontWeight = if (queueItemIndex == idx) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(item.artist, color = pal.textColor.copy(alpha = 0.58f), fontSize = 11.sp,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                },
+                                onClick = { queueMenuExpanded = false; controller.playFromQueue(queueItemIndex) },
+                                trailingIcon = {
+                                    Text(if (queueItemIndex == idx) "Играет" else "Убрать",
+                                        color = if (queueItemIndex == idx) pal.accentColor else pal.textColor.copy(alpha = 0.65f),
+                                        fontSize = 10.sp,
+                                        modifier = Modifier.clickable {
+                                            if (queueItemIndex != idx) controller.removeQueueItem(queueItemIndex)
+                                            queueMenuExpanded = false
+                                        })
+                                }
+                            )
+                        }
                     }
                 }
                 ActionButton(

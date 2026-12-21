@@ -844,6 +844,8 @@ class AppController {
 
     fun toggleFavorite(track: OnlineTrack) = toggleFavorite(track.toPlayItem())
 
+    fun enqueueOnlineTrack(track: OnlineTrack) = enqueueSavedTrack(track.toPlayItem().toRecord())
+
     fun addTrackToPlaylist(playlistId: String, track: OnlineTrack) =
         addTrackToPlaylist(playlistId, track.toPlayItem())
 
@@ -976,6 +978,33 @@ class AppController {
             return
         }
         playQueue(items, 0)
+    }
+
+    fun enqueueSavedTrack(track: DesktopTrackRecord) {
+        val item = track.toPlayItem()
+        val available = (!item.localPath.isNullOrBlank() && File(item.localPath).isFile) ||
+            !item.streamUrl.isNullOrBlank() || !item.webpageUrl.isNullOrBlank()
+        if (!available) {
+            notify("Источник трека недоступен", true)
+            return
+        }
+        if (queue.any { it.id == item.id }) {
+            notify("Трек уже есть в очереди")
+            return
+        }
+        queue = queue + item
+        notify("Добавлено в очередь")
+    }
+
+    fun removeQueueItem(index: Int) {
+        if (index !in queue.indices) return
+        if (index == queueIndex) {
+            notify("Сначала переключитесь на другой трек, чтобы убрать текущий", true)
+            return
+        }
+        queue = queue.toMutableList().also { it.removeAt(index) }
+        if (queueIndex > index) queueIndex -= 1
+        if (queue.isEmpty()) queueIndex = -1
     }
 
     private fun recordPlay(item: PlayItem) {

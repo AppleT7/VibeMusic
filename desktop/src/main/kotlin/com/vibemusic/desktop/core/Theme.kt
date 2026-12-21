@@ -34,7 +34,8 @@ enum class ShellPreset(
     YANDEX("Яндекс Музыка", "Волна, янтарь, точка", 0xFFFFCC00, 0xFF0E0D0C, 0xFF171513, 0xFF221F1C, 0xFFFFFFFF, 18, 22),
     APPLE("Apple Music", "Крупный iOS-стиль", 0xFFFA243C, 0xFF000000, 0xFF0D0D0F, 0xFF1C1C22, 0xFFFFFFFF, 14, 16),
     SPOTIFY("Spotify", "Плоский минимал", 0xFF1DB954, 0xFF121212, 0xFF181818, 0xFF242424, 0xFFFFFFFF, 8, 10),
-    DEEZER("Deezer", "Flow-кольцо, ультрафиолет", 0xFFA238FF, 0xFF0B0712, 0xFF140D21, 0xFF1F1533, 0xFFFFFFFF, 14, 16)
+    DEEZER("Deezer", "Flow-кольцо, ультрафиолет", 0xFFA238FF, 0xFF0B0712, 0xFF140D21, 0xFF1F1533, 0xFFFFFFFF, 14, 16),
+    SOUNDCLOUD("SoundCloud", "Тёмная сцена и фирменный оранжевый", 0xFFFF5500, 0xFF101010, 0xFF181818, 0xFF242424, 0xFFFFFFFF, 14, 16)
 }
 
 enum class PlayerLayoutStyle(val label: String) {
