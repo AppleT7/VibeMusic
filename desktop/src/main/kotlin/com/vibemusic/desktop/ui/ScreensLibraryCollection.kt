@@ -91,6 +91,7 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                                 primaryAction = "▶ Слушать",
                                 onPrimary = { c.playSavedTrack(track) },
                                 primaryEnabled = track.canReplay,
+                                onQueue = { c.enqueueSavedTrack(track) },
                                 secondaryAction = "Убрать",
                                 onSecondary = { c.removeFavorite(track.id) }
                             )
@@ -165,6 +166,7 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                                             primaryAction = "▶ Слушать",
                                             onPrimary = { c.playSavedTrack(track) },
                                             primaryEnabled = track.canReplay,
+                                            onQueue = { c.enqueueSavedTrack(track) },
                                             secondaryAction = "Убрать",
                                             onSecondary = { c.removeTrackFromPlaylist(selected.id, track.id) }
                                         )
@@ -199,6 +201,7 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                                 primaryAction = if (track.canReplay) "▶ Повторить" else "Недоступно",
                                 onPrimary = { c.playSavedTrack(track) },
                                 primaryEnabled = track.canReplay,
+                                onQueue = { c.enqueueSavedTrack(track) },
                                 secondaryAction = "",
                                 onSecondary = {}
                             )
@@ -304,6 +307,7 @@ private fun CollectionTrackRow(
     primaryAction: String,
     onPrimary: () -> Unit,
     primaryEnabled: Boolean,
+    onQueue: () -> Unit,
     secondaryAction: String,
     onSecondary: () -> Unit
 ) {
@@ -328,6 +332,8 @@ private fun CollectionTrackRow(
                 Text("Файл или источник недоступен", color = Color(0xFFFBBF24), fontSize = 10.sp)
             }
         }
+        ActionButton("В очередь", pal, enabled = primaryEnabled, onClick = onQueue)
+        Spacer(Modifier.width(6.dp))
         ActionButton(primaryAction, pal, enabled = primaryEnabled, primary = true, onClick = onPrimary)
         if (secondaryAction.isNotBlank()) {
             Spacer(Modifier.width(6.dp))

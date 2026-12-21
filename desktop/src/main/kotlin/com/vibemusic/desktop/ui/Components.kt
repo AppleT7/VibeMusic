@@ -46,6 +46,8 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -450,6 +452,7 @@ fun NowPlayingBar(controller: AppController, pal: VibePalette) {
     val idx = controller.queueIndex
     val hasTrack = st.currentUri != null || controller.resolvingId != null
     var dragPos by remember(st.currentUri) { mutableStateOf<Float?>(null) }
+    var queueMenuExpanded by remember { mutableStateOf(false) }
     val duration = st.durationMs.coerceAtLeast(0L)
     val position = dragPos?.toLong() ?: st.positionMs.coerceAtLeast(0L)
 
@@ -586,6 +589,46 @@ fun NowPlayingBar(controller: AppController, pal: VibePalette) {
                             tint = if (controller.repeatMode == DesktopRepeatMode.OFF)
                                 pal.textColor.copy(alpha = 0.55f) else pal.accentColor
                         )
+                    }
+                }
+                Box {
+                    ActionButton(
+                        text = "Очередь " + queue.size,
+                        pal = pal,
+                        modifier = Modifier.padding(start = 6.dp),
+                        enabled = queue.isNotEmpty(),
+                        onClick = { queueMenuExpanded = true }
+                    )
+                    DropdownMenu(
+                        expanded = queueMenuExpanded,
+                        onDismissRequest = { queueMenuExpanded = false },
+                        modifier = Modifier.background(pal.cardColor)
+                    ) {
+                        Text("Очередь воспроизведения", color = pal.textColor, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                        queue.forEachIndexed { queueItemIndex, item ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(item.title, color = if (queueItemIndex == idx) pal.accentColor else pal.textColor,
+                                            fontWeight = if (queueItemIndex == idx) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(item.artist, color = pal.textColor.copy(alpha = 0.58f), fontSize = 11.sp,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                },
+                                onClick = { queueMenuExpanded = false; controller.playFromQueue(queueItemIndex) },
+                                trailingIcon = {
+                                    Text(if (queueItemIndex == idx) "Играет" else "Убрать",
+                                        color = if (queueItemIndex == idx) pal.accentColor else pal.textColor.copy(alpha = 0.65f),
+                                        fontSize = 10.sp,
+                                        modifier = Modifier.clickable {
+                                            if (queueItemIndex != idx) controller.removeQueueItem(queueItemIndex)
+                                            queueMenuExpanded = false
+                                        })
+                                }
+                            )
+                        }
                     }
                 }
                 ActionButton(
