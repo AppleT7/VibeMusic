@@ -4,6 +4,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.vibemusic.desktop.audio.DesktopAudioEngine
+import com.vibemusic.desktop.audio.cleanupPreviousPreparedFile
+import com.vibemusic.desktop.audio.deleteStreamCacheFile
+import com.vibemusic.desktop.audio.needsMp3Conversion
+import com.vibemusic.desktop.audio.purgeStreamCacheDir
 import com.vibemusic.desktop.core.AppBuildInfo
 import com.vibemusic.desktop.core.AuthSession
 import com.vibemusic.desktop.core.ChartEntry
@@ -1184,7 +1188,7 @@ class AppController {
     fun playQueue(items: List<PlayItem>, index: Int) {
         if (items.isEmpty()) return
         preloadJob?.cancel()
-        preloadedFiles.values.forEach { runCatching { it.delete() } }
+        preloadedFiles.values.forEach { runCatching { deleteStreamCacheFile(it, streamCacheDir) } }
         preloadedFiles.clear()
         queue = items
         queueIndex = index.coerceIn(0, items.lastIndex)
@@ -1214,7 +1218,7 @@ class AppController {
                     activePlaybackItem = item
                     audio.play(file.absolutePath, item.title, item.artist, item.artworkUrl ?: item.localArtworkPath, item.durationMs)
                     updateNowPlaying(item)
-                    if (previous != null && previous != file) runCatching { previous.delete() }
+                    runCatching { cleanupPreviousPreparedFile(previous, file, streamCacheDir) }
                     preloadNext()
                 }
             } catch (ce: kotlinx.coroutines.CancellationException) {
@@ -1235,14 +1239,16 @@ class AppController {
         val nextItem = queue.getOrNull(nextIndex) ?: return
         // Never keep more than one speculative file on disk.
         val stale = preloadedFiles.keys.filter { it != nextItem.id }
-        stale.forEach { staleId -> preloadedFiles.remove(staleId)?.let { runCatching { it.delete() } } }
+        stale.forEach { staleId ->
+            preloadedFiles.remove(staleId)?.let { runCatching { deleteStreamCacheFile(it, streamCacheDir) } }
+        }
         if (preloadedFiles.containsKey(nextItem.id)) return
         preloadJob = scope.launch {
             val prepared = runCatching { prepareAudio(nextItem) }.getOrNull() ?: return@launch
             if (queue.getOrNull(nextIndex)?.id == nextItem.id && !preloadedFiles.containsKey(nextItem.id)) {
                 preloadedFiles[nextItem.id] = prepared
             } else {
-                runCatching { prepared.delete() }
+                runCatching { deleteStreamCacheFile(prepared, streamCacheDir) }
             }
         }
     }
@@ -1250,7 +1256,7 @@ class AppController {
     fun purgeStreamCacheFiles() {
         currentPreparedFile = null
         preloadedFiles.clear()
-        runCatching { streamCacheDir.listFiles()?.forEach { it.delete() } }
+        runCatching { purgeStreamCacheDir(streamCacheDir) }
     }
 
     /** Deletes stream-cache files on exit so downloads/converted audio never accumulate. */
@@ -1299,7 +1305,7 @@ class AppController {
         val key = cacheKey(input.absolutePath + ":" + input.length())
         val output = File(streamCacheDir, "$key.mp3")
         if (output.exists() && output.length() > 1024L) {
-            input.delete()
+            runCatching { deleteStreamCacheFile(input, streamCacheDir) }
             return@withContext output
         }
         val ffmpeg = ytdlp.findFfmpeg() ?: RuntimeToolInstaller.ensureFfmpeg()
@@ -1315,17 +1321,9 @@ class AppController {
         if (process.exitValue() != 0 || !output.exists() || output.length() < 1024L) {
             error("ffmpeg: ${log.takeLast(220)}")
         }
-        input.delete()
+        runCatching { deleteStreamCacheFile(input, streamCacheDir) }
         output
     }
-
-    /**
-     * VLC on some Linux/Windows setups hangs on network streams and on M4A/WebM decoding.
-     * Crash fix kept: those containers are transcoded to a local MP3 first. Safe MP3 files
-     * (local or downloaded) are handed to VLC directly without any re-encoding.
-     */
-    private fun needsMp3Conversion(file: File): Boolean =
-        file.extension.lowercase() in setOf("m4a", "mp4", "webm")
 
     private suspend fun prepareAudio(item: PlayItem): File {
         item.localPath?.let { rawPath ->

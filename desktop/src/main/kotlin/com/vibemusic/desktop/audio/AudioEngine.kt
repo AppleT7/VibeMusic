@@ -359,3 +359,36 @@ class DesktopAudioEngine {
         scope.cancel()
     }
 }
+
+internal val MP3_TRANSCODE_CONTAINER_EXTENSIONS = setOf("m4a", "mp4", "webm")
+
+/**
+ * VLC on some Linux/Windows setups hangs on network streams and on M4A/WebM decoding.
+ * Crash fix kept: those containers are transcoded to a local MP3 first. Safe MP3 files
+ * (local or downloaded) are handed to VLC directly without any re-encoding.
+ */
+internal fun needsMp3Conversion(file: File): Boolean =
+    file.extension.lowercase() in MP3_TRANSCODE_CONTAINER_EXTENSIONS
+
+/** True only for regular files directly inside the dedicated stream-cache directory. */
+internal fun isOwnedStreamCacheFile(file: File, cacheDir: File): Boolean = runCatching {
+    val cache = cacheDir.canonicalFile
+    val candidate = file.canonicalFile
+    candidate.parentFile == cache && candidate.isFile
+}.getOrDefault(false)
+
+/** Deletes a cache-owned temp file and never touches local/user media or directories. */
+internal fun deleteStreamCacheFile(file: File, cacheDir: File): Boolean {
+    if (!isOwnedStreamCacheFile(file, cacheDir)) return false
+    return runCatching { file.delete() }.getOrDefault(false)
+}
+
+/** Deletes the previous prepared file on a track switch only if it is an owned cache file. */
+internal fun cleanupPreviousPreparedFile(previous: File?, current: File, cacheDir: File): Boolean {
+    if (previous == null || previous == current) return false
+    return deleteStreamCacheFile(previous, cacheDir)
+}
+
+/** Deletes all direct temp files in the stream-cache directory (track switch/shutdown). */
+internal fun purgeStreamCacheDir(cacheDir: File): Int =
+    cacheDir.listFiles()?.count { deleteStreamCacheFile(it, cacheDir) } ?: 0
