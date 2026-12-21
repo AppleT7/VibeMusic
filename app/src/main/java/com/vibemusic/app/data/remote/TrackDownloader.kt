@@ -635,6 +635,8 @@ class TrackDownloader(
             // response is treated as a capability miss and safely falls back to one GET.
             val ranged = downloadGoogleVideoInChunks(url, tmpFile, userAgent, onProgress)
             if (!ranged) {
+                // A failed chunk attempt may already have reported partial progress.
+                onProgress(0f)
                 runCatching { tmpFile.delete() }
                 val req = Request.Builder()
                     .url(url)

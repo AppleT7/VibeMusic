@@ -1193,10 +1193,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * additionally prefetch before enqueueing because their items are appended progressively.
      */
     private fun prefetchNextQueuedStream() {
+        queuePrefetchJob?.cancel()
+        queuePrefetchJob = null
         val state = playerController.uiState.value
         val nextTrack = state.queue.getOrNull(state.currentIndex + 1) ?: return
         val remoteId = nextTrack.remoteId?.takeIf { Regex("^[A-Za-z0-9_-]{11}$").matches(it) } ?: return
-        queuePrefetchJob?.cancel()
         queuePrefetchJob = viewModelScope.launch {
             repository.prefetchStreamUrl(remoteId)
         }

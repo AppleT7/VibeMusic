@@ -58,15 +58,10 @@ class StreamDownloadPolicyTest {
     @Test
     fun unsupportedOrMismatchedRangeResponsesRequireSingleStreamFallback() {
         val requested = ByteRange(0L, 1023L)
-        val unsupportedResponses = listOf(
-            200 to null,
-            206 to "bytes 0-1022/4096",
-            206 to "bytes 0-1023/8192",
-            206 to "invalid"
-        )
-        unsupportedResponses.forEach { (status, range) ->
-            assertFalse(StreamDownloadPolicy.isValidPartialResponse(status, range, requested, 4096L))
-        }
+        assertFalse(StreamDownloadPolicy.isValidPartialResponse(200, null, requested, 4096L))
+        assertFalse(StreamDownloadPolicy.isValidPartialResponse(206, "bytes 0-1022/4096", requested, 4096L))
+        assertFalse(StreamDownloadPolicy.isValidPartialResponse(206, "bytes 0-1023/8192", requested, 4096L))
+        assertFalse(StreamDownloadPolicy.isValidPartialResponse(206, "invalid", requested, 4096L))
         assertTrue(StreamDownloadPolicy.isValidPartialResponse(206, "bytes 0-1023/4096", requested, 4096L))
         assertNull(StreamDownloadPolicy.parseContentRange("bytes */4096"))
     }

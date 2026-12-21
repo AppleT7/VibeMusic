@@ -698,11 +698,6 @@ class YouTubeMusicSearchClient {
         }
     }
 
-    /** Discard a URL after a failed transfer so the next attempt obtains a fresh signed URL. */
-    fun invalidateResolvedAudioStream(videoId: String) {
-        resolvedAudioCache.remove(videoId)
-    }
-
     suspend fun resolveVideoStreamFast(videoId: String): ResolvedVideoStream? = withContext(Dispatchers.IO) {
         for (clientConfig in innertubeClients) {
             val res = queryInnertubeVideoStream(videoId, clientConfig)
