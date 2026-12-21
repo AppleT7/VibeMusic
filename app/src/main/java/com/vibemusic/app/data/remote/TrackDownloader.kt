@@ -22,6 +22,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
@@ -609,7 +612,7 @@ class TrackDownloader(
         }
     }
 
-    private fun downloadStreamDirect(
+    private suspend fun downloadStreamDirect(
         url: String,
         dest: File,
         userAgent: String,
@@ -617,33 +620,41 @@ class TrackDownloader(
     ) {
         val tmpFile = File(dest.parentFile, "${dest.name}.part")
         try {
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", userAgent)
-                .header("Accept", "*/*")
-                .build()
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                val body = resp.body ?: error("Empty body")
-                val expectedLen = body.contentLength()
-                val total = expectedLen.coerceAtLeast(1L)
-                var readTotal = 0L
-                body.byteStream().use { input ->
-                    FileOutputStream(tmpFile).use { output ->
-                        val buf = ByteArray(16 * 1024)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n <= 0) break
-                            output.write(buf, 0, n)
-                            readTotal += n
-                            onProgress((readTotal.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+            // googlevideo commonly throttles a single long response. Use a small probe first,
+            // then fetch validated byte ranges concurrently. Any unsupported/invalid range
+            // response is treated as a capability miss and safely falls back to one GET.
+            val ranged = downloadGoogleVideoInChunks(url, tmpFile, userAgent, onProgress)
+            if (!ranged) {
+                runCatching { tmpFile.delete() }
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", userAgent)
+                    .header("Accept", "*/*")
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                    val body = resp.body ?: error("Empty body")
+                    val expectedLen = body.contentLength()
+                    val total = expectedLen.coerceAtLeast(1L)
+                    var readTotal = 0L
+                    body.byteStream().use { input ->
+                        FileOutputStream(tmpFile).use { output ->
+                            val buf = ByteArray(16 * 1024)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                output.write(buf, 0, n)
+                                readTotal += n
+                                onProgress((readTotal.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+                            }
                         }
                     }
-                }
-                if (readTotal <= 0L || (expectedLen > 0L && readTotal < expectedLen * 95L / 100L)) {
-                    error("Incomplete download: $readTotal / $expectedLen bytes")
+                    if (readTotal <= 0L || (expectedLen > 0L && readTotal < expectedLen * 95L / 100L)) {
+                        error("Incomplete download: $readTotal / $expectedLen bytes")
+                    }
                 }
             }
+            if (!tmpFile.exists() || tmpFile.length() <= 0L) error("Empty downloaded file")
             if (dest.exists()) dest.delete()
             if (!tmpFile.renameTo(dest)) {
                 tmpFile.copyTo(dest, overwrite = true)
@@ -653,6 +664,83 @@ class TrackDownloader(
         } catch (t: Throwable) {
             runCatching { tmpFile.delete() }
             throw t
+        }
+    }
+
+    private suspend fun downloadGoogleVideoInChunks(
+        url: String,
+        tmpFile: File,
+        userAgent: String,
+        onProgress: (Float) -> Unit
+    ): Boolean {
+        val host = url.toHttpUrlOrNull()?.host?.lowercase().orEmpty()
+        if (host != "googlevideo.com" && !host.endsWith(".googlevideo.com")) return false
+
+        val probe = runCatching {
+            httpClient.newCall(
+                Request.Builder().url(url)
+                    .header("User-Agent", userAgent)
+                    .header("Accept", "*/*")
+                    .header("Range", "bytes=0-0")
+                    .build()
+            ).execute().use { response ->
+                val range = StreamDownloadPolicy.parseContentRange(response.header("Content-Range"))
+                if (response.code != 206 || range == null || range.start != 0L || range.endInclusive != 0L) {
+                    return false
+                }
+                range.totalLength
+            }
+        }.getOrElse { return false }
+
+        val ranges = StreamDownloadPolicy.planRanges(probe)
+        if (ranges.size < 2) return false
+        tmpFile.parentFile?.mkdirs()
+        val completedBytes = AtomicLong(0L)
+        val file = RandomAccessFile(tmpFile, "rw")
+        try {
+            file.setLength(probe)
+            val channel = file.channel
+            coroutineScope {
+                ranges.map { range ->
+                    async(Dispatchers.IO) {
+                        val response = httpClient.newCall(
+                            Request.Builder().url(url)
+                                .header("User-Agent", userAgent)
+                                .header("Accept", "*/*")
+                                .header("Range", "bytes=${range.start}-${range.endInclusive}")
+                                .build()
+                        ).execute()
+                        response.use { resp ->
+                            if (!StreamDownloadPolicy.isValidPartialResponse(
+                                    resp.code, resp.header("Content-Range"), range, probe
+                                )
+                            ) error("Range not supported or mismatched")
+                            val bytes = resp.body?.bytes() ?: error("Empty range body")
+                            val expected = (range.endInclusive - range.start + 1L).toInt()
+                            if (bytes.size != expected) error("Short range: ${bytes.size} / $expected")
+                            val buffer = java.nio.ByteBuffer.wrap(bytes)
+                            var position = range.start
+                            while (buffer.hasRemaining()) {
+                                val written = channel.write(buffer, position)
+                                if (written <= 0) error("Unable to write range chunk")
+                                position += written
+                            }
+                            val done = completedBytes.addAndGet(bytes.size.toLong())
+                            onProgress((done.toFloat() / probe.toFloat()).coerceIn(0f, 1f))
+                        }
+                    }
+                }.awaitAll()
+            }
+            file.channel.force(true)
+            return tmpFile.length() == probe
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) {
+            Log.w("TrackDownloader", "Range download failed; retrying as a single stream: ${t.message}")
+            runCatching { tmpFile.delete() }
+            return false
+        } finally {
+            runCatching { file.close() }
         }
     }
 
