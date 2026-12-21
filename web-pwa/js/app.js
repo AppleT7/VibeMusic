@@ -421,7 +421,7 @@
     state.theme = t;
     if (VM.homeLayout) VM.homeLayout.applyPreset(t.preset);
     applyAndSaveTheme();
-    if (!silent) VM.toast('Тема применена' + (t.hudLayouts && Object.keys(t.hudLayouts).length ? ' (HUD-элементов: ' + Object.keys(t.hudLayouts).length + ')' : ''));
+    if (!silent) VM.toast('Оформление применено');
   }
 
   function resetSocial() {
@@ -860,7 +860,7 @@
         break;
       case 'theme-export-copy': {
         const ok = await VM.copyText(VM.exportVm2(state.theme));
-        VM.toast(ok ? 'Код VM2 скопирован в буфер' : 'Не удалось скопировать', !ok);
+        VM.toast(ok ? 'Код оформления скопирован в буфер' : 'Не удалось скопировать', !ok);
         break;
       }
       case 'theme-share-modal': await VM.modals.openShareTheme(); break;
