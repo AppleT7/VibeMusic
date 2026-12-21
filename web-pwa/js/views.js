@@ -887,7 +887,7 @@
       ? `<img src="${esc(cur.artworkUrl)}" alt="" crossorigin="anonymous">` : icon('music');
     const fav = favoriteIds().includes(cur.id);
     const pieces = [];
-    pieces.push(wrap('VISUALIZER_RING', '<canvas class="vm-visualizer-canvas hud-visualizer-canvas \${p.playing ? 'is-playing' : 'is-paused'}" data-vm-visualizer="\${esc(t.visualizer || 'BARS')}" aria-label="Аудиовизуализатор" role="img"></canvas>'));
+    pieces.push(t.visualizer === 'OFF' ? '' : wrap('VISUALIZER_RING', `<canvas class="vm-visualizer-canvas hud-visualizer-canvas ${p.playing ? 'is-playing' : 'is-paused'}" data-vm-visualizer="${esc(t.visualizer || 'BARS')}" aria-label="Аудиовизуализатор" role="img"></canvas>`));
     pieces.push(wrap('ARTWORK', `<div class="player-art hud-art">${art}</div>`));
     pieces.push(wrap('TITLE_ARTIST', `<div class="hud-title-wrap"><div class="player-title">${esc(cur.title)}</div><div class="player-artist">${esc(cur.artist)}</div></div>`));
     pieces.push(wrap('FAVORITE_BTN', `<button class="icon-btn hud-round ${fav ? 'accent' : ''}" type="button" data-action="player-favorite" aria-label="В избранное">${icon('heart')}</button>`));
