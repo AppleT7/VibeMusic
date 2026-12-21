@@ -187,6 +187,9 @@ fun SearchScreen(
                 color = primaryText,
                 modifier = Modifier.padding(horizontal = screenStyle.pagePaddingDp.dp, vertical = 14.dp)
             )
+            if (screenStyle.waveAccent) {
+                PresetWaveAccent(accent, Modifier.padding(start = screenStyle.pagePaddingDp.dp))
+            }
             if (screenStyle.thinDividers) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = screenStyle.pagePaddingDp.dp).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
             }
@@ -309,7 +312,7 @@ fun SearchScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = screenStyle.pagePaddingDp.dp, vertical = 4.dp)
                                 .clip(RoundedCornerShape(screenStyle.cardCornerRadiusDp.dp))
-                                .background(Brush.linearGradient(listOf(c1.copy(alpha = 0.88f), c2)))
+                                .background(Brush.linearGradient(listOf(c1.copy(alpha = if (screenStyle.keepCategoryPalette) 0.88f else 0.30f), c2)))
                                 .then(if (screenStyle.borderAlpha > 0f) Modifier.border(1.dp, Color.White.copy(alpha = screenStyle.borderAlpha), RoundedCornerShape(screenStyle.cardCornerRadiusDp.dp)) else Modifier)
                                 .padding(14.dp)
                         ) {
