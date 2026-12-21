@@ -82,6 +82,8 @@ import com.vibemusic.app.data.local.AiTrackDetector
 import com.vibemusic.app.data.local.TrackEntity
 import com.vibemusic.app.data.prefs.AppPreferences
 import com.vibemusic.app.data.prefs.LayoutHeaderStyle
+import com.vibemusic.app.data.prefs.LayoutScreen
+import com.vibemusic.app.data.prefs.orderedSections
 import com.vibemusic.app.data.prefs.isSectionVisible
 import com.vibemusic.app.data.prefs.rememberScreenLayoutConfig
 import com.vibemusic.app.data.remote.DiscoveryCategory
@@ -418,89 +420,87 @@ fun SearchScreen(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 165.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        if (layoutConfig.isSectionVisible("history") && searchHistory.isNotEmpty()) {
-                            item {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.History, contentDescription = null, tint = SpotifyTextSecondary, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("История поиска", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        layoutConfig.orderedSections(LayoutScreen.SEARCH).forEach { sectionId ->
+                            when (sectionId) {
+                                "history" -> if (searchHistory.isNotEmpty()) item {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Default.History, contentDescription = null, tint = SpotifyTextSecondary, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("История поиска", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        }
+                                        TextButton(onClick = onClearSearchHistory) {
+                                            Text("Очистить", color = SpotifyTextSecondary)
+                                        }
                                     }
-                                    TextButton(onClick = onClearSearchHistory) {
-                                        Text("Очистить", color = SpotifyTextSecondary)
-                                    }
-                                }
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    searchHistory.forEach { q ->
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(18.dp))
-                                                .background(Color.White.copy(alpha = 0.07f))
-                                                .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(18.dp))
-                                                .clickable {
-                                                    onOnlineQueryChange(q)
-                                                    onSearchOnline()
-                                                }
-                                                .padding(horizontal = 12.dp, vertical = 7.dp)
-                                        ) {
-                                            Text(q, style = MaterialTheme.typography.labelMedium, color = SpotifyTextPrimary)
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        searchHistory.forEach { q ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(18.dp))
+                                                    .background(Color.White.copy(alpha = 0.07f))
+                                                    .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(18.dp))
+                                                    .clickable {
+                                                        onOnlineQueryChange(q)
+                                                        onSearchOnline()
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                                            ) {
+                                                Text(q, style = MaterialTheme.typography.labelMedium, color = SpotifyTextPrimary)
+                                            }
                                         }
                                     }
                                 }
-                            }
-                        }
-
-                        if (layoutConfig.isSectionVisible("trending")) item {
-                            Text(
-                                text = "Обзор по жанрам и настроению",
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                color = SpotifyTextPrimary
-                            )
-                        }
-
-                        if (layoutConfig.isSectionVisible("categories")) items(DISCOVERY_TILES.chunked(2)) { pair ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                pair.forEach { tile ->
-                                    val shape = RoundedCornerShape(16.dp)
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(78.dp)
-                                            .vibePressScale()
-                                            .clip(shape)
-                                            .background(Brush.linearGradient(listOf(tile.c1, tile.c2)))
-                                            .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
-                                            .clickable {
-                                                keyboard?.hide()
-                                                onOpenDiscoveryCategory(tile.category, false)
-                                            }
-                                            .padding(12.dp)
+                                "trending" -> item {
+                                    Text(
+                                        text = "Обзор по жанрам и настроению",
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = SpotifyTextPrimary
+                                    )
+                                }
+                                "categories" -> items(DISCOVERY_TILES.chunked(2)) { pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Text(
-                                            text = tile.category.title,
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp),
-                                            color = Color.White,
-                                            maxLines = 2,
-                                            modifier = Modifier.align(Alignment.TopStart)
-                                        )
-                                        Icon(
-                                            imageVector = tile.icon,
-                                            contentDescription = null,
-                                            tint = Color.White.copy(alpha = 0.34f),
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .align(Alignment.BottomEnd)
-                                        )
+                                        pair.forEach { tile ->
+                                            val shape = RoundedCornerShape(16.dp)
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(78.dp)
+                                                    .vibePressScale()
+                                                    .clip(shape)
+                                                    .background(Brush.linearGradient(listOf(tile.c1, tile.c2)))
+                                                    .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
+                                                    .clickable {
+                                                        keyboard?.hide()
+                                                        onOpenDiscoveryCategory(tile.category, false)
+                                                    }
+                                                    .padding(12.dp)
+                                            ) {
+                                                Text(
+                                                    text = tile.category.title,
+                                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp),
+                                                    color = Color.White,
+                                                    maxLines = 2,
+                                                    modifier = Modifier.align(Alignment.TopStart)
+                                                )
+                                                Icon(
+                                                    imageVector = tile.icon,
+                                                    contentDescription = null,
+                                                    tint = Color.White.copy(alpha = 0.34f),
+                                                    modifier = Modifier.size(34.dp).align(Alignment.BottomEnd)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
