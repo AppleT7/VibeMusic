@@ -555,6 +555,45 @@
     </div>`;
   };
 
+  function homeLayoutStudioHtml(theme) {
+    const preset = String((theme && theme.preset) || 'VIBEMUSIC').toUpperCase();
+    const config = VM.homeLayout ? VM.homeLayout.getConfig(preset) : {
+      headerStyle: 'GREETING', waveStyle: 'GLASS_CARD', shortcutsStyle: 'TILES_2X2',
+      cardsStyle: 'STANDARD',
+      sectionOrder: ['WAVE', 'SHORTCUTS', 'MIXES', 'RECENT', 'DOWNLOADED', 'ADDED', 'RECOMMENDATIONS', 'CHARTS'],
+      hiddenSections: []
+    };
+    const labels = {
+      WAVE: 'Моя волна', SHORTCUTS: 'Быстрый доступ', MIXES: 'Миксы дня',
+      RECENT: 'Недавно слушали', DOWNLOADED: 'Скачано для офлайна',
+      ADDED: 'Недавно добавленные', RECOMMENDATIONS: 'Новое по вкусу', CHARTS: 'Чарты мира и РФ'
+    };
+    const fields = [
+      ['headerStyle', 'Шапка', [['GREETING', 'Приветствие'], ['SPOTIFY_PILLS', 'Капсулы Spotify'], ['APPLE_EDITORIAL', 'Витрина Apple'], ['SOUNDCLOUD_TABS', 'Вкладки SoundCloud'], ['YANDEX_MINIMAL', 'Минимальная Яндекс'], ['MINIMAL', 'Компактная']]],
+      ['waveStyle', 'Моя волна', [['GLASS_CARD', 'Стеклянная карточка'], ['YANDEX_HERO', 'Крупная волна Яндекс'], ['DEEZER_FLOW', 'Flow Deezer'], ['COMPACT_BAR', 'Компактная строка'], ['HIDDEN', 'Скрыть']]],
+      ['shortcutsStyle', 'Быстрый доступ', [['TILES_2X2', 'Плитки 2×2'], ['SPOTIFY_GRID_2X3', 'Сетка Spotify 2×3'], ['SOUNDCLOUD_FEED', 'Лента SoundCloud'], ['PILL_STRIP', 'Кнопки в ряд'], ['HIDDEN', 'Скрыть']]],
+      ['cardsStyle', 'Карточки', [['STANDARD', 'Стандартные'], ['SPOTIFY_SQUARES', 'Квадратные Spotify'], ['APPLE_SHOWCASE', 'Высокие Apple'], ['SOUNDCLOUD_DENSE', 'Плотные SoundCloud'], ['YANDEX_BENTO', 'Блоки Яндекс']]]
+    ];
+    const fieldHtml = fields.map(function (field) {
+      const options = field[2].map(function (option) {
+        return '<option value="' + option[0] + '"' + (config[field[0]] === option[0] ? ' selected' : '') + '>' + option[1] + '</option>';
+      }).join('');
+      return '<label class="field home-layout-field"><span>' + field[1] + '</span><select class="select" data-home-layout-variant="' + field[0] + '">' + options + '</select></label>';
+    }).join('');
+    const orderHtml = config.sectionOrder.map(function (id, index) {
+      const visible = config.hiddenSections.indexOf(id) < 0;
+      return '<div class="home-layout-row"><span class="home-layout-order">' + (index + 1) + '</span><strong>' + labels[id] + '</strong><div class="home-layout-row-actions">' +
+        '<button class="icon-btn" type="button" data-action="home-layout-move" data-section="' + id + '" data-direction="up" aria-label="Переместить выше" ' + (index === 0 ? 'disabled' : '') + '>↑</button>' +
+        '<button class="icon-btn" type="button" data-action="home-layout-move" data-section="' + id + '" data-direction="down" aria-label="Переместить ниже" ' + (index === config.sectionOrder.length - 1 ? 'disabled' : '') + '>↓</button>' +
+        '<button class="home-layout-visibility ' + (visible ? 'active' : '') + '" type="button" data-action="home-layout-toggle" data-section="' + id + '" data-visible="' + visible + '">' +
+        (visible ? 'Показывать' : 'Скрыто') + '</button></div></div>';
+    }).join('');
+    return '<section class="card home-layout-studio"><div class="section-head"><div><h2>Конструктор Главного экрана</h2>' +
+      '<p class="note">Порядок разделов и оформление сохраняются отдельно для каждого стиля.</p></div>' +
+      '<button class="btn small ghost" type="button" data-action="home-layout-reset">Сбросить</button></div>' +
+      '<div class="home-layout-variants">' + fieldHtml + '</div><div class="home-layout-sections">' + orderHtml + '</div></section>';
+  }
+
   // ---------- Themes ----------
   function detectHudPreset(theme) {
     const cur = JSON.stringify(theme.hudLayouts || {});
@@ -651,6 +690,8 @@
         </form>
         <div class="theme-saved-list">${savedPresetCards || '<div class="empty">Здесь появятся ваши сохранённые оформления.</div>'}</div>
       </section>
+
+      ${homeLayoutStudioHtml(t)}
 
       <div class="home-grid">
         <div class="stack">
