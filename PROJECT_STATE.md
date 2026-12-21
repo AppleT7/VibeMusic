@@ -1,0 +1,26 @@
+# VibeMusic — Project State
+
+Updated: 2026-12-21
+Canonical version: `1.2.9` (`release-version.txt`, remote tags up to `v1.2.9`)
+Repository: `AppleT7/VibeMusic` (`main`)
+
+## Shipped Highlights (through v1.2.9)
+
+- **Account-scoped Library Sync (manual, all 4 platforms):** Supabase RLS-protected `user_library_*` tables (7 tables, 17 policies, 10 triggers deployed in production). Syncs favourites, playlists/order, and listening history via validated provider IDs only (`LIBRARY_SYNC_CONTRACT.md`). Local audio files stay strictly device-local.
+- **Single-source Versioning & In-App Updates:** `release-version.txt` drives Android, Desktop, iOS, and PWA versions via `scripts/sync_release_version.py`; all 4 platforms check for new releases (PWA publishes a network-only version manifest + active-cache isolation).
+- **Music Discovery & Playback Reliability:**
+  - Multi-source discovery & SoundCloud playback support (`supabase/functions/music-discovery`).
+  - Android: fast YouTube stream resolution (`IOS_PRODUCER`), restored YouTube downloads, automatic recovery of failed online playback, custom 1:1 HUD editor (`CustomHudPlayer.kt`, `HudCanvasGeometry.kt`) with live spectrum visualizer, clipboard read gated on window focus, account gates (`AccountGate.kt`).
+  - Desktop: crash-free VLC playback (safe MP3 direct play, M4A/MP4/WebM transcode via ffmpeg), next-track preload, temp stream-cache cleanup on track switch & exit, iTunes RSS primary charts + Apple RSS fallback.
+  - Web/PWA: full-screen player layout fix, active-cache service worker isolation, Node unit tests (`web-pwa/tests/`).
+  - iOS: static cleanups, in-app update detection, CI simulator build on `macos-latest`.
+- **Cross-Platform Parity & Monetization:** 10-band EQ (platform DSP boundaries documented in `PLATFORM_PARITY_AUDIT.md`), LRCLIB lyrics, sleep timer (fixed + end-of-track), Google OAuth (native Credential Manager on Android + PKCE elsewhere), Boosty link (`https://boosty.to/vibemusic`) & Telegram support across all clients and `README.md`.
+- **CI:** GitHub Actions updated to Node 24 versions (`cross-platform-ci.yml`, `release.yml`, `pages.yml`, `library-sync-staging.yml`, `community-play-rate-limit-*.yml`).
+
+## Known Gaps & Next Priorities
+
+- **Production rate-limit migration:** `increment_community_track_play(uuid)` rate-limiting is verified on staging but not yet deployed to production (`docs/community-play-rate-limit.md`).
+- **Two-device acceptance tests:** Staging library sync tests (offline replay, tombstones, conflict recovery, account switching) still need live execution with 2 test accounts/devices (`docs/staging-library-sync-setup.md`).
+- **Live auth verification:** Verify Google OAuth and post-login social/chat/stats flows on real devices.
+- **Test coverage & tooling:** Fast unified local check runner, extra offline unit tests for PWA sync conflict/tombstone logic and Desktop audio routing/cleanup, and updated parity audit notes for `v1.2.3`–`v1.2.9`.
+- **iOS physical testing:** CI compiles on `macos-latest`, but real device execution requires Apple Developer/TestFlight or sideloading (`ios/SIDELOAD_IOS.md`).
