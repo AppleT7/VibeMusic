@@ -197,7 +197,7 @@ fun SearchScreen(
                 onSelect = { searchOnlineMode = it }
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(if (screenStyle.compact) 8.dp else 12.dp))
 
             val activeQuery = if (searchOnlineMode) onlineQuery else localQuery
             OutlinedTextField(
@@ -276,7 +276,7 @@ fun SearchScreen(
                     .padding(horizontal = screenStyle.pagePaddingDp.dp)
             )
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(if (screenStyle.compact) 6.dp else 10.dp))
 
             if (searchOnlineMode) {
                 if (!isOnline) {
@@ -417,7 +417,7 @@ fun SearchScreen(
                 } else if (onlineResults.isEmpty()) {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 165.dp),
+                        contentPadding = PaddingValues(start = screenStyle.pagePaddingDp.dp, end = screenStyle.pagePaddingDp.dp, top = 6.dp, bottom = 165.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         if (searchHistory.isNotEmpty()) {
@@ -561,6 +561,13 @@ fun SearchScreen(
                     contentPadding = PaddingValues(bottom = 165.dp)
                 ) {
                     itemsIndexed(filtered, key = { _, t -> t.id }) { index, track ->
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = screenStyle.rowHorizontalPaddingDp.dp, vertical = screenStyle.rowVerticalSpacingDp.dp)
+                                .clip(RoundedCornerShape(screenStyle.rowCornerRadiusDp.dp))
+                                .background(surface.copy(alpha = screenStyle.rowBackgroundAlpha))
+                        ) {
                         TrackRow(
                             track = track,
                             isPlaying = track.uri == currentPlayingUri && isPlaybackPlaying,
@@ -575,6 +582,7 @@ fun SearchScreen(
                             onDelete = { onDeleteTrack(track) },
                             onDeleteFromDevice = { onDeleteFromDevice(track) }
                         )
+                        }
                     }
                 }
             }
@@ -654,6 +662,9 @@ private fun OnlineTrackRow(
                         color = if (sourceBadge == "SC") Color(0xFFFF8844) else accent
                     )
                 }
+                if (style.waveAccent) {
+                    PresetWaveAccent(accent)
+                }
                 Text(
                     text = buildString {
                         append(item.artist)
@@ -663,6 +674,7 @@ private fun OnlineTrackRow(
                         }
                     },
                     style = MaterialTheme.typography.bodyMedium,
+                    color = secondaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
