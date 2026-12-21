@@ -555,7 +555,9 @@
 
       // Charts & search
       case 'search-provider': {
-        const provider = el.dataset.provider || 'all';
+        const rawProvider = el.dataset.provider || 'all';
+        const provider = typeof VM.normalizeSearchProvider === 'function'
+          ? VM.normalizeSearchProvider(rawProvider) : rawProvider;
         if (provider !== state.search.provider) {
           state.search.provider = provider;
           render();

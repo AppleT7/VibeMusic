@@ -36,11 +36,48 @@
   ];
   VM.SEARCH_PROVIDERS = [
     { id: 'all', label: 'Все источники' },
-    { id: 'youtube_music', label: 'YouTube Music' },
     { id: 'youtube', label: 'YouTube' },
     { id: 'soundcloud', label: 'SoundCloud' },
     { id: 'itunes', label: 'iTunes' },
   ];
+
+  function normalizeSearchProvider(providerId) {
+    const raw = String(providerId || 'all').trim().toLowerCase();
+    if (!raw || raw === 'all') return 'all';
+    if (raw === 'youtube_music' || raw === 'youtube') return 'youtube';
+    return raw;
+  }
+  function searchProviderMatches(itemProvider, selectedProvider) {
+    const selected = normalizeSearchProvider(selectedProvider);
+    if (selected === 'all') return true;
+    const raw = String(itemProvider || '').trim().toLowerCase();
+    if (selected === 'youtube') return raw === 'youtube' || raw === 'youtube_music';
+    return raw === selected;
+  }
+  function unifyProviderStatuses(list) {
+    const out = [];
+    let youtubeStatus = null;
+    for (const raw of Array.isArray(list) ? list : []) {
+      if (!raw) continue;
+      const id = normalizeSearchProvider(raw.id);
+      const count = Number(raw.count || 0);
+      const error = String(raw.error || '');
+      if (id === 'youtube') {
+        if (youtubeStatus) {
+          youtubeStatus.count += count;
+          if (!youtubeStatus.error && error) youtubeStatus.error = error;
+        } else {
+          youtubeStatus = { id, count, error };
+          out.push(youtubeStatus);
+        }
+        continue;
+      }
+      out.push({ id, count, error });
+    }
+    return out;
+  }
+  VM.normalizeSearchProvider = normalizeSearchProvider;
+  VM.searchProviderMatches = searchProviderMatches;
 
   async function discoveryRequest(payload) {
     if (!VM.isConfigured()) throw new Error('Сервис поиска временно не настроен.');
@@ -116,25 +153,37 @@
   VM.searchOnline = async (term, providerId) => {
     const query = String(term || '').trim();
     if (!query) return { results: [], providers: [] };
-    const data = await discoveryRequest({ action: 'search', query, provider: providerId || 'all' });
+    const provider = normalizeSearchProvider(providerId);
+    // The shared edge function accepts one exact provider id. Requesting "all"
+    // keeps the music-first YouTube Music source in the mix; the unified
+    // YouTube result list is then filtered and labelled on the client.
+    const requestProvider = provider === 'youtube' ? 'all' : provider;
+    const data = await discoveryRequest({ action: 'search', query, provider: requestProvider });
     return {
-      results: Array.isArray(data && data.results) ? data.results.map((item) => ({
-        id: item.id,
-        title: item.title,
-        artist: item.artist,
-        album: item.album || '',
-        durationMs: Number(item.durationMs || 0),
-        artworkUrl: upsampleArt(item.artworkUrl || ''),
-        streamUrl: item.streamUrl || '',
-        webpageUrl: item.webpageUrl || '',
-        source: item.source || item.provider || 'Источник',
-        provider: item.provider || '',
-        providerTrackId: item.providerTrackId || '',
-        isPreview: item.isPreview === true,
-        canDownload: item.canDownload === true && !!item.downloadUrl,
-        downloadUrl: item.canDownload === true ? item.downloadUrl : '',
-      })) : [],
-      providers: Array.isArray(data && data.providers) ? data.providers : [],
+      results: (Array.isArray(data && data.results) ? data.results : [])
+        .filter((item) => item && searchProviderMatches(item.provider, provider))
+        .map((item) => {
+          const rawProvider = String(item.provider || '').trim().toLowerCase();
+          const isYoutube = searchProviderMatches(rawProvider, 'youtube');
+          return {
+            id: item.id,
+            title: item.title,
+            artist: item.artist,
+            album: item.album || '',
+            durationMs: Number(item.durationMs || 0),
+            artworkUrl: upsampleArt(item.artworkUrl || ''),
+            streamUrl: item.streamUrl || '',
+            webpageUrl: item.webpageUrl || '',
+            source: isYoutube ? 'YouTube' : (item.source || item.provider || 'Источник'),
+            provider: item.provider || '',
+            providerTrackId: item.providerTrackId || '',
+            isPreview: item.isPreview === true,
+            canDownload: item.canDownload === true && !!item.downloadUrl,
+            downloadUrl: item.canDownload === true ? item.downloadUrl : '',
+          };
+        }),
+      providers: unifyProviderStatuses(data && data.providers)
+        .filter((p) => provider === 'all' || searchProviderMatches(p.id, provider)),
     };
   };
 
