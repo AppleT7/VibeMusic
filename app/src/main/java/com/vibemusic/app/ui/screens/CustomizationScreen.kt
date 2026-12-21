@@ -218,6 +218,9 @@ fun CustomizationScreen(
             }
         }
 
+
+        ScreenLayoutStudioSection()
+
         Column(
             modifier = Modifier.padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
