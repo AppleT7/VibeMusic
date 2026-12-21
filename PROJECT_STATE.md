@@ -1,7 +1,7 @@
 # VibeMusic — Project State
 
 Updated: 2026-12-21
-Canonical version: `1.2.9` (`release-version.txt`, remote tags up to `v1.2.9`)
+Canonical version: `1.3.0` (`release-version.txt`, releasing `v1.3.0` via `release.yml`)
 Repository: `AppleT7/VibeMusic` (`main`)
 
 ## Shipped Highlights (through v1.2.9)
@@ -58,7 +58,7 @@ Repository: `AppleT7/VibeMusic` (`main`)
 ## Known Gaps & Next Priorities
 
 - **Redeploy `music-discovery` edge function:** Client fallbacks fix `"Неизвестное действие"` and Yandex charts immediately; redeploying `supabase/functions/music-discovery/index.ts` enables updated server-side `action: "resolve"` and RU Yandex fallback.
-- **Remaining Parity:** iOS visualizer studio 2.0 parity & Search/Library styling on Desktop/PWA if desired; `[desktop-search-resilience-tests]` queued for OpenCode.
+- **Remaining Parity (queued for OpenCode & ChatGPT):** Full 1-to-1 Android parity wave for **Web/PWA** (priority #1: 6-preset customizable Home screen + Search/Library presets, infinite My Wave + Daily Mixes, Vibe Wrapped stats, Web Audio ambient mixer) and **Desktop** (6-preset Home constructor, Search/Library styling, infinite My Wave, `[desktop-search-resilience-tests]`).
 - **Production rate-limit migration:** `increment_community_track_play(uuid)` rate-limiting is verified on staging but not yet deployed to production (`docs/community-play-rate-limit.md`).
 - **Two-device acceptance tests:** Staging library sync tests (offline replay, tombstones, conflict recovery, account switching) still need live execution with 2 test accounts/devices (`docs/staging-library-sync-setup.md`).
 - **Live auth verification:** Verify Google OAuth and post-login social/chat/stats flows on real devices.

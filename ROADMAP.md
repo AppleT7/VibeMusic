@@ -7,6 +7,10 @@ runs each inside an isolated `auto/<slug>` branch, and never touches `main`.
 ## Active Queue (Autopilot-Safe)
 
 - [ ] [desktop-search-resilience-tests] [desktop] Add unit tests covering Desktop ArtworkCache null/failed artwork safety, duplicate track ID list resilience, SoundCloud resolve-to-search fallback, and Yandex chart parsing without touching UI.
+- [ ] [pwa-home-layout-1to1] [web-pwa] Add web-pwa/js/home-layout.js (6 platform 1-to-1 Home presets: VibeMusic, Spotify pills + 2x3 grid, SoundCloud tabs + waveform feed, Yandex glowing My Wave hero, Apple editorial showcase, Deezer Flow + reorderable 8 sections) wired into existing Theme Studio (no duplicate panels) + web-pwa/tests/home-layout.test.cjs.
+- [ ] [pwa-infinite-wave-mixes] [web-pwa] Add web-pwa/js/wave-engine.js (infinite My Wave with mood/character/language filters, up to 5 seed tracks, strict exclusion of library/favorites/disliked tracks, 200-item persistent history, auto queue refill at <=3 remaining, and Daily Mixes generator) + web-pwa/tests/wave-engine.test.cjs.
+- [ ] [pwa-wrapped-ambient-mixer] [web-pwa] Add Vibe Wrapped statistics view (7/30/365-day top tracks/artists/hours from local history) and Web Audio ambient sounds mixer (rain, vinyl crackle, fireplace, night wind) in Web/PWA with unit tests.
+- [ ] [desktop-home-layout-1to1] [desktop] Port 6 platform 1-to-1 Home layout presets (Spotify 2x3, Yandex My Wave hero, Apple showcase, SoundCloud feed, Deezer Flow, VibeMusic) and reorderable Home constructor into Desktop without duplicating settings panels + unit tests.
 
 ## Architecture / Lead Sprints (Antigravity + Team)
 
