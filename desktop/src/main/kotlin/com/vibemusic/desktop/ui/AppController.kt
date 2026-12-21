@@ -28,6 +28,7 @@ import com.vibemusic.desktop.core.HudLayoutPayload
 import com.vibemusic.desktop.core.LibraryScanner
 import com.vibemusic.desktop.core.LocalTrack
 import com.vibemusic.desktop.core.OnlineTrack
+import com.vibemusic.desktop.core.SearchProviders
 import com.vibemusic.desktop.core.ShellPreset
 import com.vibemusic.desktop.core.VibePalette
 import com.vibemusic.desktop.core.Vm2ThemeCodec
@@ -36,6 +37,7 @@ import com.vibemusic.desktop.net.ChartsClient
 import com.vibemusic.desktop.net.MusicDiscoveryClient
 import com.vibemusic.desktop.net.DesktopLibrarySyncClient
 import com.vibemusic.desktop.net.EmailDomainValidator
+import com.vibemusic.desktop.net.LyricsClient
 import com.vibemusic.desktop.net.isTrustedGoogleOAuthCallback
 import com.vibemusic.desktop.net.newGoogleOAuthCallbackRoute
 import com.vibemusic.desktop.net.SupabaseClient
@@ -110,6 +112,7 @@ class AppController {
     private val librarySyncClient = DesktopLibrarySyncClient()
     val charts = ChartsClient()
     val discovery = MusicDiscoveryClient()
+    val lyrics = LyricsClient()
     val ytdlp = YtDlpService()
     val audio = DesktopAudioEngine()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -571,7 +574,7 @@ class AppController {
         }
     }
 
-    fun searchOnline(query: String, useYtDlp: Boolean) {
+    fun searchOnline(query: String, useYtDlp: Boolean, provider: String = SearchProviders.ALL) {
         onlineQuery = query
         if (query.trim().isBlank()) return
         scope.launch {
@@ -582,7 +585,7 @@ class AppController {
             } else {
                 val config = prefs.supabaseConfig()
                 if (config.isConfigured) {
-                    discovery.search(config, query)
+                    discovery.search(config, query, provider)
                 } else {
                     Result.failure(IllegalStateException(
                         "Мульти-поиск не настроен. Проверьте подключение Supabase в параметрах приложения."
@@ -1153,38 +1156,14 @@ class AppController {
 
         scope.launch {
             try {
-                val query = URLEncoder.encode("${track.artist} ${track.title}", "UTF-8")
-                val body = withContext(Dispatchers.IO) {
-                    val request = Request.Builder()
-                        .url("https://lrclib.net/api/search?q=$query")
-                        .header("User-Agent", "VibeMusic/1.0")
-                        .build()
-                    http.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) error("LRCLIB HTTP ${response.code}")
-                        response.body?.string().orEmpty()
-                    }
-                }
+                val raw = lyrics.fetchLyrics(track.title, track.artist, track.durationMs).getOrThrow()
                 if (queue.getOrNull(queueIndex)?.id != track.id) return@launch
-                val rows = json.parseToJsonElement(body).jsonArray
-                val records = rows.mapNotNull { element ->
-                    runCatching {
-                        val row = element.jsonObject
-                        val synced = row["syncedLyrics"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                        val plain = row["plainLyrics"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                        val title = row["trackName"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                        val artist = row["artistName"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                        Triple(title, artist, synced.ifBlank { plain })
-                    }.getOrNull()
-                }.filter { it.third.isNotBlank() }
-                val selected = records.maxByOrNull { (title, artist, text) ->
-                    (if (title.equals(track.title, ignoreCase = true)) 2 else 0) +
-                        (if (artist.equals(track.artist, ignoreCase = true)) 2 else 0) +
-                        (if (text.contains(Regex("\\[\\d{1,2}:\\d{2}"))) 1 else 0)
+                val syncedLines = LyricsClient.parseSyncedLines(raw)
+                lyricsText = if (syncedLines.isNotEmpty()) {
+                    syncedLines.joinToString("\n") { it.text }
+                } else {
+                    raw.lines().map { it.trim() }.filter { it.isNotBlank() }.joinToString("\n")
                 }
-                val raw = selected?.third ?: error("Текст песни не найден")
-                lyricsText = raw.lines().map { line ->
-                    line.replace(Regex("^\\[(?:\\d{1,2}:)?\\d{1,2}:\\d{2}(?:[.:]\\d{1,3})?\\]"), "").trim()
-                }.filter { it.isNotBlank() }.joinToString("\n")
             } catch (error: Exception) {
                 if (queue.getOrNull(queueIndex)?.id == track.id) {
                     lyricsError = error.message?.takeIf { it == "Текст песни не найден" }

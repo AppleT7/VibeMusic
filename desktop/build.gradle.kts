@@ -244,3 +244,16 @@ tasks.register<JavaExec>("collectionTest") {
     classpath = sourceSets["test"].runtimeClasspath
     mainClass.set("com.vibemusic.desktop.core.DesktopLibraryStoreTestKt")
 }
+
+// Deterministic offline tests for unified search providers and lyrics helpers.
+tasks.register<JavaExec>("searchLyricsTest") {
+    group = "verification"
+    description = "Tests Desktop search provider unification and lyrics normalization, scoring and parsing"
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.vibemusic.desktop.net.DesktopSearchLyricsTestKt")
+}
+
+tasks.named("collectionTest") {
+    dependsOn(tasks.named("searchLyricsTest"))
+}
