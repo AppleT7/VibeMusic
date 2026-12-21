@@ -271,7 +271,7 @@ fun LibraryScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = screenStyle.pagePaddingDp.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -313,7 +313,7 @@ fun LibraryScreen(
                             DropdownMenu(
                                 expanded = showSortMenu,
                                 onDismissRequest = { showSortMenu = false },
-                                containerColor = Color(0xFF22232B)
+                                containerColor = elevatedSurface
                             ) {
                                 LibrarySort.entries.forEach { s ->
                                     DropdownMenuItem(
@@ -342,6 +342,9 @@ fun LibraryScreen(
                         }
                     }
                 }
+            }
+            if (screenStyle.thinDividers) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = screenStyle.pagePaddingDp.dp).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
             }
 
             if (importStatus != null) {
@@ -453,8 +456,7 @@ fun LibraryScreen(
                             LibraryStyleCard(
                                 onClick = onCreatePlaylist,
                                 style = screenStyle,
-                                containerColor = accent.copy(alpha = 0.14f),
-                                
+                                containerColor = accent.copy(alpha = 0.14f)
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -483,8 +485,7 @@ fun LibraryScreen(
                         items(playlists, key = { it.playlist.id }) { pw ->
                             LibraryStyleCard(
                                 onClick = { onOpenPlaylist(pw) },
-                                style = screenStyle,
-                                
+                                style = screenStyle
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -535,7 +536,7 @@ fun LibraryScreen(
                                 pair.forEach { (albumName, tracks) ->
                                     LibraryStyleCard(
                                         modifier = Modifier.weight(1f),
-                                                                                onClick = { selectedAlbum = albumName },
+                                        onClick = { selectedAlbum = albumName },
                                         style = screenStyle
                                     ) {
                                         Column(modifier = Modifier.padding(10.dp)) {
@@ -787,6 +788,13 @@ fun LibraryScreen(
                         ) {
                             itemsIndexed(activeTracks, key = { _, t -> t.id }) { index, track ->
                                 val isSelected = selectedTrackIds.contains(track.id)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = screenStyle.rowHorizontalPaddingDp.dp, vertical = screenStyle.rowVerticalSpacingDp.dp)
+                                        .clip(RoundedCornerShape(screenStyle.rowCornerRadiusDp.dp))
+                                        .background(surface.copy(alpha = screenStyle.rowBackgroundAlpha))
+                                ) {
                                 TrackRow(
                                     track = track,
                                     isPlaying = track.uri == currentPlayingUri,
@@ -824,6 +832,7 @@ fun LibraryScreen(
                                     onDelete = { onDeleteTrack(track) },
                                     onDeleteFromDevice = { onDeleteFromDevice(track) }
                                 )
+                                }
                             }
                         }
                     }
