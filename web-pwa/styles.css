@@ -1060,3 +1060,13 @@ input[type="color"] { width: 42px; height: 34px; padding: 0; border: 1px solid v
   .home-layout-row-actions .icon-btn { width: 27px; height: 29px; }
   .home-layout-visibility { padding: 0 6px; }
 }
+
+
+.home-hero-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.home-hero-action { min-height: 34px; display: inline-flex; align-items: center; gap: 7px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); font-size: .72rem; font-weight: 750; }
+.home-hero-action svg { width: 15px; height: 15px; }
+.home-screen--soundcloud .home-hero-action { border-radius: 7px; border-color: rgba(255,85,0,.24); }
+.home-screen--soundcloud .home-hero-action svg { color: #ff5500; }
+.home-screen--spotify .home-hero-action { background: #242424; border-color: transparent; }
+.home-screen--yandex .home-hero-action { border-radius: 12px; }
+.home-screen--apple .home-hero-action { border-radius: 8px; }
