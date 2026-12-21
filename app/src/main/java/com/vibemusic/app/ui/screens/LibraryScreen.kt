@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -75,19 +76,12 @@ import com.vibemusic.app.data.local.PlaylistEntity
 import com.vibemusic.app.data.local.PlaylistWithTracks
 import com.vibemusic.app.data.local.TrackEntity
 import com.vibemusic.app.data.local.TrackMetadataCleaner
+import com.vibemusic.app.data.prefs.AppStylePreset
 import com.vibemusic.app.ui.components.ArtworkImage
 import com.vibemusic.app.ui.components.PlaylistCoverCollage
 import com.vibemusic.app.ui.components.TrackRow
 import com.vibemusic.app.ui.components.VibeAmbientBackdrop
-import com.vibemusic.app.ui.components.VibeCircleGlassButton
-import com.vibemusic.app.ui.components.VibeGlassCard
-import com.vibemusic.app.ui.components.VibePillSelector
 import com.vibemusic.app.ui.components.vibePressScale
-import com.vibemusic.app.ui.theme.SpotifyCard
-import com.vibemusic.app.ui.theme.SpotifyElevated
-import com.vibemusic.app.ui.theme.SpotifyGreen
-import com.vibemusic.app.ui.theme.SpotifyTextPrimary
-import com.vibemusic.app.ui.theme.SpotifyTextSecondary
 import java.io.File
 
 enum class LibraryFilter(val label: String) {
@@ -154,8 +148,17 @@ fun LibraryScreen(
     onBlockArtist: (String) -> Unit = {},
     canSyncLibrary: Boolean = false,
     isLibrarySyncing: Boolean = false,
-    onSyncLibrary: () -> Unit = {}
+    onSyncLibrary: () -> Unit = {},
+    stylePreset: AppStylePreset = AppStylePreset.VIBEMUSIC
 ) {
+    val screenStyle = remember(stylePreset) { SearchLibraryStyleMapper.from(stylePreset) }
+    val accent = Color(screenStyle.accentHex)
+    val accentText = Color(screenStyle.accentTextHex)
+    val primaryText = Color(screenStyle.textHex)
+    val secondaryText = Color(screenStyle.secondaryTextHex)
+    val surface = Color(screenStyle.surfaceHex)
+    val elevatedSurface = Color(screenStyle.elevatedHex)
+    val screenBackground = Color(screenStyle.backgroundHex)
     val filter = selectedFilter
     var sortBy by remember { mutableStateOf(LibrarySort.RECENT) }
     var showSortMenu by remember { mutableStateOf(false) }
@@ -213,45 +216,47 @@ fun LibraryScreen(
         }.entries.sortedByDescending { it.value.size }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        VibeAmbientBackdrop(accentColor = SpotifyGreen.copy(alpha = 0.5f))
+    Box(modifier = Modifier.fillMaxSize().background(screenBackground)) {
+        if (screenStyle.useAmbientBackdrop) {
+            VibeAmbientBackdrop(accentColor = accent.copy(alpha = 0.5f))
+        }
 
         Column(modifier = Modifier.fillMaxSize()) {
             if (isSelectionMode) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(SpotifyElevated)
+                        .background(elevatedSurface)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { selectedTrackIds = emptySet() }) {
-                            Icon(Icons.Default.Close, contentDescription = "Отмена", tint = SpotifyTextPrimary)
+                            Icon(Icons.Default.Close, contentDescription = "Отмена", tint = primaryText)
                         }
-                        Text("Выбрано: ${selectedTrackIds.size}", style = MaterialTheme.typography.titleMedium, color = SpotifyGreen)
+                        Text("Выбрано: ${selectedTrackIds.size}", style = MaterialTheme.typography.titleMedium, color = accent)
                     }
                     Row {
                         IconButton(onClick = {
                             onBatchAddFavorite(selectedTrackIds)
                             selectedTrackIds = emptySet()
                         }) {
-                            Icon(Icons.Default.Favorite, contentDescription = "В любимые", tint = SpotifyGreen)
+                            Icon(Icons.Default.Favorite, contentDescription = "В любимые", tint = accent)
                         }
                         IconButton(onClick = {
                             val copy = selectedTrackIds
                             selectedTrackIds = emptySet()
                             onBatchAddToPlaylist(copy)
                         }) {
-                            Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = "В плейлист", tint = SpotifyTextPrimary)
+                            Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = "В плейлист", tint = primaryText)
                         }
                         IconButton(onClick = {
                             val copy = selectedTrackIds
                             selectedTrackIds = emptySet()
                             onBatchEditMoodTags(copy)
                         }) {
-                            Icon(Icons.AutoMirrored.Filled.Label, contentDescription = "Теги", tint = SpotifyTextPrimary)
+                            Icon(Icons.AutoMirrored.Filled.Label, contentDescription = "Теги", tint = primaryText)
                         }
                         IconButton(onClick = {
                             val copy = selectedTrackIds
@@ -271,38 +276,39 @@ fun LibraryScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("Медиатека", style = MaterialTheme.typography.displaySmall, color = SpotifyTextPrimary)
+                        Text("Медиатека", style = if (screenStyle.editorialHeader) MaterialTheme.typography.displayMedium else MaterialTheme.typography.displaySmall, color = primaryText)
                         Text(
                             "${allTracks.size} треков • ${playlists.size} плейлистов",
                             style = MaterialTheme.typography.labelMedium,
-                            color = SpotifyTextSecondary
+                            color = secondaryText
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (canSyncLibrary) {
-                            VibeCircleGlassButton(
+                            PresetCircleButton(
                                 onClick = { if (!isLibrarySyncing) onSyncLibrary() },
-                                tint = SpotifyGreen.copy(alpha = 0.22f)
+                                accent = accent,
+                                tint = accent.copy(alpha = 0.22f)
                             ) {
                                 if (isLibrarySyncing) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(18.dp),
-                                        color = SpotifyGreen,
+                                        color = accent,
                                         strokeWidth = 2.dp
                                     )
                                 } else {
                                     Icon(
                                         Icons.Default.CloudDownload,
                                         contentDescription = "Синхронизировать медиатеку",
-                                        tint = SpotifyGreen,
+                                        tint = accent,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
                         }
                         Box {
-                            VibeCircleGlassButton(onClick = { showSortMenu = true }) {
-                                Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Сортировка", tint = SpotifyTextPrimary, modifier = Modifier.size(20.dp))
+                            PresetCircleButton(onClick = { showSortMenu = true }, accent = accent) {
+                                Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Сортировка", tint = primaryText, modifier = Modifier.size(20.dp))
                             }
                             DropdownMenu(
                                 expanded = showSortMenu,
@@ -311,7 +317,7 @@ fun LibraryScreen(
                             ) {
                                 LibrarySort.entries.forEach { s ->
                                     DropdownMenuItem(
-                                        text = { Text(s.label, color = if (s == sortBy) SpotifyGreen else SpotifyTextPrimary) },
+                                        text = { Text(s.label, color = if (s == sortBy) accent else primaryText) },
                                         onClick = {
                                             sortBy = s
                                             showSortMenu = false
@@ -320,18 +326,19 @@ fun LibraryScreen(
                                 }
                             }
                         }
-                        VibeCircleGlassButton(onClick = { if (!isScanning) onScanDevice() }) {
+                        PresetCircleButton(onClick = { if (!isScanning) onScanDevice() }, accent = accent) {
                             if (isScanning) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = SpotifyGreen, strokeWidth = 2.dp)
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = accent, strokeWidth = 2.dp)
                             } else {
-                                Icon(Icons.Default.Refresh, contentDescription = "Сканировать", tint = SpotifyTextPrimary, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Default.Refresh, contentDescription = "Сканировать", tint = primaryText, modifier = Modifier.size(20.dp))
                             }
                         }
-                        VibeCircleGlassButton(
+                        PresetCircleButton(
                             onClick = { showActionsSheet = true },
-                            tint = SpotifyGreen.copy(alpha = 0.22f)
+                            accent = accent,
+                            tint = accent.copy(alpha = 0.22f)
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = "Действия", tint = SpotifyGreen, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Default.Add, contentDescription = "Действия", tint = accent, modifier = Modifier.size(22.dp))
                         }
                     }
                 }
@@ -343,20 +350,19 @@ fun LibraryScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(SpotifyElevated)
+                        .background(elevatedSurface)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = SpotifyGreen, strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = accent, strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
-                    Text(importStatus, style = MaterialTheme.typography.bodyMedium, color = SpotifyTextPrimary)
+                    Text(importStatus, style = MaterialTheme.typography.bodyMedium, color = primaryText)
                 }
             }
 
-            VibePillSelector(
-                items = LibraryFilter.entries,
+            LibraryFilterSelector(
                 selected = filter,
-                label = { it.label },
+                style = screenStyle,
                 onSelect = { tab ->
                     selectedFolder = null
                     selectedSmartTitle = null
@@ -379,30 +385,33 @@ fun LibraryScreen(
                     placeholder = {
                         Text(
                             "Поиск по медиатеке...",
-                            color = SpotifyTextSecondary,
+                            color = secondaryText,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = SpotifyGreen) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = accent) },
                     trailingIcon = {
                         if (libraryQuery.isNotEmpty()) {
                             IconButton(onClick = { libraryQuery = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = "Очистить", tint = SpotifyTextSecondary)
+                                Icon(Icons.Default.Close, contentDescription = "Очистить", tint = secondaryText)
                             }
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(screenStyle.searchFieldCornerRadiusDp.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = SpotifyGreen.copy(alpha = 0.7f),
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.09f),
-                        focusedContainerColor = Color(0xFF1A1B23),
-                        unfocusedContainerColor = Color(0xFF16171E)
+                        focusedBorderColor = accent.copy(alpha = 0.7f),
+                        unfocusedBorderColor = Color.White.copy(alpha = if (screenStyle.thinDividers) 0.08f else 0.05f),
+                        focusedContainerColor = elevatedSurface,
+                        unfocusedContainerColor = surface,
+                        focusedTextColor = primaryText,
+                        unfocusedTextColor = primaryText,
+                        cursorColor = accent
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 2.dp)
+                        .padding(horizontal = screenStyle.pagePaddingDp.dp, vertical = 2.dp)
                 )
 
                 // Mood Tag Pills
@@ -417,16 +426,16 @@ fun LibraryScreen(
                         val active = selectedMoodTag == tag
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (active) SpotifyGreen else Color.White.copy(alpha = 0.07f))
-                                .border(1.dp, if (active) SpotifyGreen else Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(screenStyle.rowCornerRadiusDp.dp))
+                                .background(if (active) accent else surface)
+                                .then(if (screenStyle.borderAlpha > 0f) Modifier.border(1.dp, if (active) accent else Color.White.copy(alpha = screenStyle.borderAlpha), RoundedCornerShape(screenStyle.rowCornerRadiusDp.dp)) else Modifier)
                                 .clickable { selectedMoodTag = if (active) null else tag }
                                 .padding(horizontal = 11.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = tag,
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (active) FontWeight.Bold else FontWeight.Medium),
-                                color = if (active) Color.Black else SpotifyTextPrimary
+                                color = if (active) accentText else primaryText
                             )
                         }
                     }
@@ -441,11 +450,11 @@ fun LibraryScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         item {
-                            VibeGlassCard(
+                            LibraryStyleCard(
                                 onClick = onCreatePlaylist,
-                                tint = SpotifyGreen.copy(alpha = 0.14f),
-                                borderAlpha = 0.25f,
-                                cornerRadius = 16.dp
+                                style = screenStyle,
+                                containerColor = accent.copy(alpha = 0.14f),
+                                
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -457,14 +466,14 @@ fun LibraryScreen(
                                         modifier = Modifier
                                             .size(48.dp)
                                             .clip(RoundedCornerShape(12.dp))
-                                            .background(SpotifyGreen.copy(alpha = 0.22f)),
+                                            .background(accent.copy(alpha = 0.22f)),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Default.Add, contentDescription = null, tint = SpotifyGreen)
+                                        Icon(Icons.Default.Add, contentDescription = null, tint = accent)
                                     }
                                     Spacer(Modifier.width(12.dp))
                                     Column {
-                                        Text("Создать новый плейлист", style = MaterialTheme.typography.titleMedium, color = SpotifyGreen)
+                                        Text("Создать новый плейлист", style = MaterialTheme.typography.titleMedium, color = accent)
                                         Text("Или импортировать по ссылке через меню «+»", style = MaterialTheme.typography.labelMedium)
                                     }
                                 }
@@ -472,9 +481,10 @@ fun LibraryScreen(
                         }
 
                         items(playlists, key = { it.playlist.id }) { pw ->
-                            VibeGlassCard(
+                            LibraryStyleCard(
                                 onClick = { onOpenPlaylist(pw) },
-                                cornerRadius = 16.dp
+                                style = screenStyle,
+                                
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -499,11 +509,11 @@ fun LibraryScreen(
                                     }
                                     if (pw.tracks.isNotEmpty()) {
                                         IconButton(onClick = { onPlayTracks(pw.tracks, 0) }) {
-                                            Icon(Icons.Default.PlayArrow, contentDescription = "Играть", tint = SpotifyGreen)
+                                            Icon(Icons.Default.PlayArrow, contentDescription = "Играть", tint = accent)
                                         }
                                     }
                                     IconButton(onClick = { onDeletePlaylist(pw.playlist) }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Удалить", tint = SpotifyTextSecondary)
+                                        Icon(Icons.Default.Delete, contentDescription = "Удалить", tint = secondaryText)
                                     }
                                 }
                             }
@@ -523,10 +533,10 @@ fun LibraryScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 pair.forEach { (albumName, tracks) ->
-                                    VibeGlassCard(
+                                    LibraryStyleCard(
                                         modifier = Modifier.weight(1f),
-                                        cornerRadius = 16.dp,
-                                        onClick = { selectedAlbum = albumName }
+                                                                                onClick = { selectedAlbum = albumName },
+                                        style = screenStyle
                                     ) {
                                         Column(modifier = Modifier.padding(10.dp)) {
                                             PlaylistCoverCollage(
@@ -565,9 +575,10 @@ fun LibraryScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(smartPlaylists, key = { it.first }) { (name, list) ->
-                            VibeGlassCard(
+                            LibraryStyleCard(
                                 onClick = { selectedSmartTitle = name },
-                                cornerRadius = 16.dp
+                                style = screenStyle,
+                                
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -579,19 +590,19 @@ fun LibraryScreen(
                                         modifier = Modifier
                                             .size(50.dp)
                                             .clip(RoundedCornerShape(12.dp))
-                                            .background(SpotifyGreen.copy(alpha = 0.16f)),
+                                            .background(accent.copy(alpha = 0.16f)),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = SpotifyGreen)
+                                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = accent)
                                     }
                                     Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(name, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                                        Text("${list.size} треков", style = MaterialTheme.typography.bodyMedium, color = SpotifyTextSecondary)
+                                        Text("${list.size} треков", style = MaterialTheme.typography.bodyMedium, color = secondaryText)
                                     }
                                     if (list.isNotEmpty()) {
                                         IconButton(onClick = { onSmartShuffle(list) }) {
-                                            Icon(Icons.Default.Shuffle, contentDescription = "Играть", tint = SpotifyGreen)
+                                            Icon(Icons.Default.Shuffle, contentDescription = "Играть", tint = accent)
                                         }
                                     }
                                 }
@@ -608,9 +619,10 @@ fun LibraryScreen(
                     ) {
                         items(artistGroups, key = { it.key }) { (artist, tracks) ->
                             val cover = tracks.firstOrNull { !it.artworkUri.isNullOrBlank() }?.artworkUri
-                            VibeGlassCard(
+                            LibraryStyleCard(
                                 onClick = { onOpenArtist(artist) },
-                                cornerRadius = 16.dp
+                                style = screenStyle,
+                                
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -622,16 +634,16 @@ fun LibraryScreen(
                                         ArtworkImage(artworkUri = cover, contentDescription = artist, size = 54.dp, cornerRadius = 27.dp)
                                     } else {
                                         Box(
-                                            modifier = Modifier.size(54.dp).clip(CircleShape).background(SpotifyElevated),
+                                            modifier = Modifier.size(54.dp).clip(CircleShape).background(elevatedSurface),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Icon(Icons.Default.Person, contentDescription = null, tint = SpotifyTextSecondary)
+                                            Icon(Icons.Default.Person, contentDescription = null, tint = secondaryText)
                                         }
                                     }
                                     Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(artist, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("${tracks.size} треков", style = MaterialTheme.typography.bodyMedium, color = SpotifyTextSecondary)
+                                        Text("${tracks.size} треков", style = MaterialTheme.typography.bodyMedium, color = secondaryText)
                                     }
                                 }
                             }
@@ -646,9 +658,10 @@ fun LibraryScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(folderGroups, key = { it.key }) { (folder, tracks) ->
-                            VibeGlassCard(
+                            LibraryStyleCard(
                                 onClick = { selectedFolder = folder },
-                                cornerRadius = 16.dp
+                                style = screenStyle,
+                                
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -656,11 +669,11 @@ fun LibraryScreen(
                                         .padding(14.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Default.Folder, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(32.dp))
+                                    Icon(Icons.Default.Folder, contentDescription = null, tint = accent, modifier = Modifier.size(32.dp))
                                     Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(folder, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                                        Text("${tracks.size} треков", style = MaterialTheme.typography.bodyMedium, color = SpotifyTextSecondary)
+                                        Text("${tracks.size} треков", style = MaterialTheme.typography.bodyMedium, color = secondaryText)
                                     }
                                 }
                             }
@@ -716,12 +729,12 @@ fun LibraryScreen(
                                 selectedSmartTitle = null
                                 selectedAlbum = null
                             }) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад", tint = SpotifyTextPrimary)
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад", tint = primaryText)
                             }
                             Text(
                                 text = selectedSmartTitle ?: selectedAlbum ?: selectedFolder.orEmpty(),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = SpotifyGreen
+                                color = accent
                             )
                         }
                     }
@@ -738,17 +751,17 @@ fun LibraryScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (filter == LibraryFilter.ALL) {
                                     IconButton(onClick = onMarkAllFavorites, modifier = Modifier.size(36.dp)) {
-                                        Icon(Icons.Default.Favorite, contentDescription = "Все в любимые", tint = SpotifyGreen, modifier = Modifier.size(20.dp))
+                                        Icon(Icons.Default.Favorite, contentDescription = "Все в любимые", tint = accent, modifier = Modifier.size(20.dp))
                                     }
                                 }
                                 if (filter == LibraryFilter.FAVORITES) {
                                     IconButton(onClick = { onDownloadAll(activeTracks) }, modifier = Modifier.size(36.dp)) {
-                                        Icon(Icons.Default.Download, contentDescription = "Скачать все любимые", tint = SpotifyGreen, modifier = Modifier.size(20.dp))
+                                        Icon(Icons.Default.Download, contentDescription = "Скачать все любимые", tint = accent, modifier = Modifier.size(20.dp))
                                     }
                                 }
                                 Button(
                                     onClick = { onSmartShuffle(activeTracks) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black),
+                                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.Black),
                                     shape = RoundedCornerShape(20.dp),
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                                 ) {
@@ -822,7 +835,7 @@ fun LibraryScreen(
     if (showActionsSheet) {
         ModalBottomSheet(
             onDismissRequest = { showActionsSheet = false },
-            containerColor = Color(0xFF171821)
+            containerColor = surface
         ) {
             Column(
                 modifier = Modifier
@@ -831,25 +844,28 @@ fun LibraryScreen(
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Инструменты медиатеки", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                Text("Инструменты медиатеки", style = MaterialTheme.typography.titleLarge, color = primaryText)
                 LibraryActionSheetRow(
                     icon = Icons.Default.Add,
                     title = "Новый плейлист",
                     subtitle = "Создать свою подборку треков",
-                    tint = SpotifyGreen,
+                    style = screenStyle,
+                    tint = accent,
                     onClick = { showActionsSheet = false; onCreatePlaylist() }
                 )
                 LibraryActionSheetRow(
                     icon = Icons.Default.CloudDownload,
                     title = "Импорт плейлиста",
                     subtitle = "Из Spotify, Яндекс, YouTube или CSV",
-                    tint = SpotifyGreen,
+                    style = screenStyle,
+                    tint = accent,
                     onClick = { showActionsSheet = false; onOpenImportPlaylist() }
                 )
                 LibraryActionSheetRow(
                     icon = Icons.Default.CleaningServices,
                     title = "Поиск и очистка дубликатов",
                     subtitle = "Найти повторяющиеся треки на устройстве",
+                    style = screenStyle,
                     tint = Color(0xFFF59E0B),
                     onClick = { showActionsSheet = false; onOpenDuplicateCleaner() }
                 )
@@ -857,6 +873,7 @@ fun LibraryScreen(
                     icon = Icons.Default.FlightTakeoff,
                     title = "Пакет в полёт",
                     subtitle = "Быстро подготовить офлайн-треки",
+                    style = screenStyle,
                     tint = Color(0xFF38BDF8),
                     onClick = { showActionsSheet = false; onOpenTravelPack() }
                 )
@@ -864,6 +881,7 @@ fun LibraryScreen(
                     icon = Icons.Default.Laptop,
                     title = "Wi-Fi перенос с ПК",
                     subtitle = "Загрузить музыку через браузер без кабеля",
+                    style = screenStyle,
                     tint = Color(0xFFA855F7),
                     onClick = { showActionsSheet = false; onOpenWifiTransfer() }
                 )
@@ -872,15 +890,78 @@ fun LibraryScreen(
     }
 }
 
+
+@Composable
+private fun LibraryFilterSelector(
+    selected: LibraryFilter,
+    style: SearchLibraryStyleSpec,
+    onSelect: (LibraryFilter) -> Unit
+) {
+    val accent = Color(style.accentHex)
+    val selectedText = Color(style.accentTextHex)
+    val textColor = Color(style.textHex)
+    val surface = Color(style.surfaceHex)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = style.pagePaddingDp.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (style.compact) 6.dp else 8.dp)
+    ) {
+        LibraryFilter.entries.forEach { filter ->
+            val active = filter == selected
+            val shape = RoundedCornerShape(style.rowCornerRadiusDp.dp)
+            Box(
+                modifier = Modifier
+                    .clip(shape)
+                    .background(if (active) accent else surface)
+                    .then(if (style.borderAlpha > 0f && !active) Modifier.border(1.dp, Color.White.copy(alpha = style.borderAlpha), shape) else Modifier)
+                    .clickable { onSelect(filter) }
+                    .padding(horizontal = if (style.compact) 11.dp else 13.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = filter.label,
+                    color = if (active) selectedText else textColor,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryStyleCard(
+    onClick: () -> Unit,
+    style: SearchLibraryStyleSpec,
+    modifier: Modifier = Modifier,
+    containerColor: Color = Color(style.cardHex),
+    content: @Composable BoxScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(style.cardCornerRadiusDp.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(containerColor)
+            .then(if (style.borderAlpha > 0f) Modifier.border(0.7.dp, Color.White.copy(alpha = style.borderAlpha), shape) else Modifier)
+            .clickable(onClick = onClick),
+        content = content
+    )
+}
+
 @Composable
 private fun LibraryActionSheetRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
     tint: Color,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    style: SearchLibraryStyleSpec
 ) {
-    VibeGlassCard(onClick = onClick, cornerRadius = 16.dp) {
+    val primaryText = Color(style.textHex)
+    val secondaryText = Color(style.secondaryTextHex)
+    LibraryStyleCard(onClick = onClick, style = style) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -898,8 +979,8 @@ private fun LibraryActionSheetRow(
             }
             Spacer(Modifier.width(12.dp))
             Column {
-                Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = SpotifyTextPrimary)
-                Text(subtitle, style = MaterialTheme.typography.labelMedium, color = SpotifyTextSecondary)
+                Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = primaryText)
+                Text(subtitle, style = MaterialTheme.typography.labelMedium, color = secondaryText)
             }
         }
     }
