@@ -918,7 +918,7 @@ private fun LibraryActionSheetRow(
     tint: Color,
     onClick: () -> Unit
 ) {
-    VibeGlassCard(onClick = onClick, cornerRadius = layoutCardCornerRadius) {
+    VibeGlassCard(onClick = onClick, cornerRadius = 16.dp) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
