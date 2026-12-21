@@ -593,6 +593,7 @@ private fun OnlineTrackRow(
 ) {
     val accent = Color(style.accentHex)
     val primaryText = Color(style.textHex)
+    val secondaryText = Color(style.secondaryTextHex)
     val surface = Color(style.surfaceHex)
     val sourceBadge = when {
         item.videoId.startsWith("sc_") || item.watchUrl.contains("soundcloud") -> "SC"
