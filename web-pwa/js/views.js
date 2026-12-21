@@ -636,7 +636,7 @@
               ${selectField('playerLayout', 'Раскладка плеера', layoutOptions)}
               ${selectField('visualizer', 'Режим визуализатора', visOptions)}
               ${selectField('visualizerColorMode', 'Цвет визуализатора', visualizerColorOptions)}
-              <div class="field"><label>Палитра своего цвета</label><div class="vm-viz-palette">${(t.visualizerPalette || []).map((color) => `<button type="button" class="vm-viz-swatch ${color.toLowerCase() === String(t.visualizerCustomColor).toLowerCase() ? 'active' : ''}" data-viz-color="${esc(color)}" style="--swatch:${esc(color)}" aria-label="Выбрать цвет ${esc(color)}"></button>`).join('')}</div><label class="color-line"><input type="color" value="${esc(t.visualizerCustomColor || '#1ed760')}" data-viz-custom-color><span>Пользовательский цвет</span><span class="tiny muted">${esc(t.visualizerCustomColor || '#1ed760')}</span></label></div>
+              <div class="field"><label>Палитра своего цвета</label><div class="vm-viz-palette">${(t.visualizerPalette || []).map((color) => `<button type="button" class="vm-viz-swatch ${color.toLowerCase() === String(t.visualizerCustomColor).toLowerCase() ? 'active' : ''}" data-action="viz-color" data-viz-color="${esc(color)}" style="--swatch:${esc(color)}" aria-label="Выбрать цвет ${esc(color)}"></button>`).join('')}</div><label class="color-line"><input type="color" value="${esc(t.visualizerCustomColor || '#1ed760')}" data-viz-custom-color><span>Пользовательский цвет</span><span class="tiny muted">${esc(t.visualizerCustomColor || '#1ed760')}</span></label></div>
               ${selectField('seekbar', 'Стиль перемотки', seekOptions)}
               <div class="field">
                 <label>HUD-пресет (для CUSTOM_HUD и VM2)</label>
@@ -887,7 +887,7 @@
       ? `<img src="${esc(cur.artworkUrl)}" alt="" crossorigin="anonymous">` : icon('music');
     const fav = favoriteIds().includes(cur.id);
     const pieces = [];
-    pieces.push(wrap('VISUALIZER_RING', '<div class="hud-ring" aria-hidden="true"></div>'));
+    pieces.push(wrap('VISUALIZER_RING', '<canvas class="vm-visualizer-canvas hud-visualizer-canvas \${p.playing ? 'is-playing' : 'is-paused'}" data-vm-visualizer="\${esc(t.visualizer || 'BARS')}" aria-label="Аудиовизуализатор" role="img"></canvas>'));
     pieces.push(wrap('ARTWORK', `<div class="player-art hud-art">${art}</div>`));
     pieces.push(wrap('TITLE_ARTIST', `<div class="hud-title-wrap"><div class="player-title">${esc(cur.title)}</div><div class="player-artist">${esc(cur.artist)}</div></div>`));
     pieces.push(wrap('FAVORITE_BTN', `<button class="icon-btn hud-round ${fav ? 'accent' : ''}" type="button" data-action="player-favorite" aria-label="В избранное">${icon('heart')}</button>`));

@@ -522,6 +522,7 @@
   async function handleAction(action, el) {
     switch (action) {
       case 'nav': navigate(el.dataset.route || 'home'); break;
+      case 'viz-color': state.theme.visualizerCustomColor = el.dataset.vizColor || '#1ed760'; state.theme.visualizerColorMode = 'CUSTOM'; applyAndSaveTheme(); render(); break;
       case 'top-account': if (VM.isLoggedIn()) navigate('more'); else VM.modals.openAuth('login'); break;
       case 'open-auth': VM.modals.openAuth(el.dataset.mode === 'register' ? 'register' : 'login'); break;
       case 'modal-close': VM.modals.close(); break;

@@ -845,3 +845,5 @@ input[type="color"] { width: 42px; height: 34px; padding: 0; border: 1px solid v
 .vm-viz-swatch { width:27px; height:27px; padding:0; border:2px solid transparent; border-radius:50%; background:var(--swatch); cursor:pointer; box-shadow:0 0 0 1px var(--line); }
 .vm-viz-swatch.active { outline:2px solid var(--accent); outline-offset:3px; }
 @media (prefers-reduced-motion: reduce) { .player-overlay.is-playing .player-stage::before { animation:none; } }
+
+.hud-visualizer-canvas { width: min(42vw, 260px); height: min(20vw, 120px); margin:0; }

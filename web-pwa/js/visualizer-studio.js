@@ -88,7 +88,8 @@
       if (!canvas.isConnected) { canvases.delete(canvas); return; }
       draw(canvas, delta);
     });
-    if (canvases.size) frame = requestAnimationFrame(tick); else frame = 0;
+    const hasPlayingCanvas = Array.from(canvases).some((canvas) => canvas.isConnected && canvas.classList.contains('is-playing'));
+    if (canvases.size && hasPlayingCanvas) frame = requestAnimationFrame(tick); else frame = 0;
   }
   function scan(root) {
     if (root.matches && root.matches('canvas[data-vm-visualizer]')) canvases.add(root);
