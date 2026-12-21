@@ -163,22 +163,6 @@ fun MiniPlayer(
             }
             .clickable(onClick = onClick)
     ) {
-        if (style == MiniPlayerStyle.DEEZER_TOP) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp)
-                    .background(Color.White.copy(alpha = 0.10f))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progress)
-                        .height(2.5.dp)
-                        .background(SpotifyGreen)
-                )
-            }
-        }
-
         if (layoutConfig.isSectionVisible("progress") && style == MiniPlayerStyle.DEEZER_TOP) {
             Box(
                 modifier = Modifier
