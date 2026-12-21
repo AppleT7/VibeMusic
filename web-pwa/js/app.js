@@ -385,6 +385,7 @@
   function applyPreset(name) {
     if (!VM.PRESETS[name]) return;
     state.theme = normalizeTheme(VM.themeFromPreset(name));
+    if (VM.homeLayout) VM.homeLayout.applyPreset(name);
     applyAndSaveTheme();
     render();
     VM.toast('Оформление: ' + VM.PRESETS[name].label);
@@ -418,6 +419,7 @@
   function applyThemeFromString(code, silent) {
     const t = VM.importVm2(code);
     state.theme = t;
+    if (VM.homeLayout) VM.homeLayout.applyPreset(t.preset);
     applyAndSaveTheme();
     if (!silent) VM.toast('Тема применена' + (t.hudLayouts && Object.keys(t.hudLayouts).length ? ' (HUD-элементов: ' + Object.keys(t.hudLayouts).length + ')' : ''));
   }
@@ -782,10 +784,40 @@
 
       // Themes
       case 'preset-apply': applyPreset(el.dataset.preset); break;
+      case 'home-open-collection':
+        state.collectionTab = ['favorites', 'playlists', 'history', 'local'].includes(el.dataset.tab) ? el.dataset.tab : 'favorites';
+        navigate('collection');
+        break;
+      case 'home-wave-search':
+        navigate('search');
+        break;
+      case 'home-mood':
+        state.search.query = String(el.dataset.query || '');
+        state.search.searched = false;
+        navigate('search');
+        break;
+      case 'home-layout-move':
+        if (VM.homeLayout) {
+          VM.homeLayout.move(state.theme.preset, el.dataset.section, el.dataset.direction === 'up' ? -1 : 1);
+          render();
+        }
+        break;
+      case 'home-layout-toggle':
+        if (VM.homeLayout) {
+          VM.homeLayout.setVisible(state.theme.preset, el.dataset.section, el.dataset.visible !== 'true');
+          render();
+        }
+        break;
+      case 'home-layout-reset':
+        if (VM.homeLayout) VM.homeLayout.reset(state.theme.preset);
+        render();
+        VM.toast('Главный экран восстановлен');
+        break;
       case 'theme-preset-apply': {
         const saved = VM.themeStudio.get(el.dataset.id);
         if (!saved) { VM.toast('Это оформление уже недоступно', true); break; }
         state.theme = normalizeTheme(saved.theme);
+        if (VM.homeLayout) VM.homeLayout.applyPreset(state.theme.preset);
         applyAndSaveTheme();
         render();
         VM.toast('Оформление применено: ' + saved.name);
@@ -821,6 +853,7 @@
       }
       case 'theme-reset':
         state.theme = VM.themeFromPreset('VIBEMUSIC');
+        if (VM.homeLayout) VM.homeLayout.applyPreset('VIBEMUSIC');
         applyAndSaveTheme();
         render();
         VM.toast('Оформление сброшено к VibeMusic');
@@ -1286,6 +1319,12 @@
       if (t.dataset && t.dataset.vizCustomColor !== undefined) {
         state.theme.visualizerCustomColor = t.value; state.theme.visualizerColorMode = 'CUSTOM'; applyAndSaveTheme();
         const label = t.closest('.color-line'); if (label) { const spans = label.querySelectorAll('span'); if (spans.length) spans[spans.length - 1].textContent = t.value.toUpperCase(); }
+        return;
+      }
+      if (t.dataset && t.dataset.homeLayoutVariant) {
+        if (!VM.homeLayout) return;
+        VM.homeLayout.setStyle(state.theme.preset, t.dataset.homeLayoutVariant, t.value);
+        render();
         return;
       }
       if (t.dataset && t.dataset.themeSelect) {
