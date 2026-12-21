@@ -251,7 +251,7 @@ private object SavedUserThemePresetCodec {
     private const val VM2_VERSION = 2
     private const val VM2_PREFIX = "VM2:"
     private const val MAX_JSON_CHARS = 64 * 1024
-    private const val MAX_STORE_JSON_CHARS = 1024 * 1024
+    private const val MAX_STORE_JSON_CHARS = 2 * 1024 * 1024
     private const val MAX_VM2_CHARS = 96 * 1024
 
     fun encodeStoredPresets(presets: List<SavedUserThemePreset>): String = PresetJson.stringify(
@@ -586,7 +586,7 @@ private object PresetJson {
         private fun parseValue(depth: Int): Any? {
             require(depth <= 16) { "Слишком глубокий JSON" }
             valueCount++
-            require(valueCount <= 4096) { "Слишком много значений JSON" }
+            require(valueCount <= 65536) { "Слишком много значений JSON" }
             skipWhitespace()
             require(position < input.length) { "Неожиданный конец JSON" }
             return when (input[position]) {
