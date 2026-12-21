@@ -7,10 +7,6 @@ runs each inside an isolated `auto/<slug>` branch, and never touches `main`.
 ## Active Queue (Autopilot-Safe)
 
 - [ ] [desktop-search-resilience-tests] [desktop] Add unit tests covering Desktop ArtworkCache null/failed artwork safety, duplicate track ID list resilience, SoundCloud resolve-to-search fallback, and Yandex chart parsing without touching UI.
-- [ ] [pwa-home-layout-1to1] [web-pwa] Add web-pwa/js/home-layout.js (6 platform 1-to-1 Home presets: VibeMusic, Spotify pills + 2x3 grid, SoundCloud tabs + waveform feed, Yandex glowing My Wave hero, Apple editorial showcase, Deezer Flow + reorderable 8 sections) wired into existing Theme Studio (no duplicate panels) + web-pwa/tests/home-layout.test.cjs.
-- [ ] [pwa-infinite-wave-mixes] [web-pwa] Add web-pwa/js/wave-engine.js (infinite My Wave with mood/character/language filters, up to 5 seed tracks, strict exclusion of library/favorites/disliked tracks, 200-item persistent history, auto queue refill at <=3 remaining, and Daily Mixes generator) + web-pwa/tests/wave-engine.test.cjs.
-- [ ] [pwa-wrapped-ambient-mixer] [web-pwa] Add Vibe Wrapped statistics view (7/30/365-day top tracks/artists/hours from local history) and Web Audio ambient sounds mixer (rain, vinyl crackle, fireplace, night wind) in Web/PWA with unit tests.
-- [ ] [desktop-home-layout-1to1] [desktop] Port 6 platform 1-to-1 Home layout presets (Spotify 2x3, Yandex My Wave hero, Apple showcase, SoundCloud feed, Deezer Flow, VibeMusic) and reorderable Home constructor into Desktop without duplicating settings panels + unit tests.
 
 ## Architecture / Lead Sprints (Antigravity + Team)
 
@@ -32,6 +28,10 @@ runs each inside an isolated `auto/<slug>` branch, and never touches `main`.
 - [x] [crossplatform-visualizer-2] [desktop,web-pwa] Ported Studio Visualizer 2.0 effects (placement, height, glow, bar gap, reflection, symmetry, peak caps, auto-gain, RAINBOW mode, `"Клуб / Фон"` preset) and expanded unit tests across Desktop and Web/PWA. (merged PR #46; closed duplicate PR #47)
 - [x] [pwa-visualizer-2-studio] [web-pwa] Completed via PR #46 (`visualizer-studio.js`, `visualizer-studio.test.cjs`).
 - [x] [android-search-library-style-presets] [app] Styled `SearchScreen.kt` & `LibraryScreen.kt` per active `AppStylePreset` (`SearchLibraryStyle.kt`, `SearchLibraryStyleMapperTest.kt`) with zero duplicate settings cards. Live phone QA fixed SoundCloud category-tile wave/icon overlap & header spacing. (merged PR #48)
+- [x] [desktop-home-layout-1to1] [desktop] Ported 6 platform 1-to-1 Home layouts, reorderable Home constructor, Search/Library preset styling, and My Wave filter/history policy (`DesktopHomeLayoutConfig.kt`, `DesktopSearchLibraryStyle.kt`, `DesktopWaveFilterPolicy.kt` + tests). (merged PR #51)
+- [x] [pwa-home-layout-1to1] [web-pwa] Added 1-to-1 Home layouts (`home-layout.js`), Search/Library presets, unified Android-grade Home UI (lush 2×2 tiles, Spotify 2×3 cover grid, SoundCloud waveform feed, Apple 204×248 showcase, horizontal cover carousels, topbar Wrapped/Ambient/Themes controls, zero jargon). (merged PR #50 + polish)
+- [x] [pwa-infinite-wave-mixes] [web-pwa] Added infinite My Wave (`wave-engine.js`), Daily Mixes, Vibe Wrapped stats, and procedural Web Audio ambient mixer (`listening-tools.js`) unified into Home hero with no duplicate panels + tests. (merged PR #49)
+- [x] [pwa-wrapped-ambient-mixer] [web-pwa] Completed via PR #49 (`listening-tools.js`, `listening-tools.test.cjs`).
 - [x] [android-all-tabs-layout-reverted] [app] Reverted PR #44 (`bdfc8e5`): duplicated settings, removed Home carousels, overcrowded MiniPlayer. Superseded for Home by `android-1to1-home-customizer`.
 - [x] [pwa-visualizer-studio-1to1] [web-pwa] 8-mode Canvas Visualizer Studio (`visualizer-studio.js`, `visualizer-studio.test.cjs`). (merged PR #45)
 - [x] [android-visualizer-studio-2] [app] Studio-Grade Visualizer 2.0 (`vs2` codec): 4 placements, height 36..220dp, auto-gain, falling peak caps, neon glow, mirror reflection, center-out symmetry, bar gap, animated rainbow spectrum, fullscreen preview modal, `"Клуб / Фон"` preset. (verified on main)

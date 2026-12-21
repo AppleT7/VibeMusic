@@ -58,7 +58,10 @@ Repository: `AppleT7/VibeMusic` (`main`)
 ## Known Gaps & Next Priorities
 
 - **Redeploy `music-discovery` edge function:** Client fallbacks fix `"Неизвестное действие"` and Yandex charts immediately; redeploying `supabase/functions/music-discovery/index.ts` enables updated server-side `action: "resolve"` and RU Yandex fallback.
-- **Remaining Parity (queued for OpenCode & ChatGPT):** Full 1-to-1 Android parity wave for **Web/PWA** (priority #1: 6-preset customizable Home screen + Search/Library presets, infinite My Wave + Daily Mixes, Vibe Wrapped stats, Web Audio ambient mixer) and **Desktop** (6-preset Home constructor, Search/Library styling, infinite My Wave, `[desktop-search-resilience-tests]`).
+- **Remaining Parity (next):** `[desktop-search-resilience-tests]` queued for OpenCode; iOS visualizer studio 2.0 & Home constructor parity.
+- **PRs #49, #50, #51 Merged (2026-12-21):**
+  - **PR #51 (Desktop):** 6 platform 1-to-1 Home layouts, reorderable Home constructor, Search/Library preset styling, and `DesktopWaveFilterPolicy` (all 7 Desktop Gradle test suites passed).
+  - **PR #50 + PR #49 Unified (Web/PWA):** `home-layout.js`, `wave-engine.js`, `listening-tools.js` merged cleanly and unified into a single Android-grade Home screen (removed old landing/jargon text `"Гость • PWA-плеер"` / `"HUD-темы VM2:"`, added topbar Wrapped/Ambient/Themes glass buttons, lush 2×2 tiles, Spotify 2×3 cover grid, SoundCloud waveform feed, Apple 204×248 showcase, horizontal cover carousels, and unified live My Wave hero + Daily Mixes; bumped SW cache to `vibemusic-pwa-v1.3.22`; 20/20 `run_fast_checks.py` including 19 PWA test files passed).
 - **Production rate-limit migration:** `increment_community_track_play(uuid)` rate-limiting is verified on staging but not yet deployed to production (`docs/community-play-rate-limit.md`).
 - **Two-device acceptance tests:** Staging library sync tests (offline replay, tombstones, conflict recovery, account switching) still need live execution with 2 test accounts/devices (`docs/staging-library-sync-setup.md`).
 - **Live auth verification:** Verify Google OAuth and post-login social/chat/stats flows on real devices.

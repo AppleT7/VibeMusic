@@ -79,117 +79,200 @@
     const localFiles = Array.isArray(s.localAudioFiles) ? s.localAudioFiles : [];
     const chartItems = s.charts.items || [];
     const communityItems = (s.community.items || []).slice(0, 3);
+    const waveMixes = VM.waveEngine ? VM.waveEngine.getDailyMixes() : [];
+    const waveState = VM.waveEngine ? VM.waveEngine.getState() : { filters: { mood: 'any', character: 'mixed', language: 'all' }, seedIds: [], active: false };
     const known = new Set(history.map((track) => track.id));
     favorites.forEach((track) => known.add(track.id));
     const recs = chartItems.map((track, index) => ({ track: track, index: index }))
-      .filter((entry) => !known.has(entry.track.id)).slice(0, 4);
+      .filter((entry) => !known.has(entry.track.id)).slice(0, 10);
     const hour = new Date().getHours();
     const greeting = hour < 12 && hour >= 5 ? 'Доброе утро' : (hour < 18 && hour >= 12 ? 'Добрый день' : (hour < 23 && hour >= 18 ? 'Добрый вечер' : 'Доброй ночи'));
-    const bars = [8, 14, 23, 12, 19, 30, 16, 25, 10, 28, 17, 22, 12, 26, 15, 9, 20, 13, 24, 11].map((h) => '<i style="height:' + h + 'px"></i>').join('');
+    const wfBars = [34, 62, 48, 86, 54, 72, 40, 92, 66, 50, 78, 44, 64, 88, 52, 38, 70, 56, 82, 46, 60, 36, 74, 58, 90, 42, 68, 50];
+    const renderWf = (playedRatio) => wfBars.map((h, i) => '<i style="height:' + h + '%" class="' + (i / wfBars.length <= playedRatio ? 'is-played' : '') + '"></i>').join('');
     const button = (label, action, attrs, cls) => '<button class="' + (cls || 'btn small') + '" type="button" data-action="' + action + '" ' + (attrs || '') + '>' + label + '</button>';
-    const tile = (ic, label, action, attrs, tone) => '<button class="home-shortcut ' + (tone || '') + '" type="button" data-action="' + action + '" ' + (attrs || '') + '><span class="home-shortcut-icon">' + icon(ic) + '</span><strong>' + label + '</strong></button>';
     const section = (id, label, html, cls) => {
       if (config.hiddenSections.includes(id) || (id === 'WAVE' && config.waveStyle === 'HIDDEN') || (id === 'SHORTCUTS' && config.shortcutsStyle === 'HIDDEN')) return '';
-      return '<section class="home-section ' + cls + '" data-home-section="' + id + '"><div class="section-head"><h2>' + label + '</h2></div>' + html + '</section>';
+      const head = label ? '<div class="section-head"><h2>' + label + '</h2></div>' : '';
+      return '<section class="home-section ' + cls + '" data-home-section="' + id + '">' + head + html + '</section>';
     };
+    const renderCarousel = (items, playAction, attrsBuilder) => '<div class="home-carousel home-carousel--' + String(config.cardsStyle).toLowerCase() + '">' +
+      items.map((track, idx) => {
+        const art = /^https?:/i.test(track.artworkUrl || '')
+          ? '<img src="' + esc(track.artworkUrl) + '" alt="" loading="lazy">'
+          : '<span class="home-art-fallback">' + icon('music') + '</span>';
+        return '<button class="home-shelf-card" type="button" data-action="' + playAction + '" ' + attrsBuilder(track, idx) + '>' +
+          '<div class="home-shelf-art">' + art + '<span class="home-shelf-play">' + icon('play') + '</span></div>' +
+          '<strong class="ellipsis">' + esc(track.title || 'Без названия') + '</strong>' +
+          '<small class="ellipsis">' + esc(track.artist || 'Неизвестен') + '</small></button>';
+      }).join('') + '</div>';
 
+    // Header
     let header = '';
     if (config.headerStyle === 'SPOTIFY_PILLS') {
       header = '<div class="home-header home-header--spotify"><div class="home-pill-row">' +
-        button('Всё', 'home-open-collection', 'data-tab="favorites"', 'home-pill active') +
+        button('Все', 'home-open-collection', 'data-tab="favorites"', 'home-pill active') +
         button('Музыка', 'home-open-collection', 'data-tab="playlists"', 'home-pill') +
-        button('Волна', 'home-wave-search', '', 'home-pill') +
+        button('Волна', 'wave-start', '', 'home-pill') +
         button('Офлайн', 'home-open-collection', 'data-tab="local"', 'home-pill') +
-        '</div><h1>Твоя музыка</h1></div>';
+        '</div></div>';
     } else if (config.headerStyle === 'APPLE_EDITORIAL') {
       header = '<div class="home-header home-header--apple"><h1>Слушать сейчас</h1><div class="home-thin-divider"></div></div>';
     } else if (config.headerStyle === 'SOUNDCLOUD_TABS') {
-      header = '<div class="home-header home-header--soundcloud"><div class="home-soundcloud-tabs">' +
+      header = '<div class="home-header home-header--soundcloud"><h1>Главная</h1><div class="home-soundcloud-tabs">' +
         button('Лента', 'nav', 'data-route="home"', 'home-sc-tab active') +
-        button('Поиск', 'nav', 'data-route="search"', 'home-sc-tab') +
-        button('Медиатека', 'home-open-collection', 'data-tab="favorites"', 'home-sc-tab') +
-        '</div><h1>Что звучит?</h1></div>';
+        button('В тренде', 'nav', 'data-route="charts"', 'home-sc-tab') +
+        button('Волна', 'wave-start', '', 'home-sc-tab') +
+        button('Офлайн', 'home-open-collection', 'data-tab="local"', 'home-sc-tab') +
+        '</div></div>';
     } else if (config.headerStyle === 'YANDEX_MINIMAL') {
-      header = '<div class="home-header home-header--yandex"><div class="home-eyebrow">ВАША МУЗЫКА</div><h1>Музыка по настроению</h1></div>';
+      header = '<div class="home-header home-header--yandex"><h1>Главная</h1></div>';
     } else if (config.headerStyle === 'MINIMAL') {
-      header = '<div class="home-header home-header--minimal"><h1>Музыка</h1></div>';
+      header = '<div class="home-header home-header--minimal"><h1>Главная</h1></div>';
     } else {
-      header = '<div class="home-header home-header--vibe"><div class="home-eyebrow">VIBEMUSIC</div><h1>' + greeting + '</h1><p>Музыка, к которой хочется возвращаться.</p></div>';
+      header = '<div class="home-header home-header--vibe"><h1>' + greeting + '</h1>' +
+        '<p class="home-status-line"><i class="home-dot ' + (s.online ? 'is-online' : '') + '"></i>' +
+        (s.online ? 'Онлайн • ' + chartItems.length + ' треков в чартах' : 'Офлайн • ' + localFiles.length + ' локальных') + '</p></div>';
     }
+
+    // Unified Wave Hero with real infinite VM.waveEngine controls
+    const moods = (VM.waveEngine && VM.MOODS) ? VM.MOODS : { any: { label: 'Любое' }, energetic: { label: 'Бодрое' }, calm: { label: 'Спокойное' }, gym: { label: 'Для зала' } };
+    const chars = (VM.waveEngine && VM.CHARACTERS) ? VM.CHARACTERS : { mixed: 'Микс' };
+    const langs = (VM.waveEngine && VM.LANGUAGES) ? VM.LANGUAGES : { all: 'Все языки' };
+    const waveSubtitle = (moods[waveState.filters.mood] ? moods[waveState.filters.mood].label : 'Любое') + ' • ' +
+      (chars[waveState.filters.character] || 'Микс') + ' • ' + (langs[waveState.filters.language] || 'Все языки');
+    const waveTuneDrawer = '<details class="home-wave-tune"><summary>' + icon('sliders') + ' Настроить волну</summary>' +
+      '<div class="home-wave-tune-body"><div class="wave-filters">' +
+      '<label>Настроение<select class="input" data-wave-filter="mood">' + Object.keys(moods).map((k) => '<option value="' + k + '"' + (waveState.filters.mood === k ? ' selected' : '') + '>' + esc(moods[k].label) + '</option>').join('') + '</select></label>' +
+      '<label>Характер<select class="input" data-wave-filter="character">' + Object.keys(chars).map((k) => '<option value="' + k + '"' + (waveState.filters.character === k ? ' selected' : '') + '>' + esc(chars[k]) + '</option>').join('') + '</select></label>' +
+      '<label>Язык<select class="input" data-wave-filter="language">' + Object.keys(langs).map((k) => '<option value="' + k + '"' + (waveState.filters.language === k ? ' selected' : '') + '>' + esc(langs[k]) + '</option>').join('') + '</select></label>' +
+      '</div>' +
+      (waveState.active ? '<button class="btn small" type="button" data-action="wave-dislike-current">Не предлагать текущий трек</button>' : '') +
+      '</div></details>';
+    const moodQuickRow = '<div class="home-mood-chips">' +
+      ['energetic', 'calm', 'gym'].filter((k) => moods[k]).map((k) => button(esc(moods[k].label), 'wave-mood-quick', 'data-mood="' + k + '"', 'home-mood-chip' + (waveState.filters.mood === k ? ' active' : ''))).join('') +
+      '</div>';
 
     let wave = '';
     if (config.waveStyle === 'YANDEX_HERO') {
-      wave = '<div class="home-wave-hero home-wave-hero--yandex"><div class="home-wave-glow"></div><div class="home-wave-bars" aria-hidden="true">' + bars + '</div>' +
-        '<div class="home-wave-copy"><span>ПЕРСОНАЛЬНАЯ ПОДБОРКА</span><h3>Моя волна</h3><p>Выберите настроение и найдите музыку для своего момента.</p></div>' +
-        '<div class="home-mood-chips">' +
-        button('Спокойствие', 'home-mood', 'data-query="спокойная музыка"', 'home-mood-chip') +
-        button('Энергия', 'home-mood', 'data-query="энергичная музыка"', 'home-mood-chip') +
-        button('Фокус', 'home-mood', 'data-query="музыка для концентрации"', 'home-mood-chip') +
-        '</div>' + button(icon('play') + ' Настроить волну', 'home-wave-search', '', 'btn home-wave-button') + '</div>';
+      wave = '<div class="home-wave-hero home-wave-hero--yandex"><div class="home-wave-glow"></div>' +
+        '<div class="home-wave-kicker">БЕСКОНЕЧНЫЙ ПОТОК</div>' +
+        '<h3>Моя волна</h3><p class="home-wave-sub">' + esc(waveSubtitle) + '</p>' +
+        '<button class="home-wave-orb-btn" type="button" data-action="wave-start" aria-label="Запустить волну"><span>' + icon('play') + '</span></button>' +
+        moodQuickRow + waveTuneDrawer + '</div>';
     } else if (config.waveStyle === 'DEEZER_FLOW') {
-      wave = '<div class="home-wave-hero home-wave-hero--flow"><div class="home-flow-orb"></div><div class="home-wave-copy"><span>ВАША МУЗЫКА</span><h3>Flow</h3><p>Музыка для следующего открытия.</p></div>' + button(icon('play') + ' Открыть подборку', 'home-wave-search', '', 'btn home-wave-button') + '</div>';
-    } else if (config.waveStyle === 'GLASS_CARD') {
-      wave = '<div class="home-wave-card home-wave-card--glass"><div class="home-wave-card-icon">' + icon('audio') + '</div><div class="home-wave-copy"><span>ВАШ МУЗЫКАЛЬНЫЙ ПОТОК</span><h3>Моя волна</h3><p>Подберите новые треки по своему настроению.</p></div>' + button(icon('play') + ' Открыть', 'home-wave-search', '', 'btn primary small') + '</div>';
+      wave = '<div class="home-wave-hero home-wave-hero--flow"><div class="home-wave-glow"></div>' +
+        '<div class="home-flow-row"><button class="home-flow-ring" type="button" data-action="wave-start" aria-label="Запустить Flow">' + icon('play') + '</button>' +
+        '<div class="grow"><div class="home-wave-kicker">FLOW</div><h3>Моя волна</h3><p class="home-wave-sub">' + esc(waveSubtitle) + '</p></div></div>' +
+        moodQuickRow + waveTuneDrawer + '</div>';
     } else if (config.waveStyle === 'COMPACT_BAR') {
-      wave = '<button class="home-wave-compact" type="button" data-action="home-wave-search"><span class="home-wave-mini-bars" aria-hidden="true">' + bars + '</span><span><strong>Моя волна</strong><small>Подборка под ваше настроение</small></span><span class="home-wave-compact-play">' + icon('play') + '</span></button>';
+      wave = '<div class="home-wave-compact-wrap"><div class="home-wave-compact">' +
+        '<button class="home-wave-compact-play" type="button" data-action="wave-start" aria-label="Запустить волну">' + icon('play') + '</button>' +
+        '<div class="grow" data-action="wave-start"><strong>Моя волна</strong><small>' + esc(waveSubtitle) + '</small></div>' +
+        '<button class="home-circle-btn" type="button" data-action="open-wrapped" aria-label="Статистика">' + icon('charts') + '</button></div>' +
+        waveTuneDrawer + '</div>';
+    } else if (config.waveStyle !== 'HIDDEN') {
+      wave = '<div class="home-wave-card home-wave-card--glass"><div class="home-wave-glow"></div>' +
+        '<div class="home-wave-row"><div class="grow">' +
+        '<div class="home-wave-kicker">ПОТОК ПОД ВКУС</div><h3>Моя волна</h3><p class="home-wave-sub">' + esc(waveSubtitle) + '</p></div>' +
+        '<div class="home-wave-btns">' +
+        '<button class="home-circle-btn" type="button" data-action="open-wrapped" aria-label="Статистика">' + icon('charts') + '</button>' +
+        '<button class="home-wave-play" type="button" data-action="wave-start" aria-label="Запустить волну">' + icon('play') + '</button>' +
+        '</div></div>' + waveTuneDrawer + '</div>';
     }
 
+    // Shortcuts matching Android 1-to-1
+    const sourcePool = history.concat(chartItems).slice(0, 6);
     let shortcuts = '';
     if (config.shortcutsStyle === 'SPOTIFY_GRID_2X3') {
-      shortcuts = '<div class="home-shortcuts-grid home-shortcuts-grid--spotify">' +
-        tile('heart', 'Любимые треки', 'home-open-collection', 'data-tab="favorites"', 'tone-heart') +
-        tile('list', 'Плейлисты', 'home-open-collection', 'data-tab="playlists"', 'tone-list') +
-        tile('history', 'Недавно слушали', 'home-open-collection', 'data-tab="history"', 'tone-history') +
-        tile('download', 'Скачано', 'home-open-collection', 'data-tab="local"', 'tone-download') +
-        tile('radio', 'Моя волна', 'home-wave-search', '', 'tone-wave') +
-        tile('search', 'Поиск музыки', 'nav', 'data-route="search"', 'tone-search') + '</div>';
+      const slots = [{ kind: 'fav' }].concat(sourcePool.slice(0, 5).map((t, idx) => ({ kind: 'track', t, idx })));
+      shortcuts = '<div class="home-spotify-grid">' + slots.map((slot) => {
+        if (slot.kind === 'fav') {
+          return '<button class="home-sp-tile" type="button" data-action="home-open-collection" data-tab="favorites">' +
+            '<span class="home-sp-art is-fav">' + icon('heart') + '</span><strong class="clamp2">Любимые треки</strong></button>';
+        }
+        const art = /^https?:/i.test(slot.t.artworkUrl || '')
+          ? '<img src="' + esc(slot.t.artworkUrl) + '" alt="" loading="lazy">' : icon('music');
+        const fromHistory = slot.idx < history.length;
+        const act = fromHistory ? 'collection-play' : 'play-chart';
+        const attrs = fromHistory ? 'data-source="history" data-index="' + slot.idx + '"' : 'data-index="' + (slot.idx - history.length) + '"';
+        return '<button class="home-sp-tile" type="button" data-action="' + act + '" ' + attrs + '>' +
+          '<span class="home-sp-art">' + art + '</span><strong class="clamp2">' + esc(slot.t.title || 'Трек') + '</strong></button>';
+      }).join('') + '</div>';
+    } else if (config.shortcutsStyle === 'SOUNDCLOUD_FEED') {
+      const feed = sourcePool.slice(0, 3);
+      shortcuts = feed.length ? '<div class="home-sc-feed">' + feed.map((t, idx) => {
+        const art = /^https?:/i.test(t.artworkUrl || '') ? '<img src="' + esc(t.artworkUrl) + '" alt="" loading="lazy">' : icon('music');
+        const fromHistory = idx < history.length;
+        const act = fromHistory ? 'collection-play' : 'play-chart';
+        const attrs = fromHistory ? 'data-source="history" data-index="' + idx + '"' : 'data-index="' + (idx - history.length) + '"';
+        return '<button class="home-sc-card" type="button" data-action="' + act + '" ' + attrs + '>' +
+          '<div class="home-sc-top"><span class="home-sc-art">' + art + '</span>' +
+          '<span class="home-sc-meta"><small class="ellipsis">' + esc(t.artist || '') + '</small><strong class="ellipsis">' + esc(t.title || '') + '</strong></span>' +
+          '<span class="home-sc-play">' + icon('play') + '</span></div>' +
+          '<span class="home-sc-wave" aria-hidden="true">' + renderWf(0.22 + (idx * 0.14)) + '</span></button>';
+      }).join('') + '</div>' : '';
     } else if (config.shortcutsStyle === 'PILL_STRIP') {
       shortcuts = '<div class="home-shortcut-pills">' +
-        button(icon('heart') + ' Избранное', 'home-open-collection', 'data-tab="favorites"', 'home-shortcut-pill') +
-        button(icon('list') + ' Плейлисты', 'home-open-collection', 'data-tab="playlists"', 'home-shortcut-pill') +
-        button(icon('download') + ' Офлайн', 'home-open-collection', 'data-tab="local"', 'home-shortcut-pill') +
-        button(icon('search') + ' Поиск', 'nav', 'data-route="search"', 'home-shortcut-pill') + '</div>';
-    } else if (config.shortcutsStyle === 'SOUNDCLOUD_FEED') {
-      shortcuts = '<div class="home-soundcloud-feed">' + tile('play', 'Популярные треки', 'nav', 'data-route="charts"', '') +
-        '<span class="home-feed-wave" aria-hidden="true">' + bars + '</span>' +
-        tile('heart', 'Избранное', 'home-open-collection', 'data-tab="favorites"', '') +
-        '<span class="home-feed-wave" aria-hidden="true">' + bars + '</span>' +
-        tile('search', 'Найти музыку', 'nav', 'data-route="search"', '') + '</div>';
+        button(icon('heart') + ' Любимые (' + favorites.length + ')', 'home-open-collection', 'data-tab="favorites"', 'home-shortcut-pill') +
+        button(icon('download') + ' Офлайн (' + localFiles.length + ')', 'home-open-collection', 'data-tab="local"', 'home-shortcut-pill') +
+        button(icon('charts') + ' Wrapped', 'open-wrapped', '', 'home-shortcut-pill') +
+        button(icon('sliders') + ' Эмбиент', 'open-ambient', '', 'home-shortcut-pill') + '</div>';
     } else if (config.shortcutsStyle !== 'HIDDEN') {
-      shortcuts = '<div class="home-shortcuts-grid home-shortcuts-grid--tiles">' +
-        tile('heart', 'Избранное', 'home-open-collection', 'data-tab="favorites"', 'tone-heart') +
-        tile('list', 'Плейлисты', 'home-open-collection', 'data-tab="playlists"', 'tone-list') +
-        tile('download', 'Офлайн-файлы', 'home-open-collection', 'data-tab="local"', 'tone-download') +
-        tile('charts', 'Чарты', 'nav', 'data-route="charts"', 'tone-charts') + '</div>';
+      shortcuts = '<div class="home-lush-grid">' +
+        '<button class="home-lush-tile is-fav" type="button" data-action="home-open-collection" data-tab="favorites"><span class="home-lush-ic">' + icon('heart') + '</span><span><strong>Любимые</strong><small>' + favorites.length + ' треков</small></span></button>' +
+        '<button class="home-lush-tile is-dl" type="button" data-action="home-open-collection" data-tab="local"><span class="home-lush-ic">' + icon('download') + '</span><span><strong>Офлайн</strong><small>' + localFiles.length + ' файлов</small></span></button>' +
+        '<button class="home-lush-tile is-hist" type="button" data-action="open-wrapped"><span class="home-lush-ic">' + icon('charts') + '</span><span><strong>Wrapped</strong><small>Ваша статистика</small></span></button>' +
+        '<button class="home-lush-tile is-amb" type="button" data-action="open-ambient"><span class="home-lush-ic">' + icon('sliders') + '</span><span><strong>Эмбиент</strong><small>Дождь, камин, фон</small></span></button>' +
+        '</div>';
     }
 
-    const mixes = playlists.length
-      ? '<div class="home-mix-grid">' + playlists.slice(0, 4).map((p) => '<button class="home-mix-card" type="button" data-action="collection-play" data-source="playlist" data-playlist-id="' + esc(p.id) + '" data-index="0"><span class="home-mix-art">' + icon('list-music') + '</span><strong>' + esc(p.name) + '</strong><small>' + p.tracks.length + ' треков</small></button>').join('') + '</div>'
-      : '<div class="home-empty-card"><span>' + icon('list-music') + '</span><div><strong>Создайте свой первый микс</strong><p>Соберите любимые треки в плейлист.</p></div>' + button('Создать', 'home-open-collection', 'data-tab="playlists"', 'btn small') + '</div>';
+    // Mixes driven by real VM.waveEngine.getDailyMixes() or playlists
+    const mixesTitle = config.cardsStyle === 'APPLE_SHOWCASE' ? 'Топ-подборки для вас' : 'Миксы дня';
+    const mixCards = waveMixes.length
+      ? waveMixes.map((mix) => {
+        const firstArt = mix.tracks.find((t) => /^https?:/i.test(t.artworkUrl || ''));
+        const art = firstArt ? '<img src="' + esc(firstArt.artworkUrl) + '" alt="" loading="lazy">' : icon('music');
+        return '<button class="home-mix-card" type="button" data-action="wave-play-mix" data-mix-id="' + esc(mix.id) + '" style="--mix-accent:' + esc(mix.accent || '#1ed760') + '">' +
+          '<span class="home-mix-art">' + art + '<span class="home-mix-play">' + icon('play') + '</span></span>' +
+          '<span class="home-mix-meta"><strong class="ellipsis">' + esc(mix.title) + '</strong><small class="ellipsis">' + esc(mix.subtitle) + '</small></span></button>';
+      }).join('')
+      : playlists.slice(0, 4).map((p) => {
+        const firstArt = (p.tracks || []).find((t) => /^https?:/i.test(t.artworkUrl || ''));
+        const art = firstArt ? '<img src="' + esc(firstArt.artworkUrl) + '" alt="" loading="lazy">' : icon('music');
+        return '<button class="home-mix-card" type="button" data-action="collection-play" data-source="playlist" data-playlist-id="' + esc(p.id) + '" data-index="0">' +
+          '<span class="home-mix-art">' + art + '<span class="home-mix-play">' + icon('play') + '</span></span>' +
+          '<span class="home-mix-meta"><strong class="ellipsis">' + esc(p.name) + '</strong><small>' + p.tracks.length + ' треков</small></span></button>';
+      }).join('');
+    const mixes = mixCards
+      ? '<div class="home-mix-shelf home-mix-shelf--' + String(config.cardsStyle).toLowerCase() + '">' + mixCards + '</div>'
+      : '<div class="home-empty-card"><span>' + icon('music') + '</span><div><strong>Создайте первый микс</strong><p>Послушайте пару треков или добавьте в избранное.</p></div>' + button('Открыть чарты', 'nav', 'data-route="charts"', 'btn small') + '</div>';
+
     const recent = history.length
-      ? '<div class="track-list home-track-list">' + history.slice(0, 5).map((track, index) => trackRow(track, { playAction: 'collection-play', playAttrs: 'data-source="history" data-index="' + index + '"', sub: track.playedAt ? new Date(track.playedAt).toLocaleDateString() : (track.source || '') })).join('') + '</div>'
-      : '<div class="home-empty-card"><span>' + icon('history') + '</span><div><strong>Здесь появятся ваши прослушивания</strong><p>История сохранится после первого запуска.</p></div></div>';
-    const downloaded = '<div class="home-count-card"><div><strong>' + localFiles.length + '</strong><span>аудиофайлов на устройстве</span></div>' + button('Открыть офлайн-файлы', 'home-open-collection', 'data-tab="local"', 'btn small') + '</div>' + (s.localAudioLoading ? '<div class="spinner"></div>' : '') + (s.localAudioError ? '<div class="alert error">' + esc(s.localAudioError) + '</div>' : '');
+      ? renderCarousel(history.slice(0, 12), 'collection-play', (t, i) => 'data-source="history" data-index="' + i + '"')
+      : '<div class="home-empty-card"><span>' + icon('music') + '</span><div><strong>Здесь появятся ваши треки</strong><p>Включите любую песню из чартов или поиска.</p></div></div>';
+    const downloaded = localFiles.length
+      ? '<div class="home-count-card"><div><strong>' + localFiles.length + '</strong><span>треков без интернета</span></div>' + button('Открыть', 'home-open-collection', 'data-tab="local"', 'btn small') + '</div>'
+      : '<div class="home-count-card"><div><strong>0</strong><span>локальных аудиофайлов</span></div>' + button('Добавить', 'home-open-collection', 'data-tab="local"', 'btn small') + '</div>';
     const added = localFiles.length
       ? '<div class="track-list home-track-list">' + localFiles.slice(0, 4).map((track, index) => '<div class="track-row"><div class="artwork">' + icon('music') + '</div><div class="track-meta"><div class="track-title">' + esc(track.title || 'Без названия') + '</div><div class="track-artist">' + esc(track.artist || 'Файл на устройстве') + '</div></div><div class="track-actions"><button class="play-mini" type="button" data-action="local-audio-play" data-index="' + index + '" aria-label="Слушать">' + icon('play') + '</button></div></div>').join('') + '</div>'
-      : '<div class="home-empty-card"><span>' + icon('plus') + '</span><div><strong>Добавьте музыку с устройства</strong><p>Ваши файлы будут доступны без интернета.</p></div>' + button('Добавить файлы', 'home-open-collection', 'data-tab="local"', 'btn small') + '</div>';
+      : '';
     const recommendationHtml = recs.length
-      ? '<div class="track-list home-track-list">' + recs.map((entry) => trackRow(entry.track, { playAction: 'play-chart', playAttrs: 'data-index="' + entry.index + '"', sub: 'Из чартов • ещё не было в вашей истории' })).join('') + '</div>'
-      : '<div class="home-empty-card"><span>' + icon('sparkles') + '</span><div><strong>Новые открытия впереди</strong><p>Загляните в чарты, чтобы найти музыку.</p></div>' + button('Открыть чарты', 'nav', 'data-route="charts"', 'btn small') + '</div>';
+      ? renderCarousel(recs.map((e) => e.track), 'play-chart', (t, i) => 'data-index="' + recs[i].index + '"')
+      : '';
     const chartList = s.charts.loading && !chartItems.length ? '<div class="spinner"></div>'
       : (s.charts.error && !chartItems.length ? '<div class="alert error">' + esc(s.charts.error) + ' ' + button('Повторить', 'refresh-charts', '', 'link-btn') + '</div>'
-      : (chartItems.length ? '<div class="track-list home-track-list">' + chartItems.slice(0, 5).map((track, index) => trackRow(track, { rank: track.rank || index + 1, playAction: 'play-chart', playAttrs: 'data-index="' + index + '"' })).join('') + '</div>'
+      : (chartItems.length ? '<div class="track-list home-track-list">' + chartItems.slice(0, 10).map((track, index) => trackRow(track, { rank: track.rank || index + 1, playAction: 'play-chart', playAttrs: 'data-index="' + index + '"' })).join('') + '</div>'
       : '<div class="empty"><div class="big">🎧</div><div>Чарты загрузятся при подключении к сети.</div></div>'));
 
     const sections = {
-      WAVE: () => section('WAVE', config.waveStyle === 'YANDEX_HERO' ? '' : 'Моя волна', wave, 'home-section--wave'),
-      SHORTCUTS: () => section('SHORTCUTS', 'Быстрый доступ', shortcuts, 'home-section--shortcuts'),
-      MIXES: () => section('MIXES', 'Миксы дня', mixes, 'home-section--mixes'),
-      RECENT: () => section('RECENT', 'Недавно слушали', recent, 'home-section--recent'),
-      DOWNLOADED: () => section('DOWNLOADED', 'Скачано для офлайна', downloaded, 'home-section--downloaded'),
-      ADDED: () => section('ADDED', 'Недавно добавленные', added, 'home-section--added'),
-      RECOMMENDATIONS: () => section('RECOMMENDATIONS', 'Новое по вкусу', recommendationHtml, 'home-section--recommendations'),
-      CHARTS: () => section('CHARTS', 'В тренде' + (s.charts.region !== 'Мир' ? ' • ' + esc(s.charts.region) : ''),
+      WAVE: () => section('WAVE', '', wave, 'home-section--wave'),
+      SHORTCUTS: () => section('SHORTCUTS', '', shortcuts, 'home-section--shortcuts'),
+      MIXES: () => section('MIXES', mixesTitle, mixes, 'home-section--mixes'),
+      RECENT: () => history.length ? section('RECENT', 'Недавно слушали', recent, 'home-section--recent') : '',
+      DOWNLOADED: () => section('DOWNLOADED', 'Офлайн-музыка', downloaded, 'home-section--downloaded'),
+      ADDED: () => added ? section('ADDED', 'Добавленные файлы', added, 'home-section--added') : '',
+      RECOMMENDATIONS: () => recommendationHtml ? section('RECOMMENDATIONS', 'Новое по вкусу', recommendationHtml, 'home-section--recommendations') : '',
+      CHARTS: () => section('CHARTS', 'Чарты мира и РФ' + (s.charts.region !== 'Мир' ? ' • ' + esc(s.charts.region) : ''),
         '<div class="home-chart-actions">' + button(icon('play') + ' Слушать всё', 'play-chart-all', '', 'btn primary small') +
         button('Все 50', 'nav', 'data-route="charts"', 'btn small ghost') + '</div>' + chartList, 'home-section--charts')
     };
@@ -197,27 +280,15 @@
     const community = communityItems.length
       ? '<div class="track-list">' + communityItems.map((track) => '<div class="track-row">' + artworkHtml(track.coverUrl, 'artwork') +
         '<div class="track-meta"><div class="track-title">' + esc(track.title) + '</div><div class="track-artist">' + esc(track.artist) +
-        (track.artistVerified ? ' • ✔ подтверждён' : '') + '</div><div class="track-sub">' + esc(track.genre || 'Общий чарт') +
+        (track.artistVerified ? ' • ✔' : '') + '</div><div class="track-sub">' + esc(track.genre || 'Общий чарт') +
         '</div></div><div class="track-actions"><button class="play-mini" type="button" data-action="play-community" data-id="' + esc(track.id) +
         '" aria-label="Слушать">' + (isPlayingCurrent('community:' + track.id) ? icon('pause') : icon('play')) + '</button></div></div>').join('') + '</div>'
-      : '<p class="note">Пока нет опубликованных треков — вы можете стать первым автором.</p>';
+      : '';
 
-    const homeActions = '<div class="home-hero-actions">' +
-      button(icon('charts') + ' Чарты', 'nav', 'data-route="charts"', 'home-hero-action') +
-      button(icon('search') + ' Поиск', 'nav', 'data-route="search"', 'home-hero-action') +
-      button(icon('music') + ' Общий чарт', 'nav', 'data-route="community"', 'home-hero-action') +
-      button(icon('palette') + ' Оформление', 'nav', 'data-route="themes"', 'home-hero-action') + '</div>';
     return '<div class="stack home-screen home-screen--' + presetClass + ' home-cards--' + String(config.cardsStyle).toLowerCase() + '">' +
-      header + homeActions + ordered +
-      (!logged ? '<section class="card home-account-card"><div class="row wrap"><div class="grow"><h3>Аккаунт VibeMusic</h3><p class="note">Войдите, чтобы синхронизировать музыку между устройствами.</p></div>' +
-        button('Войти', 'open-auth', 'data-mode="login"', 'btn primary small') + button('Регистрация', 'open-auth', 'data-mode="register"', 'btn small') + '</div></section>' : '') +
-      '<section class="home-section home-extra-section"><div class="section-head"><h2>' + icon('music') + ' Выложенные здесь</h2>' + button('Открыть', 'nav', 'data-route="community"', 'btn small ghost') + '</div>' +
-      (s.community.loading && !communityItems.length ? '<div class="spinner"></div>' : community) + '</section>' +
-      '<section class="home-extra-grid"><article class="card home-extra-card"><h3>' + icon('install') + ' Установить приложение</h3>' +
-      '<p class="note">На iPhone откройте меню «Поделиться» в Safari и выберите «На экран “Домой”». На Android откройте меню браузера и выберите «Установить приложение». После установки VibeMusic можно открывать отдельно от браузера и слушать музыку офлайн.</p><div class="row wrap">' +
-      button(icon('install') + ' Установить', 'install', '', 'btn primary small') + button('Инструкция', 'open-install-help', '', 'btn small') + '</div></article>' +
-      '<article class="card home-extra-card"><h3>' + icon('users') + ' Друзья и чат</h3><p class="note">Находите друзей по ID, имени или визитке, общайтесь и делитесь треками.</p>' + button(logged ? 'Открыть друзей' : 'Войти и найти друзей', 'nav', 'data-route="social"', 'btn small block') + '</article>' +
-      '<article class="card home-extra-card"><h3>' + icon('telegram') + ' Поддержка</h3><p class="note">Вопросы, идеи и обновления — в Telegram.</p>' + button('@VAYRO012', 'open-telegram', '', 'btn small block') + '</article></section></div>';
+      header + ordered +
+      (community ? '<section class="home-section home-extra-section"><div class="section-head"><h2>Выложенные здесь</h2>' + button('Все', 'nav', 'data-route="community"', 'btn small ghost') + '</div>' + community + '</section>' : '') +
+      '</div>';
   };
 
 
@@ -1053,9 +1124,10 @@
   views.topbar = () => {
     const logged = VM.isLoggedIn();
     const p = logged ? activeProfile() : null;
-    const sub = !VM.state.online ? 'Офлайн-режим • PWA'
-      : (logged && p ? `${p.displayName} • ${p.publicId || 'VM-...'}` : 'Гость • PWA-плеер');
-    const av = p && p.avatarUrl ? `<img src="${esc(p.avatarUrl)}" alt="">` : (p ? esc((p.displayName || 'V').slice(0, 1).toUpperCase()) : 'G');
+    const chartCount = (VM.state.charts && Array.isArray(VM.state.charts.items)) ? VM.state.charts.items.length : 0;
+    const sub = !VM.state.online ? 'Офлайн'
+      : (logged && p ? `${p.displayName}` : (chartCount ? `Онлайн • ${chartCount} треков` : 'Онлайн'));
+    const av = p && p.avatarUrl ? `<img src="${esc(p.avatarUrl)}" alt="">` : (p ? esc((p.displayName || 'V').slice(0, 1).toUpperCase()) : icon('user'));
     return `<div class="brand">
         <button class="brand-logo" type="button" data-action="nav" data-route="home" aria-label="VibeMusic">V</button>
         <div class="grow">
@@ -1064,6 +1136,9 @@
         </div>
       </div>
       <div class="top-actions">
+        <button class="icon-btn top-glass-btn" type="button" data-action="open-wrapped" aria-label="Статистика">${icon('charts')}</button>
+        <button class="icon-btn top-glass-btn" type="button" data-action="open-ambient" aria-label="Фоновые звуки">${icon('sliders')}</button>
+        <button class="icon-btn top-glass-btn" type="button" data-action="nav" data-route="themes" aria-label="Оформление">${icon('palette')}</button>
         ${VM.state.installPrompt ? `<button class="icon-btn accent" type="button" data-action="install" aria-label="Установить приложение">${icon('install')}</button>` : ''}
         <button class="avatar-btn" type="button" data-action="top-account" aria-label="Аккаунт">${av}</button>
       </div>`;

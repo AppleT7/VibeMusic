@@ -106,6 +106,35 @@
     localAudioError: '',
   });
 
+  // New personal music tools use only local collection data; playback remains in music.js.
+  VM.waveEngine = VM.createWaveEngine({
+    load: () => VM.lsGet('vm.wave.state', null),
+    save: (value) => VM.lsSet('vm.wave.state', value),
+    getLibrary: () => {
+      const favorites = VM.collection.getFavorites().map((track) => Object.assign({}, track, { isFavorite: true }));
+      const playlists = VM.collection.getPlaylists().flatMap((playlist) => playlist.tracks || []);
+      return favorites.concat(playlists, state.localAudioFiles || []);
+    },
+    getHistory: () => VM.collection.getHistory(),
+    search: async (query) => {
+      const result = await VM.searchOnline(query, 'all');
+      return result && Array.isArray(result.results) ? result.results : [];
+    },
+    getPlayer: () => VM.player,
+    playQueue: (tracks, index) => VM.playQueue(tracks, index),
+    next: () => VM.next(),
+    isFavorite: (track) => VM.collection.isFavorite(track.id),
+    onQueueChange: () => { if (typeof VM.onPlayerChange === 'function') VM.onPlayerChange(); },
+  });
+  VM.listeningStats = VM.createListeningStats({
+    load: () => VM.lsGet('vm.listening.stats', null),
+    save: (value) => VM.lsSet('vm.listening.stats', value),
+  });
+  VM.ambientMixer = VM.createAmbientMixer({
+    load: () => VM.lsGet('vm.ambient.mix', null),
+    save: (value) => VM.lsSet('vm.ambient.mix', value),
+  });
+
   const ROUTES = ['home', 'charts', 'search', 'community', 'social', 'chat', 'themes', 'more', 'collection', 'player'];
 
   function saveTheme() { VM.lsSet('vm.theme', state.theme); }
@@ -564,6 +593,46 @@
       case 'open-install-help': VM.modals.open({ type: 'install-help' }); break;
       case 'install-from-modal': VM.modals.close(); await handleInstall(); break;
       case 'open-about': VM.modals.open({ type: 'about' }); break;
+      case 'wave-start': {
+        const result = await VM.waveEngine.start();
+        VM.toast(result.ok ? 'Волна запущена' : 'Не удалось найти подходящие треки. Измените настройки и попробуйте снова.', !result.ok);
+        if (result.ok) render();
+        break;
+      }
+      case 'wave-mood-quick': {
+        const mood = String(el.dataset.mood || 'any');
+        if (VM.waveEngine) {
+          VM.waveEngine.setFilters({ mood });
+          const result = await VM.waveEngine.start();
+          VM.toast(result.ok ? 'Волна запущена' : 'Не удалось найти подходящие треки. Попробуйте другое настроение.', !result.ok);
+        }
+        render();
+        break;
+      }
+      case 'wave-play-mix': {
+        const mix = VM.waveEngine.getDailyMixes().find((item) => item.id === el.dataset.mixId);
+        if (mix && mix.tracks.length) VM.playQueue(mix.tracks, 0);
+        else VM.toast('В этой подборке пока нет треков', true);
+        break;
+      }
+      case 'wave-dislike-current':
+        if (VM.waveEngine.dislikeCurrent()) { VM.toast('Этот трек больше не появится в вашей волне'); render(); }
+        break;
+      case 'open-wrapped': VM.modals.open({ type: 'wrapped', days: 30 }); break;
+      case 'wrapped-period': VM.modals.open({ type: 'wrapped', days: Number(el.dataset.days) || 30 }); break;
+      case 'open-ambient': VM.modals.open({ type: 'ambient' }); break;
+      case 'ambient-toggle': {
+        const soundState = VM.ambientMixer.getState();
+        const ok = soundState.active ? (await VM.ambientMixer.stop(), true) : await VM.ambientMixer.start();
+        if (!ok) VM.toast('Браузер не поддерживает фоновые звуки', true);
+        VM.modals.open({ type: 'ambient' });
+        break;
+      }
+      case 'ambient-stop':
+        ['rain', 'vinyl', 'fire', 'wind'].forEach((name) => VM.ambientMixer.setLevel(name, 0));
+        await VM.ambientMixer.stop();
+        VM.modals.open({ type: 'ambient' });
+        break;
       case 'check-app-update': {
         if (typeof VM.checkForAppUpdate !== 'function') {
           VM.toast('Проверка обновлений недоступна', true);
@@ -1068,6 +1137,35 @@
       }
     });
 
+    document.addEventListener('change', (e) => {
+      const target = e.target;
+      if (!target) return;
+      if (target.matches('[data-wave-filter]')) {
+        const change = {};
+        change[target.dataset.waveFilter] = target.value;
+        VM.waveEngine.setFilters(change);
+        render();
+        return;
+      }
+      if (target.matches('[data-wave-seed]')) {
+        const selected = Array.from(document.querySelectorAll('[data-wave-seed]:checked'))
+          .map((item) => item.dataset.waveSeed);
+        VM.waveEngine.setSeedTracks(selected);
+        render();
+      }
+    });
+    document.addEventListener('input', (e) => {
+      const target = e.target;
+      if (!target || !target.matches('[data-ambient-level]')) return;
+      const name = target.dataset.ambientLevel;
+      const value = Math.max(0, Math.min(1, Number(target.value) || 0));
+      const output = document.querySelector('[data-ambient-value="' + name + '"]');
+      if (output) output.textContent = Math.round(value * 100) + '%';
+      Promise.resolve(VM.ambientMixer.setLevel(name, value)).then((ok) => {
+        if (ok === false) VM.toast('Браузер не поддерживает фоновые звуки', true);
+      });
+    });
+
     document.addEventListener('submit', async (e) => {
       const form = e.target.closest ? e.target.closest('form[data-form]') : null;
       if (!form) return;
@@ -1408,18 +1506,28 @@
         // Public play analytics must never interrupt audio playback.
       });
     };
-    VM.onPlayerChange = () => { render(); };
+    VM.onPlayerChange = () => {
+      if (VM.waveEngine) VM.waveEngine.onPlayerChange();
+      if (VM.listeningStats) VM.listeningStats.onPlaybackChange(VM.player.current, VM.player.playing);
+      render();
+    };
+    VM.onTimeUpdate = () => {
+      const audio = VM.getAudio();
+      if (VM.listeningStats) VM.listeningStats.recordProgress(
+        VM.player.current, audio && audio.currentTime, !!(VM.player.playing && audio && !audio.paused)
+      );
+    };
     bindEvents();
     registerServiceWorker();
 
     VM.localMedia.loadAll().then((tracks) => {
       state.localAudioFiles = tracks;
       state.localAudioLoading = false;
-      if (state.route === 'collection') render();
+      if (state.route === 'collection' || state.route === 'home') render();
     }).catch((error) => {
       state.localAudioLoading = false;
       state.localAudioError = error.message || 'Не удалось загрузить локальную медиатеку.';
-      if (state.route === 'collection') render();
+      if (state.route === 'collection' || state.route === 'home') render();
     });
 
     // Direct link #/player with empty queue falls back to home.
