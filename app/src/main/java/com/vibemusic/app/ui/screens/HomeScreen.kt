@@ -588,7 +588,6 @@ fun HomeScreen(
                         onPlayTracks = onPlayTracks
                     )
                 }
-            }
 
 
                 },
