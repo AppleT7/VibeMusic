@@ -251,6 +251,7 @@ private object SavedUserThemePresetCodec {
     private const val VM2_VERSION = 2
     private const val VM2_PREFIX = "VM2:"
     private const val MAX_JSON_CHARS = 64 * 1024
+    private const val MAX_STORE_JSON_CHARS = 1024 * 1024
     private const val MAX_VM2_CHARS = 96 * 1024
 
     fun encodeStoredPresets(presets: List<SavedUserThemePreset>): String = PresetJson.stringify(
@@ -269,8 +270,8 @@ private object SavedUserThemePresetCodec {
     )
 
     fun decodeStoredPresets(raw: String): List<SavedUserThemePreset> = runCatching {
-        require(raw.length <= MAX_JSON_CHARS)
-        val root = PresetJson.parse(raw) as? Map<*, *> ?: error("Некорректное хранилище тем")
+        require(raw.length <= MAX_STORE_JSON_CHARS)
+        val root = PresetJson.parse(raw, MAX_STORE_JSON_CHARS) as? Map<*, *> ?: error("Некорректное хранилище тем")
         require(root["version"].asLong() == STORE_VERSION.toLong())
         val rawItems = root["presets"] as? List<*> ?: error("Не найден список тем")
         require(rawItems.size <= SavedUserThemePresetStore.MAX_PRESETS)
@@ -319,7 +320,7 @@ private object SavedUserThemePresetCodec {
             .onUnmappableCharacter(CodingErrorAction.REPORT)
             .decode(ByteBuffer.wrap(bytes))
             .toString()
-        val root = PresetJson.parse(json).asStringMap()
+        val root = PresetJson.parse(json, MAX_JSON_CHARS).asStringMap()
         require(root["version"].asLong() == VM2_VERSION.toLong()) { "Поддерживается формат VM2" }
         val name = root["name"]?.let {
             require(it is String) { "Некорректное название темы" }
@@ -450,7 +451,7 @@ private object SavedUserThemePresetCodec {
     private fun Any?.asLong(): Long {
         require(this is Number) { "Ожидалось число" }
         val value = toDouble()
-        require(value.isFinite() && value >= Long.MIN_VALUE.toDouble() && value <= Long.MAX_VALUE.toDouble())
+        require(value.isFinite() && value % 1.0 == 0.0 && value >= Long.MIN_VALUE.toDouble() && value <= Long.MAX_VALUE.toDouble())
         return toLong()
     }
 
@@ -505,8 +506,8 @@ private object SavedUserThemePresetCodec {
 
 /** Small bounded JSON reader/writer so this model and its tests do not depend on Android or networking. */
 private object PresetJson {
-    fun parse(raw: String): Any? {
-        require(raw.length <= 64 * 1024) { "JSON слишком большой" }
+    fun parse(raw: String, maxChars: Int = 1024 * 1024): Any? {
+        require(raw.length <= maxChars) { "JSON слишком большой" }
         return Parser(raw).parse()
     }
 
