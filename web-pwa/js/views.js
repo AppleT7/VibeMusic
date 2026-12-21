@@ -575,8 +575,10 @@
     const vm2 = VM.exportVm2(t);
     const layoutOptions = [['CLASSIC', 'Классический'], ['FULLSCREEN', 'На весь экран'], ['VINYL', 'Винил'], ['MINIMAL', 'Минимализм'], ['CUSTOM_HUD', 'Свой HUD']];
     const visOptions = [['OFF', 'Выкл'], ['BARS', 'Полосы'], ['MIRRORED_BARS', 'Зеркальные полосы'], ['SOUNDCLOUD_WAVE', 'Волна SoundCloud'], ['SMOOTH_WAVE', 'Плавная волна'], ['RING', 'Кольцо'], ['GLOW_PULSE', 'Световой импульс'], ['DOTS', 'Точки']];
-    const visualizerColorOptions = [['ACCENT', 'Акцент темы'], ['COVER', 'Цвет обложки'], ['GRADIENT', 'Градиент'], ['WHITE', 'Белый'], ['CUSTOM', 'Свой цвет']];
+    const visualizerColorOptions = [['ACCENT', 'Акцент темы'], ['COVER', 'Цвет обложки'], ['GRADIENT', 'Градиент'], ['WHITE', 'Белый'], ['CUSTOM', 'Свой цвет'], ['RAINBOW', 'Радуга']];
+    const visualizerPlacementOptions = [['BELOW_COVER', 'Под обложкой'], ['BEHIND_COVER', 'За обложкой'], ['FULL_BACKGROUND', 'На весь фон'], ['AROUND_COVER', 'Вокруг обложки']];
     const seekOptions = [['WAVEFORM', 'Волна'], ['SLIDER', 'Классика'], ['NEON', 'Неон']];
+    const visualizerPresets = VM.visualizerStudio ? VM.visualizerStudio.presets : [];
     const selectField = (key, label, options) => `<div class="field">
       <label>${label}</label>
       <select class="select" data-theme-select="${key}">
@@ -634,9 +636,26 @@
             <h3>Плеер и HUD</h3>
             <div class="stack" style="gap:8px;margin-top:10px">
               ${selectField('playerLayout', 'Раскладка плеера', layoutOptions)}
+              <div class="field">
+                <label>Встроенный пресет визуализатора</label>
+                <select class="select" data-visualizer-preset>
+                  <option value="custom" selected>Свои настройки</option>
+                  ${visualizerPresets.map((preset) => `<option value="${esc(preset.id)}">${esc(preset.name)}</option>`).join('')}
+                </select>
+              </div>
               ${selectField('visualizer', 'Режим визуализатора', visOptions)}
               ${selectField('visualizerColorMode', 'Цвет визуализатора', visualizerColorOptions)}
+              ${selectField('visualizerPlacement', 'Расположение визуализатора', visualizerPlacementOptions)}
               <div class="field"><label>Палитра своего цвета</label><div class="vm-viz-palette">${(t.visualizerPalette || []).map((color) => `<button type="button" class="vm-viz-swatch ${color.toLowerCase() === String(t.visualizerCustomColor).toLowerCase() ? 'active' : ''}" data-action="viz-color" data-viz-color="${esc(color)}" style="--swatch:${esc(color)}" aria-label="Выбрать цвет ${esc(color)}"></button>`).join('')}</div><label class="color-line"><input type="color" value="${esc(t.visualizerCustomColor || '#1ed760')}" data-viz-custom-color><span>Пользовательский цвет</span><span class="tiny muted">${esc(t.visualizerCustomColor || '#1ed760')}</span></label></div>
+              ${rangeField('visualizerHeightDp', 'Высота визуализатора', 36, 220, 1, (v) => Math.round(v) + ' dp')}
+              ${rangeField('visualizerGlowIntensity', 'Интенсивность свечения', 0, 1, 0.05, (v) => Math.round(v * 100) + '%')}
+              ${rangeField('visualizerBarGapDp', 'Расстояние между полосами', 0, 8, 0.2, (v) => Number(v).toFixed(1) + ' dp')}
+              <div class="field">
+                <label class="switch"><input type="checkbox" data-theme-toggle="visualizerMirrorReflection" ${t.visualizerMirrorReflection ? 'checked' : ''}><span>Зеркальное отражение</span></label>
+                <label class="switch"><input type="checkbox" data-theme-toggle="visualizerSymmetric" ${t.visualizerSymmetric ? 'checked' : ''}><span>Симметричный спектр</span></label>
+                <label class="switch"><input type="checkbox" data-theme-toggle="visualizerPeakCaps" ${t.visualizerPeakCaps ? 'checked' : ''}><span>Маркеры пиков</span></label>
+                <label class="switch"><input type="checkbox" data-theme-toggle="visualizerAutoGain" ${t.visualizerAutoGain ? 'checked' : ''}><span>Автоусиление</span></label>
+              </div>
               ${selectField('seekbar', 'Стиль перемотки', seekOptions)}
               <div class="field">
                 <label>HUD-пресет (для CUSTOM_HUD и VM2)</label>
