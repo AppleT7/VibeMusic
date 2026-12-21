@@ -385,7 +385,6 @@
   function applyPreset(name) {
     if (!VM.PRESETS[name]) return;
     state.theme = normalizeTheme(VM.themeFromPreset(name));
-    if (VM.homeLayout) VM.homeLayout.applyPreset(name);
     applyAndSaveTheme();
     render();
     VM.toast('Оформление: ' + VM.PRESETS[name].label);
@@ -419,7 +418,6 @@
   function applyThemeFromString(code, silent) {
     const t = VM.importVm2(code);
     state.theme = t;
-    if (VM.homeLayout) VM.homeLayout.applyPreset(t.preset);
     applyAndSaveTheme();
     if (!silent) VM.toast('Оформление применено');
   }
@@ -817,7 +815,6 @@
         const saved = VM.themeStudio.get(el.dataset.id);
         if (!saved) { VM.toast('Это оформление уже недоступно', true); break; }
         state.theme = normalizeTheme(saved.theme);
-        if (VM.homeLayout) VM.homeLayout.applyPreset(state.theme.preset);
         applyAndSaveTheme();
         render();
         VM.toast('Оформление применено: ' + saved.name);
