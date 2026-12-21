@@ -500,16 +500,16 @@ fun StudioVisualizerCanvas(
                 val width = (size.width - gap * (count - 1)) / count
                 for (i in 0 until count) {
                     val h = size.height * level(i)
-                    drawRoundRect(
-                        brush = gradient,
-                        topLeft = androidx.compose.ui.geometry.Offset(i * (width + gap), size.height - h),
-                        size = androidx.compose.ui.geometry.Size(width, h),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner.coerceAtMost(width / 2f))
-                    )
+                    val left = i * (width + gap)
+                    val top = size.height - h
+                    if (safe.glow) drawRoundRect(colorFor(i).copy(alpha = alpha * 0.18f), androidx.compose.ui.geometry.Offset(left - 2.dp.toPx(), top - 2.dp.toPx()), androidx.compose.ui.geometry.Size(width + 4.dp.toPx(), h + 4.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(corner + 3.dp.toPx()))
+                    drawRoundRect(brush = gradient, topLeft = androidx.compose.ui.geometry.Offset(left, top), size = androidx.compose.ui.geometry.Size(width, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner.coerceAtMost(width / 2f)), alpha = alpha)
+                    if (safe.peakCaps) drawRoundRect(colorFor(i).copy(alpha = alpha), androidx.compose.ui.geometry.Offset(left, top - 3.dp.toPx()), androidx.compose.ui.geometry.Size(width, 3.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+                    if (safe.mirrorReflection) drawRoundRect(colorFor(i).copy(alpha = alpha * 0.16f), androidx.compose.ui.geometry.Offset(left, size.height - 1f), androidx.compose.ui.geometry.Size(width, h * 0.28f), androidx.compose.ui.geometry.CornerRadius(corner.coerceAtMost(width / 2f)))
                 }
             }
             "MIRRORED_BARS" -> {
-                val gap = (size.width / count * 0.28f).coerceAtLeast(1f)
+                val gap = safe.barGapDp.dp.toPx().coerceIn(0f, (size.width / count).coerceAtMost(8.dp.toPx()))
                 val width = (size.width - gap * (count - 1)) / count
                 for (i in 0 until count) {
                     val h = size.height * 0.48f * level(i)
