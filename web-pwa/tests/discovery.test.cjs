@@ -137,3 +137,10 @@ test('SoundCloud resolver exposes only progressive streams to the HTML audio pla
   assert.match(resolver[0], /t\?\.format\?\.protocol === "progressive"/);
   assert.doesNotMatch(resolver[0], /candidates = transcodings\.filter\([\s\S]{0,180}\.sort\(/);
 });
+
+test('PWA play actions stay inside the built-in player instead of redirecting to external sites', () => {
+  const playSearchBlock = app.match(/case 'play-search':[\s\S]*?break;/);
+  assert.ok(playSearchBlock, 'play-search handler should exist');
+  assert.doesNotMatch(playSearchBlock[0], /VM\.openLink/);
+  assert.match(music, /findMatchingSoundCloudStream/);
+});

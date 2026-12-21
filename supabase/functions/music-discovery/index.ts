@@ -332,7 +332,10 @@ const CHART_REGIONS: Record<string, string[]> = {
   "США": ["us"], "Великобритания": ["gb"], "Германия": ["de"], "Казахстан": ["kz"]
 };
 async function yandexChart(): Promise<any[]> {
-  const data = await getJson("https://api.music.yandex.net/landing3/chart", { "User-Agent": "Mozilla/5.0" });
+  const data = await getJson("https://api.music.yandex.net/landing3/chart", {
+    "User-Agent": "Mozilla/5.0",
+    "Accept-Language": "ru-RU,ru;q=0.9"
+  });
   const tracks = data?.result?.chart?.tracks;
   if (!Array.isArray(tracks)) return [];
   return tracks.map((entry: any, index: number) => {
@@ -414,8 +417,8 @@ function chartKey(item: any): string {
 async function loadCharts(region: string, platform: string): Promise<any> {
   const countries = CHART_REGIONS[region] || ["us"];
   const tasks: Promise<any[]>[] = [];
-  if (platform === "all" || platform === "yandex") {
-    if (region !== "Мир" && region !== "США" && region !== "Великобритания" && region !== "Германия" && region !== "Казахстан") tasks.push(yandexChart());
+  if (platform === "yandex" || (platform === "all" && region !== "Мир" && region !== "США" && region !== "Великобритания" && region !== "Германия" && region !== "Казахстан")) {
+    tasks.push(yandexChart());
   }
   if (platform === "all" || platform === "apple") {
     for (const country of countries) tasks.push(appleChart(country));
@@ -438,7 +441,13 @@ async function loadCharts(region: string, platform: string): Promise<any> {
     try { return { items: await task, error: "" }; }
     catch (error) { return { items: [], error: clean((error as Error)?.message, 160) || "Источник недоступен" }; }
   }));
-  const raw = providers.flatMap((x) => x.items);
+  let raw = providers.flatMap((x) => x.items);
+  if (!raw.length && platform === "yandex") {
+    try {
+      const ruFallback = await appleChart("ru");
+      if (ruFallback.length) raw = ruFallback;
+    } catch (_) {}
+  }
   if (!raw.length) throw new Error("Пока не удалось получить чарты выбранной площадки. Попробуйте другой источник или регион.");
   if (platform !== "all") {
     const filtered = raw.sort((a, b) => a.rank - b.rank);

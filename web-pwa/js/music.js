@@ -117,9 +117,10 @@
         };
       }).filter((item) => item.title && item.artist);
     } catch (error) {
-      // Keep Apple charts usable if the discovery endpoint is temporarily unavailable.
-      if (platform !== 'apple' && platform !== 'all') throw error;
-      const code = region.code;
+      // Keep Apple, All, and Yandex charts usable if the discovery endpoint is unavailable or geo-blocked.
+      if (platform !== 'apple' && platform !== 'all' && platform !== 'yandex') throw error;
+      const code = platform === 'yandex' ? 'ru' : region.code;
+      const fallbackSource = platform === 'yandex' ? 'Чарт РФ · резерв' : 'iTunes Charts · резерв';
       let lastError = error;
       try {
         const data = await fetchJson('https://itunes.apple.com/' + code + '/rss/topsongs/limit=50/json');
@@ -140,7 +141,7 @@
           const id = String(entry.id && entry.id.attributes && entry.id.attributes['im:id'] || index);
           return {
             id: 'chart-fallback:' + id, rank: index + 1, title, artist, artworkUrl: upsampleArt(art),
-            streamUrl: preview, durationMs: 30000, source: 'iTunes Charts · резерв',
+            streamUrl: preview, durationMs: 30000, source: fallbackSource,
             webpageUrl: page, isPreview: true, provider: 'itunes', providerTrackId: id,
           };
         }).filter((item) => item.title && item.artist);
@@ -331,34 +332,98 @@
   }
   VM.isDirectAudioUrl = audioDirectUrl;
 
+  function streamNormTokens(raw) {
+    return String(raw || '')
+      .toLowerCase()
+      .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .split(/\s+/)
+      .filter((t) => t.length >= 2);
+  }
+
+  function scoreStreamMatch(target, candidate) {
+    const tTitle = new Set(streamNormTokens(target.title));
+    const cTitle = streamNormTokens(candidate.title);
+    const tArtist = new Set(streamNormTokens(target.artist));
+    const cArtist = streamNormTokens(candidate.artist);
+    let titleHits = 0;
+    for (const tok of cTitle) if (tTitle.has(tok)) titleHits += 1;
+    let artistHits = 0;
+    for (const tok of cArtist) if (tArtist.has(tok)) artistHits += 1;
+    if (titleHits === 0) return -1;
+    return titleHits * 10 + artistHits * 7 - Math.abs(cTitle.length - tTitle.size);
+  }
+
+  async function findMatchingSoundCloudStream(track) {
+    const query = [track.artist, track.title].filter(Boolean).join(' ').trim();
+    if (!query) return '';
+    const data = await discoveryRequest({
+      action: 'search',
+      query,
+      provider: 'soundcloud',
+    });
+    const list = Array.isArray(data && data.results) ? data.results : [];
+    const ranked = list
+      .filter((item) => item && item.provider === 'soundcloud' && item.providerTrackId)
+      .map((item) => ({ item, score: scoreStreamMatch(track, item) }))
+      .filter((entry) => entry.score >= 10)
+      .sort((a, b) => b.score - a.score);
+    for (const entry of ranked.slice(0, 3)) {
+      if (String(entry.item.streamUrl || '').startsWith('https://')) {
+        if (!track.durationMs && entry.item.durationMs) track.durationMs = Number(entry.item.durationMs);
+        if (!track.artworkUrl && entry.item.artworkUrl) track.artworkUrl = entry.item.artworkUrl;
+        return entry.item.streamUrl;
+      }
+      try {
+        const resolved = await discoveryRequest({
+          action: 'resolve',
+          provider: 'soundcloud',
+          trackId: String(entry.item.providerTrackId),
+        });
+        if (resolved && String(resolved.streamUrl || '').startsWith('https://')) {
+          if (!track.durationMs && resolved.durationMs) track.durationMs = Number(resolved.durationMs);
+          if (!track.artworkUrl && resolved.artworkUrl) track.artworkUrl = resolved.artworkUrl;
+          return resolved.streamUrl;
+        }
+      } catch (_) {}
+    }
+    return '';
+  }
+
   VM.resolveStream = async (track) => {
     if (track.streamUrl) return track.streamUrl;
     const key = track.id || (track.title + '|' + track.artist);
     if (resolveCache.has(key)) { track.streamUrl = resolveCache.get(key); return track.streamUrl; }
     if (track.provider === 'soundcloud' && track.providerTrackId) {
-      const data = await discoveryRequest({
-        action: 'resolve', provider: 'soundcloud', trackId: String(track.providerTrackId),
-      });
-      if (!data || !String(data.streamUrl || '').startsWith('https://')) {
-        throw new Error('SoundCloud не предоставил поток для этого трека');
+      try {
+        const data = await discoveryRequest({
+          action: 'resolve', provider: 'soundcloud', trackId: String(track.providerTrackId),
+        });
+        if (data && String(data.streamUrl || '').startsWith('https://')) {
+          track.streamUrl = data.streamUrl;
+          track.title = data.title || track.title;
+          track.artist = data.artist || track.artist;
+          track.durationMs = Number(data.durationMs || track.durationMs || 0);
+          track.webpageUrl = data.webpageUrl || track.webpageUrl;
+          track.artworkUrl = data.artworkUrl || track.artworkUrl;
+          track.canDownload = data.canDownload === true;
+          track.downloadUrl = data.canDownload === true ? (data.downloadUrl || '') : '';
+          resolveCache.set(key, track.streamUrl);
+          return track.streamUrl;
+        }
+      } catch (_) {
+        // Older deployed edge functions return HTTP 400 "Неизвестное действие" for action:"resolve".
+        // Fall through to search-based SoundCloud stream lookup below.
       }
-      track.streamUrl = data.streamUrl;
-      track.title = data.title || track.title;
-      track.artist = data.artist || track.artist;
-      track.durationMs = Number(data.durationMs || track.durationMs || 0);
-      track.webpageUrl = data.webpageUrl || track.webpageUrl;
-      track.artworkUrl = data.artworkUrl || track.artworkUrl;
-      track.canDownload = data.canDownload === true;
-      track.downloadUrl = data.canDownload === true ? (data.downloadUrl || '') : '';
-      resolveCache.set(key, track.streamUrl);
-      return track.streamUrl;
     }
-    if (track.provider === 'youtube' || track.provider === 'youtube_music') {
-      throw new Error('YouTube нужно воспроизводить через официальный плеер. Откройте источник.');
+    // Resolve non-direct tracks (YouTube, chart entries, etc.) inside the built-in player via SoundCloud.
+    const matchedStream = await findMatchingSoundCloudStream(track);
+    if (matchedStream) {
+      track.streamUrl = matchedStream;
+      resolveCache.set(key, matchedStream);
+      return matchedStream;
     }
-    throw new Error(track.isPreview
-      ? 'Источник предоставляет только короткое превью.'
-      : 'Источник не предоставил прямой аудиопоток для этого трека.');
+    throw new Error('Для этого трека не найден прямой аудиопоток. Попробуйте другой вариант в поиске.');
   };
 
   VM.normalizeCommunityTrack = (t) => {

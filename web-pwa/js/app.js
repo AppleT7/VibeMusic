@@ -434,12 +434,6 @@
     const track = list[idx];
     if (VM.player.current && VM.player.current.id === track.id && VM.player.current === track) { VM.togglePlay(); return; }
     if (VM.player.current && VM.player.current.id === track.id) { VM.togglePlay(); return; }
-    if (!track.streamUrl && track.webpageUrl &&
-        track.provider !== 'soundcloud' && track.provider !== 'youtube' && track.provider !== 'youtube_music') {
-      VM.openLink(track.webpageUrl);
-      VM.toast('Открываю источник трека');
-      return;
-    }
     VM.playQueue(list, idx);
   }
 
@@ -597,11 +591,10 @@
         break;
       }
       case 'play-chart-all': {
-        const playable = state.charts.items.filter((item) => item.streamUrl);
+        const preferred = state.charts.items.filter((item) => item.streamUrl);
+        const playable = preferred.length ? preferred : state.charts.items;
         if (!playable.length) {
-          const first = state.charts.items.find((item) => item.webpageUrl);
-          if (first) { VM.openLink(first.webpageUrl); VM.toast('Открыл источник чарта'); }
-          else VM.toast('В выбранном рейтинге нет прямых аудиопревью', true);
+          VM.toast('Список чарта пуст', true);
           break;
         }
         VM.playQueue(playable, 0);
@@ -609,21 +602,14 @@
       }
       case 'play-search': {
         const index = parseInt(el.dataset.index || '0', 10);
-        const item = state.search.items[index];
-        if (item && (item.provider === 'youtube' || item.provider === 'youtube_music')) {
-          if (item.webpageUrl) { VM.openLink(item.webpageUrl); VM.toast('Открываю официальный плеер YouTube'); }
-          else VM.toast('Ссылка YouTube недоступна', true);
-        } else {
-          playFromList(state.search.items, index);
-        }
+        playFromList(state.search.items, index);
         break;
       }
       case 'play-search-all': {
-        const playable = state.search.items.filter((item) => item.streamUrl || item.provider === 'soundcloud');
+        const preferred = state.search.items.filter((item) => item.streamUrl || item.provider === 'soundcloud');
+        const playable = preferred.length ? preferred : state.search.items;
         if (!playable.length) {
-          const first = state.search.items.find((item) => item.webpageUrl);
-          if (first) { VM.openLink(first.webpageUrl); VM.toast('Полное воспроизведение откроется на исходной площадке'); }
-          else VM.toast('Нет доступных для воспроизведения результатов', true);
+          VM.toast('Нет доступных для воспроизведения результатов', true);
           break;
         }
         VM.playQueue(playable, 0);
