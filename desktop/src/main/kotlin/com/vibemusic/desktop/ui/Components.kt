@@ -513,12 +513,13 @@ fun StudioVisualizerCanvas(
                 val width = (size.width - gap * (count - 1)) / count
                 for (i in 0 until count) {
                     val h = size.height * 0.48f * level(i)
-                    drawRoundRect(
-                        brush = gradient,
-                        topLeft = androidx.compose.ui.geometry.Offset(i * (width + gap), size.height / 2f - h),
-                        size = androidx.compose.ui.geometry.Size(width, h * 2f),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner.coerceAtMost(width / 2f))
-                    )
+                    val left = i * (width + gap)
+                    if (safe.glow) drawRoundRect(colorFor(i).copy(alpha = alpha * 0.18f), androidx.compose.ui.geometry.Offset(left - 2.dp.toPx(), size.height / 2f - h - 2.dp.toPx()), androidx.compose.ui.geometry.Size(width + 4.dp.toPx(), h * 2f + 4.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(corner + 3.dp.toPx()))
+                    drawRoundRect(brush = gradient, topLeft = androidx.compose.ui.geometry.Offset(left, size.height / 2f - h), size = androidx.compose.ui.geometry.Size(width, h * 2f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner.coerceAtMost(width / 2f)), alpha = alpha)
+                    if (safe.peakCaps) {
+                        drawLine(colorFor(i).copy(alpha = alpha), androidx.compose.ui.geometry.Offset(left, size.height / 2f - h - 2.dp.toPx()), androidx.compose.ui.geometry.Offset(left + width, size.height / 2f - h - 2.dp.toPx()), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+                        drawLine(colorFor(i).copy(alpha = alpha), androidx.compose.ui.geometry.Offset(left, size.height / 2f + h + 2.dp.toPx()), androidx.compose.ui.geometry.Offset(left + width, size.height / 2f + h + 2.dp.toPx()), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+                    }
                 }
             }
             "SOUNDCLOUD_WAVE" -> {
@@ -612,6 +613,54 @@ fun StudioVisualizerCanvas(
                     drawCircle(color.copy(alpha = alpha), radius, androidx.compose.ui.geometry.Offset(x, y))
                     drawCircle(color.copy(alpha = alpha * 0.18f), radius * 1.8f, androidx.compose.ui.geometry.Offset(x, y))
                 }
+            }
+        }
+
+        // Shared finishing passes keep the 2.0 effects available across wave, ring and dot modes.
+        if (safe.glow && safe.mode != "BARS" && safe.mode != "MIRRORED_BARS" && safe.mode != "GLOW_PULSE") {
+            val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
+            val radius = size.minDimension * 0.72f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(primary.copy(alpha = alpha * 0.20f), secondary.copy(alpha = alpha * 0.08f), Color.Transparent),
+                    center = center,
+                    radius = radius
+                ),
+                radius = radius,
+                center = center
+            )
+        }
+        if (safe.mirrorReflection && safe.mode != "BARS" && safe.mode != "MIRRORED_BARS" && safe.mode != "RING" && safe.mode != "GLOW_PULSE") {
+            val reflection = Path()
+            val baseline = size.height * 0.53f
+            reflection.moveTo(0f, baseline)
+            for (i in 0..count) {
+                val x = size.width * i / count
+                val y = baseline + level(i.coerceAtMost(count - 1)) * size.height * 0.28f
+                reflection.lineTo(x, y)
+            }
+            reflection.lineTo(size.width, baseline)
+            reflection.close()
+            drawPath(
+                reflection,
+                brush = Brush.verticalGradient(
+                    listOf(primary.copy(alpha = alpha * 0.18f), Color.Transparent),
+                    startY = baseline,
+                    endY = size.height
+                )
+            )
+        }
+        if (safe.peakCaps && safe.mode != "BARS" && safe.mode != "MIRRORED_BARS") {
+            for (i in 0 until count step 3) {
+                val x = size.width * (i + 0.5f) / count
+                val y = size.height * (0.50f - level(i) * 0.30f)
+                drawLine(
+                    colorFor(i).copy(alpha = alpha),
+                    androidx.compose.ui.geometry.Offset(x - 2.dp.toPx(), y),
+                    androidx.compose.ui.geometry.Offset(x + 2.dp.toPx(), y),
+                    strokeWidth = 2.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
             }
         }
     }
