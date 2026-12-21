@@ -205,6 +205,9 @@ fun ScreenLayoutStudioSection(onApplyStylePreset: (AppStylePreset) -> Unit = {})
                     }
                 }
             }
+            TextButton(onClick = { store.reset() }, modifier = Modifier.fillMaxWidth()) {
+                Text("Вернуть исходный макет")
+            }
             Text("Настройка экранов", style = MaterialTheme.typography.titleMedium)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 LayoutScreen.values().forEach { screen ->
