@@ -124,7 +124,7 @@ class PlaybackService : MediaLibraryService() {
 
         val okHttpAudioFactory = OkHttpStreamDataSource.Factory(
             OkHttpStreamDataSource.createVideoOkHttpClient(),
-            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36"
+            com.vibemusic.app.data.remote.StreamHttpConfig.USER_AGENT
         )
         val audioDataSourceFactory = DefaultDataSource.Factory(this, okHttpAudioFactory)
         val extractorsFactory = DefaultExtractorsFactory()

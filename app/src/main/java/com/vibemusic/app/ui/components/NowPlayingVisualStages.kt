@@ -499,7 +499,7 @@ fun NowPlayingVideoStage(
             firstFrameRendered = false
             playbackError = null
             val effectiveUa = videoState.activeUserAgent
-                ?: "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36"
+                ?: com.vibemusic.app.data.remote.StreamHttpConfig.USER_AGENT
             val okHttpFactory = OkHttpStreamDataSource.Factory(videoOkHttpClient, effectiveUa)
             val dataSourceFactory = DefaultDataSource.Factory(context, okHttpFactory)
             val builder = MediaItem.Builder().setUri(streamUrl)

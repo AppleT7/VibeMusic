@@ -2,6 +2,7 @@ package com.vibemusic.app.data.remote
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -43,43 +44,92 @@ class SmartCacheManager(private val context: Context) {
             return@withContext existing
         }
 
-        val isHls = streamUrl.contains(".m3u8") || streamUrl.contains("/playlist")
-        val ext = if (isHls || streamUrl.contains("aac")) "m4a" else "mp3"
+        val isHls = StreamCandidatePolicy.isHlsUrl(streamUrl)
+        val isM4a = isHls ||
+            streamUrl.contains("aac", ignoreCase = true) ||
+            streamUrl.contains("mime=audio%2fmp4", ignoreCase = true) ||
+            streamUrl.contains("mime=audio/mp4", ignoreCase = true) ||
+            streamUrl.contains("googlevideo.com", ignoreCase = true)
+        val ext = if (isM4a) "m4a" else "mp3"
         val dest = File(cacheDir, "$safe.$ext")
+        val part = File(cacheDir, "$safe.$ext.part")
 
         val ok = runCatching {
+            part.delete()
             if (isHls) {
-                val m3u8 = httpClient.newCall(Request.Builder().url(streamUrl).build()).execute().use { resp ->
+                val m3u8 = httpClient.newCall(
+                    Request.Builder()
+                        .url(streamUrl)
+                        .header("User-Agent", StreamHttpConfig.USER_AGENT)
+                        .build()
+                ).execute().use { resp ->
                     if (!resp.isSuccessful) return@runCatching false
                     resp.body?.string().orEmpty()
                 }
+                val baseUrl = streamUrl.toHttpUrlOrNull()
+                fun resolveSegment(raw: String): String {
+                    val trimmed = raw.trim()
+                    if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed
+                    return baseUrl?.resolve(trimmed)?.toString() ?: trimmed
+                }
                 val segments = mutableListOf<String>()
-                Regex("""#EXT-X-MAP:URI="([^"]+)"""").find(m3u8)?.groupValues?.getOrNull(1)?.let { segments.add(it) }
+                Regex("""#EXT-X-MAP:URI="([^"]+)"""").find(m3u8)?.groupValues?.getOrNull(1)?.let { segments.add(resolveSegment(it)) }
                 m3u8.lines().forEach { line ->
                     val t = line.trim()
-                    if (t.isNotEmpty() && !t.startsWith("#")) segments.add(t)
+                    if (t.isNotEmpty() && !t.startsWith("#")) segments.add(resolveSegment(t))
                 }
                 if (segments.isEmpty()) return@runCatching false
-                FileOutputStream(dest).use { out ->
+                FileOutputStream(part).use { out ->
                     for (seg in segments) {
-                        httpClient.newCall(Request.Builder().url(seg).build()).execute().use { r ->
+                        httpClient.newCall(
+                            Request.Builder()
+                                .url(seg)
+                                .header("User-Agent", StreamHttpConfig.USER_AGENT)
+                                .build()
+                        ).execute().use { r ->
                             if (!r.isSuccessful) return@runCatching false
-                            r.body?.byteStream()?.copyTo(out)
+                            val bytes = r.body?.bytes() ?: return@runCatching false
+                            if (bytes.isEmpty()) return@runCatching false
+                            out.write(bytes)
                         }
                     }
                 }
+                part.length() > 4096L
             } else {
-                httpClient.newCall(Request.Builder().url(streamUrl).build()).execute().use { r ->
+                httpClient.newCall(
+                    Request.Builder()
+                        .url(streamUrl)
+                        .header("User-Agent", StreamHttpConfig.USER_AGENT)
+                        .build()
+                ).execute().use { r ->
                     if (!r.isSuccessful) return@runCatching false
-                    FileOutputStream(dest).use { out -> r.body?.byteStream()?.copyTo(out) }
+                    val body = r.body ?: return@runCatching false
+                    val expectedLen = body.contentLength()
+                    var readTotal = 0L
+                    FileOutputStream(part).use { out ->
+                        body.byteStream().use { input ->
+                            val buf = ByteArray(16 * 1024)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                out.write(buf, 0, n)
+                                readTotal += n
+                            }
+                        }
+                    }
+                    readTotal > 4096L && (expectedLen <= 0L || readTotal >= expectedLen * 95L / 100L)
                 }
             }
-            dest.exists() && dest.length() > 4096
         }.getOrDefault(false)
 
         if (!ok) {
-            runCatching { dest.delete() }
+            runCatching { part.delete() }
             return@withContext null
+        }
+        if (dest.exists()) dest.delete()
+        if (!part.renameTo(dest)) {
+            part.copyTo(dest, overwrite = true)
+            part.delete()
         }
         if (dest.extension.equals("m4a", ignoreCase = true)) {
             Mp4SidxMerger.repairIfNeeded(dest)

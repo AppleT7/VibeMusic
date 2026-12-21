@@ -40,8 +40,7 @@ class MusicVideoResolver(
         .followRedirects(true)
         .build()
 
-    private val chromeUa =
-        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+    private val chromeUa = StreamHttpConfig.USER_AGENT
 
     private val candidateCache = object : LinkedHashMap<String, List<OnlineTrackResult>>(40, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<OnlineTrackResult>>?): Boolean = size > 40
@@ -144,7 +143,7 @@ class MusicVideoResolver(
             // 3. YouTube fast direct HLS/muxed or WebView embed fallback
             val cachedStream = synchronized(streamCache) { streamCache[cand.videoId] }
             val resolved = cachedStream
-                ?: withTimeoutOrNull(4500L) { searchClient.resolveVideoStreamFast(cand.videoId) }
+                ?: withTimeoutOrNull(6500L) { searchClient.resolveVideoStreamFast(cand.videoId) }
 
             if (resolved != null && resolved.url.startsWith("http")) {
                 synchronized(streamCache) { streamCache[cand.videoId] = resolved }
