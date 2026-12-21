@@ -183,7 +183,7 @@
       label: 'SoundCloud', sub: 'Тёмная сцена и waveform', accent: 0xFFFF5500,
       bg: 0xFF0B0B0D, surface: 0xFF151515, card: 0xFF222222, text: 0xFFFFFFFF,
       accentContrast: '#FFFFFF', fontFamily: 'SOUNDCLOUD', radius: 18, cardRadius: 24,
-      playerLayout: 'CLASSIC', visualizer: 'SOUNDCLOUD_WAVE', visualizerColorMode: 'CUSTOM', visualizerCustomColor: '#ff5500', seekbar: 'WAVEFORM',
+      playerLayout: 'CLASSIC', visualizer: 'WAVE', visualizerColorMode: 'CUSTOM', visualizerCustomColor: '#ff5500', seekbar: 'WAVEFORM',
     },
   };
 

@@ -33,7 +33,8 @@ test('player and theme settings render Canvas mode and color controls', () => {
   for (const mode of ['MIRRORED_BARS', 'SOUNDCLOUD_WAVE', 'SMOOTH_WAVE', 'GLOW_PULSE', 'DOTS']) assert.ok(views.includes(mode));
   assert.match(views, /visualizerColorMode/);
   assert.match(views, /data-viz-color/);
-  assert.match(app, /data-viz-custom-color/);
+  assert.match(views, /data-viz-custom-color/);
+  assert.match(app, /vizCustomColor/);
   assert.match(sw, /visualizer-studio\.js/);
 });
 test('saved theme snapshots preserve visualizer customization', () => {

@@ -40,6 +40,7 @@
     t.fontFamily = VM.THEME_FONTS[t.fontFamily] ? t.fontFamily : base.fontFamily;
     t.accentContrast = /^#[0-9a-f]{6}$/i.test(String(t.accentContrast || '')) ? t.accentContrast : base.accentContrast;
     if (!['CLASSIC', 'FULLSCREEN', 'VINYL', 'MINIMAL', 'CUSTOM_HUD'].includes(t.playerLayout)) t.playerLayout = base.playerLayout;
+    if (t.visualizer === 'WAVE') t.visualizer = 'SOUNDCLOUD_WAVE'; // Legacy SoundCloud preset value.
     if (!['OFF', 'BARS', 'MIRRORED_BARS', 'SOUNDCLOUD_WAVE', 'SMOOTH_WAVE', 'RING', 'GLOW_PULSE', 'DOTS'].includes(t.visualizer)) t.visualizer = base.visualizer;
     if (!['ACCENT', 'COVER', 'GRADIENT', 'WHITE', 'CUSTOM'].includes(t.visualizerColorMode)) t.visualizerColorMode = base.visualizerColorMode || 'ACCENT';
     if (typeof t.visualizerCustomColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(t.visualizerCustomColor)) t.visualizerCustomColor = base.visualizerCustomColor || '#1ed760';
@@ -366,7 +367,7 @@
 
   function applyPreset(name) {
     if (!VM.PRESETS[name]) return;
-    state.theme = VM.themeFromPreset(name);
+    state.theme = normalizeTheme(VM.themeFromPreset(name));
     applyAndSaveTheme();
     render();
     VM.toast('Оформление: ' + VM.PRESETS[name].label);

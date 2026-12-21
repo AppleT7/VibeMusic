@@ -580,7 +580,7 @@
     const selectField = (key, label, options) => `<div class="field">
       <label>${label}</label>
       <select class="select" data-theme-select="${key}">
-        ${options.map(([v, l]) => `<option value="${v}" ${t[key] === v ? 'selected' : ''}>${l}</option>`).join('')}
+        ${options.map(([v, l]) => `<option value="${v}" ${(key === 'visualizer' && t[key] === 'WAVE' ? 'SOUNDCLOUD_WAVE' : t[key]) === v ? 'selected' : ''}>${l}</option>`).join('')}
       </select>
     </div>`;
 
@@ -770,9 +770,9 @@
   };
 
   // ---------- Player ----------
-  function vizHtml(visualizer, playing) {
+  function vizHtml(visualizer, playing, artworkUrl) {
     if (visualizer === 'OFF') return '';
-    return `<canvas class="vm-visualizer-canvas ${playing ? 'is-playing' : 'is-paused'}" data-vm-visualizer="${esc(visualizer)}" aria-label="Аудиовизуализатор" role="img"></canvas>`;
+    return `<canvas class="vm-visualizer-canvas ${playing ? 'is-playing' : 'is-paused'}" data-vm-visualizer="${esc(visualizer)}" data-cover-url="${esc(artworkUrl || '')}" aria-label="Аудиовизуализатор" role="img"></canvas>`;
   }
 
   function favoriteIds() {
@@ -824,7 +824,7 @@
       </div>
       <div class="player-stage">
         <div class="player-art-wrap"><div class="player-art">${art}</div></div>
-        ${vizHtml(VM.state.theme.visualizer, p.playing)}
+        ${vizHtml(VM.state.theme.visualizer, p.playing, cur.artworkUrl)}
         <div class="player-title">${esc(cur.title)}</div>
         <div class="player-artist">${esc(cur.artist)}${cur.album ? ' • ' + esc(cur.album) : ''}${cur.source ? ' • ' + esc(cur.source) : ''}</div>
         <div class="player-progress">
@@ -887,7 +887,7 @@
       ? `<img src="${esc(cur.artworkUrl)}" alt="" crossorigin="anonymous">` : icon('music');
     const fav = favoriteIds().includes(cur.id);
     const pieces = [];
-    pieces.push(t.visualizer === 'OFF' ? '' : wrap('VISUALIZER_RING', `<canvas class="vm-visualizer-canvas hud-visualizer-canvas ${p.playing ? 'is-playing' : 'is-paused'}" data-vm-visualizer="${esc(t.visualizer || 'BARS')}" aria-label="Аудиовизуализатор" role="img"></canvas>`));
+    pieces.push(t.visualizer === 'OFF' ? '' : wrap('VISUALIZER_RING', `<canvas class="vm-visualizer-canvas hud-visualizer-canvas ${p.playing ? 'is-playing' : 'is-paused'}" data-vm-visualizer="${esc(t.visualizer || 'BARS')}" data-cover-url="${esc(cur.artworkUrl || '')}" aria-label="Аудиовизуализатор" role="img"></canvas>`));
     pieces.push(wrap('ARTWORK', `<div class="player-art hud-art">${art}</div>`));
     pieces.push(wrap('TITLE_ARTIST', `<div class="hud-title-wrap"><div class="player-title">${esc(cur.title)}</div><div class="player-artist">${esc(cur.artist)}</div></div>`));
     pieces.push(wrap('FAVORITE_BTN', `<button class="icon-btn hud-round ${fav ? 'accent' : ''}" type="button" data-action="player-favorite" aria-label="В избранное">${icon('heart')}</button>`));
