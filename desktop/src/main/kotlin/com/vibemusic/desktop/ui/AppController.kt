@@ -991,7 +991,6 @@ class AppController {
             return
         }
         queue = queue + item
-        if (queueIndex < 0 && queue.size == 1) queueIndex = 0
         notify("Добавлено в очередь")
     }
 
