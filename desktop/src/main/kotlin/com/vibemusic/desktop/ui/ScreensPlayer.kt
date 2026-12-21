@@ -1,6 +1,7 @@
 package com.vibemusic.desktop.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,13 +28,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vibemusic.desktop.core.VibePalette
+import com.vibemusic.desktop.core.StudioVisualizerPlacement
 
 @Composable
 fun PlayerScreen(c: AppController, pal: VibePalette) {
     val state by c.audio.state.collectAsState()
     val hasTrack = state.currentUri != null || c.resolvingId != null
 
-    Column(
+    val visualizer = c.visualizerConfig.normalized()
+    Box(Modifier.fillMaxSize()) {
+        if (visualizer.placement == StudioVisualizerPlacement.FULL_BACKGROUND.name) StudioVisualizerCanvas(visualizer, pal, state.isPlaying, Modifier.fillMaxSize(), state.currentArtwork)
+        Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -46,20 +51,19 @@ fun PlayerScreen(c: AppController, pal: VibePalette) {
             ActionButton("Оформление", pal) { c.navigate("custom") }
         }
 
-        StudioVisualizerCanvas(
-            config = c.visualizerConfig,
-            pal = pal,
-            isPlaying = state.isPlaying,
-            modifier = Modifier.fillMaxWidth().height(150.dp),
-            coverSource = state.currentArtwork
-        )
-
-        Artwork(
-            source = state.currentArtwork,
-            size = 248.dp,
-            pal = pal,
-            cornerRadius = 22.dp
-        )
+        when (visualizer.placement) {
+            StudioVisualizerPlacement.BELOW_COVER.name -> {
+                StudioVisualizerCanvas(visualizer, pal, state.isPlaying, Modifier.fillMaxWidth().height(visualizer.heightDp.dp), state.currentArtwork)
+                Artwork(source = state.currentArtwork, size = 248.dp, pal = pal, cornerRadius = 22.dp)
+            }
+            StudioVisualizerPlacement.BEHIND_COVER.name, StudioVisualizerPlacement.AROUND_COVER.name -> {
+                Box(Modifier.size(if (visualizer.placement == StudioVisualizerPlacement.AROUND_COVER.name) 300.dp else 276.dp), contentAlignment = Alignment.Center) {
+                    StudioVisualizerCanvas(visualizer, pal, state.isPlaying, Modifier.fillMaxSize(), state.currentArtwork)
+                    Artwork(source = state.currentArtwork, size = 248.dp, pal = pal, cornerRadius = 22.dp)
+                }
+            }
+            else -> Artwork(source = state.currentArtwork, size = 248.dp, pal = pal, cornerRadius = 22.dp)
+        }
 
         Text(
             text = state.currentTitle.ifBlank { if (c.resolvingId != null) "Подготавливаем трек…" else "Ничего не играет" },
