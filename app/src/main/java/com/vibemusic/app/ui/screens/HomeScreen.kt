@@ -112,7 +112,6 @@ import com.vibemusic.app.data.prefs.LayoutHeaderStyle
 import com.vibemusic.app.data.prefs.LayoutCardStyle
 import com.vibemusic.app.data.prefs.LayoutScreen
 import com.vibemusic.app.data.prefs.orderedSections
-import com.vibemusic.app.data.prefs.LayoutScreen
 import com.vibemusic.app.data.prefs.isSectionVisible
 import com.vibemusic.app.data.prefs.rememberScreenLayoutConfig
 import com.vibemusic.app.data.prefs.AppStylePreset
