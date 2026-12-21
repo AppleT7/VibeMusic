@@ -277,3 +277,34 @@ tasks.named("collectionTest") {
     dependsOn(tasks.named("audioCleanupTest"))
     dependsOn(tasks.named("visualizerStudioTest"))
 }
+
+
+tasks.register<JavaExec>("homeLayoutTest") {
+    group = "verification"
+    description = "Проверяет раскладки главной страницы Desktop"
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.vibemusic.desktop.core.DesktopHomeLayoutConfigTestKt")
+}
+
+tasks.register<JavaExec>("waveFilterTest") {
+    group = "verification"
+    description = "Проверяет фильтры и историю Моей волны на Desktop"
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.vibemusic.desktop.core.DesktopWaveFilterPolicyTestKt")
+}
+
+tasks.register<JavaExec>("searchLibraryStyleTest") {
+    group = "verification"
+    description = "Проверяет оформление Поиска и Медиатеки Desktop"
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.vibemusic.desktop.core.DesktopSearchLibraryStyleTestKt")
+}
+
+tasks.named("collectionTest") {
+    dependsOn(tasks.named("homeLayoutTest"))
+    dependsOn(tasks.named("waveFilterTest"))
+    dependsOn(tasks.named("searchLibraryStyleTest"))
+}

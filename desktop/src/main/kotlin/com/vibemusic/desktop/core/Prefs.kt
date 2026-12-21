@@ -34,7 +34,13 @@ data class DesktopSettings(
     val musicFolders: List<String> = emptyList(),
     val lastScreen: String = "home",
     val shareListening: Boolean = true,
-    val reducedMotion: Boolean = false
+    val reducedMotion: Boolean = false,
+    val homeLayoutConfig: String = "",
+    val waveMood: String = "ANY",
+    val waveCharacter: String = "MIX",
+    val waveLanguage: String = "ALL",
+    val waveHistoryKeys: List<String> = emptyList(),
+    val waveDislikedKeys: List<String> = emptyList()
 )
 
 class DesktopPrefs {
