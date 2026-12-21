@@ -58,31 +58,39 @@
     const estimated = actualMs <= 0;
     const listenedMs = estimated ? approximateMs : actualMs;
     const artists = new Map(), tracks = new Map();
-    const recordedIds = new Set();
-    function addPlay(track, trackKey) {
+    const playGroups = new Map();
+    function registerPlay(track, trackKey, sourceName) {
+      const key = safeText(trackKey) || (safeText(track.artist) + '|' + safeText(track.title));
+      let group = playGroups.get(key);
+      if (!group) {
+        group = { track: track, eventCount: 0, historyCount: 0 };
+        playGroups.set(key, group);
+      }
+      if (sourceName === 'events') group.eventCount += 1;
+      else group.historyCount += 1;
+    }
+    function addPlay(track, trackKey, count) {
       const artistName = safeText(track.artist) || 'Неизвестный исполнитель';
       const trackName = safeText(track.title) || 'Без названия';
       const key = safeText(trackKey) || (artistName + '|' + trackName);
-      const old = tracks.get(key);
-      if (old) old.plays += 1;
-      else tracks.set(key, {
+      tracks.set(key, {
         id: key, title: trackName, artist: artistName,
-        artworkUrl: safeText(track.artworkUrl), plays: 1,
+        artworkUrl: safeText(track.artworkUrl), plays: count,
       });
-      artists.set(artistName, (artists.get(artistName) || 0) + 1);
+      artists.set(artistName, (artists.get(artistName) || 0) + count);
     }
-    // Detailed local listening events cover the full year; the collection history
-    // fills gaps left by earlier app versions that did not count listening time.
-    recentEvents.forEach(function (event) {
-      recordedIds.add(event.trackId);
-      addPlay(event, event.trackId);
-    });
-    let historyOnlyCount = 0;
+    // Detailed local listening events cover the full year; collection history
+    // supplements the count when it contains more recent plays of the same track.
+    recentEvents.forEach(function (event) { registerPlay(event, event.trackId, 'events'); });
     recentHistory.forEach(function (entry) {
       const key = safeText(entry.id) || (safeText(entry.artist) + '|' + safeText(entry.title));
-      if (recordedIds.has(key)) return;
-      historyOnlyCount += 1;
-      addPlay(entry, key);
+      registerPlay(entry, key, 'history');
+    });
+    let aggregatedPlayCount = 0;
+    playGroups.forEach(function (group, key) {
+      const count = Math.max(group.eventCount, group.historyCount);
+      aggregatedPlayCount += count;
+      addPlay(group.track, key, count);
     });
     const topArtists = Array.from(artists.entries())
       .map(function (entry) { return { name: entry[0], plays: entry[1] }; })
@@ -98,7 +106,7 @@
       hours: listenedMs / (60 * 60 * 1000),
       listenedMs: listenedMs,
       estimated: estimated,
-      playCount: recentEvents.length + historyOnlyCount,
+      playCount: aggregatedPlayCount,
       uniqueTracks: tracks.size,
       topArtists: topArtists,
       topTracks: topTracks,

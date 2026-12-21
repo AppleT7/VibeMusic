@@ -151,3 +151,41 @@ test('replacing the player queue ends the wave refill session', async () => {
   engine.onPlayerChange();
   assert.equal(engine.getState().active, false);
 });
+
+test('foreign-language filter and remembered dislikes exclude matching results', async () => {
+  const player = { queue: [], index: -1, current: null };
+  let saved = null;
+  let variant = false;
+  const makeEngine = () => createWaveEngine({
+    load: () => saved, save: (value) => { saved = value; },
+    getLibrary: () => [], getHistory: () => [],
+    search: async () => ({
+      results: [
+        track(variant ? 'fresh-new-id' : 'fresh-old-id',
+          variant ? 'Fresh Song (feat. Guest) [Official Video]' : 'Fresh Song', 'Fresh Artist'),
+        track('russian-id', 'Русская песня', 'Исполнитель'),
+        track('other-id', 'Clear Morning', 'Other Artist'),
+      ],
+    }),
+    getPlayer: () => player,
+    playQueue: (items, index) => {
+      player.queue = items.slice(); player.index = index; player.current = items[index];
+    },
+    random: () => 0,
+  });
+  const first = makeEngine();
+  first.setFilters({ language: 'FOREIGN' });
+  await first.start();
+  assert.ok(player.queue.every((item) => !/[а-яё]/i.test(item.title + item.artist)));
+  assert.equal(player.current.title, 'Fresh Song');
+  assert.equal(first.dislikeCurrent(), true);
+  assert.equal(saved.disliked.length, 1);
+  first.stop();
+
+  // The rolling repeat list is separate from the dislike list.
+  saved.recent = [];
+  variant = true;
+  const second = makeEngine();
+  await second.start();
+  assert.ok(player.queue.every((item) => canonicalKey(item.artist, item.title) !== canonicalKey('Fresh Artist', 'Fresh Song')));
+});

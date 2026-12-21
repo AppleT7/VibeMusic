@@ -239,7 +239,7 @@
       return dayParts.keys.some(function (key) { return searchable.includes(key); });
     });
     const playedPopular = history.map(function (entry) { return entry; }).sort(function (a, b) { return (Number(b.playedAt) || 0) - (Number(a.playedAt) || 0); });
-    const timeTracks = shuffle(uniqueTracks(matching.concat(playedPopular, library)), random).slice(0, 25);
+    const timeTracks = uniqueTracks(shuffle(matching, random).concat(shuffle(playedPopular, random), shuffle(library, random))).slice(0, 25);
     if (timeTracks.length) mixes.push({ id: 'mix_time', title: dayParts.title, subtitle: dayParts.subtitle, accent: dayParts.accent, tracks: timeTracks });
 
     const monthAgo = now - 30 * 24 * 60 * 60 * 1000;
@@ -458,7 +458,11 @@
       const history = Array.isArray(getHistory()) ? getHistory() : [];
       const favoriteTracks = tracks.filter(function (track) { return track.isFavorite || (io.isFavorite && io.isFavorite(track)); });
       const localTracks = tracks.filter(function (track) { return !!track.localFileId || /download|local/i.test(clean(track.source)); });
-      return generateDailyMixes({ library: uniqueTracks(tracks.concat(history)), history: history, favorites: favoriteTracks, downloads: localTracks, now: io.now ? io.now() : Date.now(), random: random });
+      const current = io.now ? io.now() : Date.now();
+      const localDate = new Date(current);
+      let seed = localDate.getFullYear() * 10000 + (localDate.getMonth() + 1) * 100 + localDate.getDate();
+      const dailyRandom = function () { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+      return generateDailyMixes({ library: uniqueTracks(tracks.concat(history)), history: history, favorites: favoriteTracks, downloads: localTracks, now: current, random: dailyRandom });
     }
     function getState() {
       return {
