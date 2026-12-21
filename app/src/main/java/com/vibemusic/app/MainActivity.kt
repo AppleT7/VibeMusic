@@ -105,6 +105,7 @@ import com.vibemusic.app.data.local.TrackEntity
 import com.vibemusic.app.data.local.TrackMetadataCleaner
 import com.vibemusic.app.data.prefs.AppPreferences
 import com.vibemusic.app.data.prefs.NavBarStyle
+import com.vibemusic.app.data.prefs.LayoutActionCommand
 import com.vibemusic.app.data.prefs.LayoutNavigationStyle
 import com.vibemusic.app.data.prefs.LayoutScreen
 import com.vibemusic.app.data.prefs.isSectionVisible
@@ -893,7 +894,50 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                         onClick = { showNowPlaying = true },
                         onPlayPause = { vm.playerController.togglePlayPause() },
                         onNext = { vm.playerController.skipNext() },
-                        onPrevious = { vm.playerController.skipPrevious(forceTrackSwitch = true) }
+                        onPrevious = { vm.playerController.skipPrevious(forceTrackSwitch = true) },
+                        customActions = layoutConfig.actions,
+                        onCustomAction = { action ->
+                            when (action) {
+                                LayoutActionCommand.TOGGLE_FAVORITE -> playbackState.currentTrack?.let { vm.toggleFavorite(it) }
+                                LayoutActionCommand.SHUFFLE_LIBRARY -> if (allTracks.isNotEmpty()) vm.playTracks(allTracks.shuffled(), 0)
+                                LayoutActionCommand.NEXT_TRACK -> vm.playerController.skipNext()
+                                LayoutActionCommand.PREVIOUS_TRACK -> vm.playerController.skipPrevious(forceTrackSwitch = true)
+                                LayoutActionCommand.OPEN_HOME -> {
+                                    showSettings = false
+                                    showCustomization = false
+                                    showStats = false
+                                    showAccount = false
+                                    showSocialHub = false
+                                    selectedPlaylistId = null
+                                    selectedArtist = null
+                                    currentTab = BottomTab.HOME
+                                }
+                                LayoutActionCommand.OPEN_SEARCH -> {
+                                    showSettings = false
+                                    showCustomization = false
+                                    showStats = false
+                                    showAccount = false
+                                    showSocialHub = false
+                                    selectedPlaylistId = null
+                                    selectedArtist = null
+                                    currentTab = BottomTab.SEARCH
+                                }
+                                LayoutActionCommand.OPEN_LIBRARY -> {
+                                    showSettings = false
+                                    showCustomization = false
+                                    showStats = false
+                                    showAccount = false
+                                    showSocialHub = false
+                                    selectedPlaylistId = null
+                                    selectedArtist = null
+                                    currentTab = BottomTab.LIBRARY
+                                }
+                                LayoutActionCommand.OPEN_PLAYER -> showNowPlaying = true
+                                LayoutActionCommand.OPEN_EQUALIZER -> showEqualizer = true
+                                LayoutActionCommand.OPEN_AUDIO_OUTPUT -> showAudioOutput = true
+                                LayoutActionCommand.OPEN_SLEEP_TIMER -> showSleepTimer = true
+                            }
+                        }
                     )
 
                     Row(
