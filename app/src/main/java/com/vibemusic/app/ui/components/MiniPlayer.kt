@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -324,7 +326,10 @@ fun MiniPlayer(
                             }
                         }
                         "custom_actions" -> {
-                            Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(0.dp)
+                            ) {
                                 customActions.filter { it.enabled }.forEach { action ->
                                     val image = when (action.command) {
                                         LayoutActionCommand.TOGGLE_FAVORITE -> if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder
