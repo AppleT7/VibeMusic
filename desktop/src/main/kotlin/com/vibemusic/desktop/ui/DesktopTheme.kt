@@ -51,14 +51,14 @@ fun DesktopRoot(controller: AppController) {
     val pal = controller.palette
     val title = when (controller.currentScreen) {
         "home" -> "Главная"
-        "charts" -> "Чарты мира и РФ"
+        "charts" -> "Чарты"
         "search" -> "Поиск музыки"
-        "library" -> "Локальная библиотека"
+        "library" -> "Библиотека"
         "collection" -> "Моя музыка • избранное, плейлисты и история"
         "community" -> "Сообщество"
         "social" -> "Друзья и чат"
         "account" -> "Аккаунт VibeMusic"
-        "custom" -> "Кастомизация и HUD-темы"
+        "custom" -> "Оформление и плеер"
         "settings" -> "Настройки"
         else -> "VibeMusic"
     }

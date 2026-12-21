@@ -16,7 +16,7 @@ fun main() = application {
     val windowTitle = if (isStaging) {
         "VibeMusic Desktop STAGING"
     } else {
-        "VibeMusic Desktop — плеер, чарты и HUD-темы"
+        "VibeMusic Desktop — музыка и плейлисты"
     }
     Window(
         onCloseRequest = {

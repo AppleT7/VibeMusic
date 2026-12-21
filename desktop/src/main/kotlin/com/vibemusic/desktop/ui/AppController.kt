@@ -42,6 +42,7 @@ import com.vibemusic.desktop.net.MusicDiscoveryClient
 import com.vibemusic.desktop.net.DesktopLibrarySyncClient
 import com.vibemusic.desktop.net.EmailDomainValidator
 import com.vibemusic.desktop.net.LyricsClient
+import com.vibemusic.desktop.net.SyncedLyricLine
 import com.vibemusic.desktop.net.isTrustedGoogleOAuthCallback
 import com.vibemusic.desktop.net.newGoogleOAuthCallbackRoute
 import com.vibemusic.desktop.net.SupabaseClient
@@ -172,6 +173,8 @@ class AppController {
     var lyricsText by mutableStateOf("")
     var lyricsError by mutableStateOf("")
     var lyricsTrackTitle by mutableStateOf("")
+    var lyricsTrackArtist by mutableStateOf("")
+    var lyricsSyncedLines by mutableStateOf<List<SyncedLyricLine>>(emptyList())
     var lyricsTrackId by mutableStateOf("")
     var currentPeerView by mutableStateOf(emptyList<CommunityTrack>())
 
@@ -1154,6 +1157,8 @@ class AppController {
         showLyrics = true
         lyricsTrackId = track.id
         lyricsTrackTitle = track.title
+        lyricsTrackArtist = track.artist
+        lyricsSyncedLines = emptyList()
         lyricsText = ""
         lyricsError = ""
         lyricsLoading = true
@@ -1163,10 +1168,11 @@ class AppController {
                 val raw = lyrics.fetchLyrics(track.title, track.artist, track.durationMs).getOrThrow()
                 if (queue.getOrNull(queueIndex)?.id != track.id) return@launch
                 val syncedLines = LyricsClient.parseSyncedLines(raw)
-                lyricsText = if (syncedLines.isNotEmpty()) {
-                    syncedLines.joinToString("\n") { it.text }
-                } else {
+                lyricsSyncedLines = syncedLines
+                lyricsText = if (syncedLines.isEmpty()) {
                     raw.lines().map { it.trim() }.filter { it.isNotBlank() }.joinToString("\n")
+                } else {
+                    ""
                 }
             } catch (error: Exception) {
                 if (queue.getOrNull(queueIndex)?.id == track.id) {
@@ -1201,6 +1207,8 @@ class AppController {
             lyricsLoading = false
             lyricsText = ""
             lyricsError = ""
+            lyricsTrackArtist = ""
+            lyricsSyncedLines = emptyList()
             lyricsTrackId = ""
         }
         prepareJob?.cancel()

@@ -521,6 +521,9 @@ class LyricsClient {
         fun encPath(value: String): String =
             URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
+        fun activeLineIndex(lines: List<SyncedLyricLine>, positionMs: Long): Int =
+            lines.indexOfLast { it.timeMs <= positionMs.coerceAtLeast(0L) }
+
         fun parseSyncedLines(raw: String): List<SyncedLyricLine> {
             val out = mutableListOf<SyncedLyricLine>()
             raw.lines().forEach { line ->
