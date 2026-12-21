@@ -1253,7 +1253,6 @@ fun HomeScreen(
             }
 
 
-                }
                 },
                 "charts" to {
             // Flagship Charts Section (or Community Uploaded Tracks)
