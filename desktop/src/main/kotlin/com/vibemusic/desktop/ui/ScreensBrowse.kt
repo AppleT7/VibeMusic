@@ -98,7 +98,7 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
                     fontWeight = FontWeight.Black
                 )
                 Text(
-                    "Бесплатный плеер: локальная библиотека, чарты, поиск и загрузка через yt-dlp, аккаунт с 2FA, друзья, чат, общий чарт с защитой авторства и 10-полосный эквалайзер.",
+                    "Слушайте музыку из своей коллекции, находите новые треки, создавайте плейлисты и делитесь открытиями с друзьями.",
                     color = pal.textColor.copy(alpha = 0.78f),
                     fontSize = 14.sp
                 )
@@ -121,12 +121,12 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
             }
         }
 
-        // 5 shell presets
+        // Six app-wide appearance presets
         GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
             Column(Modifier.padding(16.dp)) {
-                SectionTitle("5 оболочек и стилей", pal)
+                SectionTitle("Темы оформления", pal)
                 Spacer(Modifier.height(4.dp))
-                Text("Мгновенное переключение дизайна всего приложения. Тема экспортируется в VM2: и передаётся друзьям в чате.", color = pal.textColor.copy(alpha = 0.6f), fontSize = 12.sp)
+                Text("Выберите стиль — цвета фона, карточек и плеера изменятся во всём приложении.", color = pal.textColor.copy(alpha = 0.6f), fontSize = 12.sp)
                 Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -151,8 +151,10 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
                             }
                             Spacer(Modifier.height(8.dp))
                             Box(Modifier.fillMaxWidth().height(26.dp).clip(RoundedCornerShape(8.dp)).background(p.cardColor))
-                            Spacer(Modifier.height(5.dp))
-                            Box(Modifier.fillMaxWidth(0.65f).height(16.dp).clip(RoundedCornerShape(6.dp)).background(p.surfaceColor))
+                            Spacer(Modifier.height(6.dp))
+                            Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(p.surfaceColor)) {
+                                Box(Modifier.fillMaxWidth(0.62f).height(5.dp).clip(CircleShape).background(p.accentColor))
+                            }
                             Spacer(Modifier.height(6.dp))
                             Text(preset.subtitle, color = p.textColor.copy(alpha = 0.6f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -170,7 +172,7 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
                         ActionButton("Все чарты", pal) { c.navigate("charts") }
                     }
                     if (c.chartList.isEmpty()) {
-                        Text(if (c.chartLoading) "Загружаю чарт…" else "Нажмите «Все чарты», чтобы загрузить", color = pal.textColor.copy(alpha = 0.55f), fontSize = 12.sp)
+                        Text(if (c.chartLoading) "Загружаем чарты…" else "Пока нет данных для этого региона", color = pal.textColor.copy(alpha = 0.55f), fontSize = 12.sp)
                     } else {
                         c.chartList.take(6).forEach { entry ->
                             ChartCompactRow(entry, c, pal)
@@ -182,12 +184,12 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
             GlassCard(pal, Modifier.weight(1f), pal.cardRadius.dp) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        SectionTitle("Выложенные здесь", pal)
+                        SectionTitle("Сообщество", pal)
                         ActionButton("Открыть", pal) { c.navigate("community") }
                     }
                     if (c.community.isEmpty()) {
                         Text(
-                            "Общий чарт независимых авторов. Сервер блокирует выдачу себя за защищённых артистов, а при 3 жалобах трек скрывается автоматически.",
+                            "Открывайте музыку независимых авторов и знакомьтесь с новыми исполнителями.",
                             color = pal.textColor.copy(alpha = 0.55f), fontSize = 12.sp
                         )
                     } else {
@@ -298,7 +300,7 @@ fun ChartsScreen(c: AppController, pal: VibePalette) {
                 )
             }
         }
-        Text("Выбирай источник и регион. Play находит доступный поток; «Скачать» появляется только для источников, которые разрешают загрузку.", color = pal.textColor.copy(alpha = 0.55f), fontSize = 12.sp)
+        Text("Выберите регион и сервис, чтобы увидеть популярные треки. Доступность прослушивания и загрузки зависит от площадки.", color = pal.textColor.copy(alpha = 0.55f), fontSize = 12.sp)
         Spacer(Modifier.height(10.dp))
         if (c.chartLoading && c.chartList.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -412,7 +414,7 @@ fun SearchScreen(c: AppController, pal: VibePalette) {
                     FilterChip(
                         selected = useYtDlp,
                         onClick = { useYtDlp = true },
-                        label = { Text("YouTube · yt-dlp") },
+                        label = { Text("YouTube — расширенный поиск") },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = pal.accentColor,
                             selectedLabelColor = Color.Black
@@ -421,30 +423,19 @@ fun SearchScreen(c: AppController, pal: VibePalette) {
                 }
                 Text(
                     when {
-                        useYtDlp -> "Поиск YouTube через локальный yt-dlp"
-                        provider == SearchProviders.ALL -> "Источники: YouTube · SoundCloud · iTunes (превью)"
-                        else -> "Источник: ${SearchProviders.label(provider)}"
+                        useYtDlp -> "Расширенный поиск по YouTube"
+                        provider == SearchProviders.ALL -> "Поиск по нескольким музыкальным сервисам"
+                        else -> "Сервис: ${SearchProviders.label(provider)}"
                     },
                     color = pal.textColor.copy(alpha = 0.58f), fontSize = 11.sp
                 )
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                if (c.onlineResults.isEmpty()) "Результаты" else "Найдено: ${c.onlineResults.size}",
-                color = pal.textColor, fontSize = 17.sp, fontWeight = FontWeight.Bold
-            )
-            Text(
-                "Загрузки: ${c.settings.downloadDir}",
-                color = pal.textColor.copy(alpha = 0.5f), fontSize = 11.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
-        }
+        Text(
+            if (c.onlineResults.isEmpty()) "Результаты" else "Найдено: ${c.onlineResults.size}",
+            color = pal.textColor, fontSize = 17.sp, fontWeight = FontWeight.Bold
+        )
 
         when {
             c.onlineSearching -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -582,7 +573,7 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Папки: ${c.settings.musicFolders.joinToString(" • ").ifBlank { "не выбраны" }} • Найдено: ${c.library.size}",
+            "В библиотеке: ${c.library.size} треков",
             color = pal.textColor.copy(alpha = 0.55f),
             fontSize = 11.sp,
             maxLines = 2,
@@ -594,7 +585,7 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(Icons.Default.LibraryMusic, null, tint = pal.accentColor.copy(alpha = 0.7f), modifier = Modifier.size(64.dp))
                     Text("Библиотека пуста", color = pal.textColor, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text("Добавьте папку или импортируйте аудиофайлы напрямую из Проводника Windows. Поддерживаются MP3, WAV, FLAC, M4A, AAC, OGG, OPUS и WebM.", color = pal.textColor.copy(alpha = 0.6f), fontSize = 13.sp)
+                    Text("Добавьте музыкальную папку или выберите аудиофайлы. Поддерживаются MP3, WAV, FLAC, M4A, AAC, OGG, OPUS и WebM.", color = pal.textColor.copy(alpha = 0.6f), fontSize = 13.sp)
                 }
             }
         } else {

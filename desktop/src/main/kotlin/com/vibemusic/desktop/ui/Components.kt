@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,6 +61,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,6 +85,7 @@ import com.vibemusic.desktop.core.AppBuildInfo
 import com.vibemusic.desktop.core.AudioState
 import com.vibemusic.desktop.core.VibePalette
 import com.vibemusic.desktop.core.VisualizerStyle
+import com.vibemusic.desktop.net.LyricsClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -172,7 +177,7 @@ fun GlassCard(
         modifier = modifier
             .clip(RoundedCornerShape(corner))
             .background(pal.cardColor)
-            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(corner))
+            .border(1.dp, pal.accentColor.copy(alpha = 0.10f), RoundedCornerShape(corner))
     ) {
         content()
     }
@@ -243,10 +248,10 @@ private val navItems = listOf(
     NavItem("search", "Поиск и загрузка", Icons.Default.Search),
     NavItem("library", "Библиотека", Icons.Default.LibraryMusic),
     NavItem("collection", "Моя музыка", Icons.Default.LibraryMusic),
-    NavItem("community", "Выложенные здесь", Icons.Default.Cloud),
+    NavItem("community", "Сообщество", Icons.Default.Cloud),
     NavItem("social", "Друзья и чат", Icons.Default.Groups),
     NavItem("account", "Аккаунт", Icons.Default.AccountCircle),
-    NavItem("custom", "Кастомизация", Icons.Default.Palette),
+    NavItem("custom", "Оформление", Icons.Default.Palette),
     NavItem("settings", "Настройки", Icons.Default.Settings)
 )
 
@@ -344,7 +349,7 @@ fun Sidebar(controller: AppController, pal: VibePalette) {
                     .padding(10.dp)
             ) {
                 Text("Гостевой режим", color = pal.textColor, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                Text("Войти по Email + 2FA", color = pal.accentColor, fontSize = 11.sp)
+                Text("Войти или создать аккаунт", color = pal.accentColor, fontSize = 11.sp)
             }
         }
     }
@@ -380,7 +385,7 @@ fun TopBar(controller: AppController, pal: VibePalette, title: String) {
         ) {
             val s = controller.session
             if (s != null) {
-                PillBadge("${s.publicId} • ${s.role}", Color(0xFF93C5FD))
+                PillBadge("${s.publicId} • ${s.role}", pal.accentColor)
             }
         }
     }
@@ -445,7 +450,14 @@ fun MiniVisualizer(pal: VibePalette, audio: AudioState, modifier: Modifier = Mod
 
 @Composable
 fun NowPlayingBar(controller: AppController, pal: VibePalette) {
-    val st = controller.audio.state.value
+    val st by controller.audio.state.collectAsState()
+    val lyricsListState = rememberLazyListState()
+    val activeLyricsLine = LyricsClient.activeLineIndex(controller.lyricsSyncedLines, st.positionMs)
+    LaunchedEffect(controller.showLyrics, controller.lyricsTrackId, activeLyricsLine) {
+        if (controller.showLyrics && activeLyricsLine >= 0 && controller.lyricsSyncedLines.isNotEmpty()) {
+            lyricsListState.animateScrollToItem(activeLyricsLine)
+        }
+    }
     val queue = controller.queue
     val idx = controller.queueIndex
     val hasTrack = st.currentUri != null || controller.resolvingId != null
@@ -692,37 +704,159 @@ fun NowPlayingBar(controller: AppController, pal: VibePalette) {
                     Text("Текст песни")
                     Text(
                         controller.lyricsTrackTitle,
-                        color = pal.textColor.copy(alpha = 0.6f),
-                        fontSize = 12.sp,
+                        color = pal.textColor.copy(alpha = 0.72f),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                }
-            },
-            text = {
-                Column(
-                    modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (controller.lyricsLoading) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                            Text("Загружаем текст…")
-                        }
-                    } else if (controller.lyricsError.isNotBlank()) {
-                        Text(controller.lyricsError, color = MaterialTheme.colorScheme.error)
-                    } else {
+                    if (controller.lyricsTrackArtist.isNotBlank()) {
                         Text(
-                            controller.lyricsText,
-                            color = pal.textColor,
-                            lineHeight = 22.sp
+                            controller.lyricsTrackArtist,
+                            color = pal.textColor.copy(alpha = 0.52f),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             },
+            text = {
+                Column(
+                    modifier = Modifier.width(460.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    when {
+                        controller.lyricsLoading -> {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().height(180.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = pal.accentColor,
+                                        modifier = Modifier.size(22.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text("Ищем текст песни…", color = pal.textColor, fontWeight = FontWeight.SemiBold)
+                                        Text("Проверяем доступные источники.", color = pal.textColor.copy(alpha = 0.58f), fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
+                        controller.lyricsError.isNotBlank() -> {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    if (controller.lyricsError.contains("не найден", ignoreCase = true))
+                                        "Для этой песни пока нет текста."
+                                    else controller.lyricsError,
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontSize = 14.sp
+                                )
+                                Text(
+                                    "Проверьте подключение и попробуйте ещё раз.",
+                                    color = pal.textColor.copy(alpha = 0.56f),
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                        controller.lyricsSyncedLines.isNotEmpty() -> {
+                            Text(
+                                "Синхронизированный текст",
+                                color = pal.accentColor,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            LazyColumn(
+                                state = lyricsListState,
+                                modifier = Modifier.heightIn(min = 180.dp, max = 480.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                itemsIndexed(
+                                    controller.lyricsSyncedLines,
+                                    key = { index, line -> "${line.timeMs}-$index" }
+                                ) { index, line ->
+                                    val active = index == activeLyricsLine
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                if (active) pal.accentColor.copy(alpha = 0.16f)
+                                                else Color.Transparent
+                                            )
+                                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            formatMs(line.timeMs),
+                                            color = if (active) pal.accentColor else pal.textColor.copy(alpha = 0.42f),
+                                            fontSize = 10.sp
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(
+                                            line.text,
+                                            color = if (active) pal.accentColor else pal.textColor.copy(alpha = 0.84f),
+                                            fontSize = 14.sp,
+                                            lineHeight = 22.sp,
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        controller.lyricsText.isNotBlank() -> {
+                            Text(
+                                "Текст без синхронизации",
+                                color = pal.textColor.copy(alpha = 0.58f),
+                                fontSize = 11.sp
+                            )
+                            LazyColumn(
+                                state = lyricsListState,
+                                modifier = Modifier.heightIn(min = 180.dp, max = 480.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                itemsIndexed(controller.lyricsText.lines().filter { it.isNotBlank() }) { _, line ->
+                                    Text(
+                                        line,
+                                        color = pal.textColor.copy(alpha = 0.9f),
+                                        fontSize = 14.sp,
+                                        lineHeight = 23.sp,
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                        else -> {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().height(180.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("Текст пока не загружен.", color = pal.textColor.copy(alpha = 0.62f))
+                            }
+                        }
+                    }
+                }
+            },
             confirmButton = {
-                TextButton(onClick = { controller.showLyrics = false }) {
-                    Text("Закрыть")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (controller.lyricsError.isNotBlank()) {
+                        TextButton(onClick = { controller.loadLyrics() }) {
+                            Text("Повторить", color = pal.accentColor)
+                        }
+                    }
+                    TextButton(onClick = { controller.showLyrics = false }) {
+                        Text("Закрыть", color = pal.accentColor)
+                    }
                 }
             },
             containerColor = pal.cardColor,

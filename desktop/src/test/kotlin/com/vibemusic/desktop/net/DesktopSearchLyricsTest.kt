@@ -1,6 +1,8 @@
 package com.vibemusic.desktop.net
 
 import com.vibemusic.desktop.core.SearchProviders
+import com.vibemusic.desktop.core.ShellPreset
+import com.vibemusic.desktop.core.paletteFor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
@@ -10,11 +12,33 @@ import kotlinx.serialization.json.jsonObject
  */
 fun main() {
     testSearchProviders()
+    testDesktopThemePresets()
     testLyricsNormalization()
     testLyricsTransliterationAndQueries()
     testLyricsScoringAndSelection()
     testLyricsParsing()
     println("Desktop search provider and lyrics checks passed.")
+}
+
+private fun testDesktopThemePresets() {
+    val expected = listOf(
+        ShellPreset.VIBEMUSIC to 0xFF1ED760L,
+        ShellPreset.SPOTIFY to 0xFF1DB954L,
+        ShellPreset.APPLE to 0xFFFA243CL,
+        ShellPreset.YANDEX to 0xFFFFCC00L,
+        ShellPreset.DEEZER to 0xFFA238FFL,
+        ShellPreset.SOUNDCLOUD to 0xFFFF5500L
+    )
+    check(ShellPreset.entries == expected.map { it.first }) {
+        "Desktop must expose the six requested appearance presets in a stable order"
+    }
+    expected.forEach { (preset, accent) ->
+        val palette = paletteFor(preset)
+        check(palette.accent == accent) { "${preset.label} must use its own accent color" }
+        check(palette.bg != palette.card && palette.surface != palette.card) {
+            "${preset.label} must define distinct app, surface and card colors"
+        }
+    }
 }
 
 private fun testSearchProviders() {
@@ -200,8 +224,9 @@ private fun testLyricsParsing() {
         [00:20.123]
         [00:30.5][00:35.25] Repeated line
     """.trimIndent()
+    val parsedLines = LyricsClient.parseSyncedLines(lrc)
     check(
-        LyricsClient.parseSyncedLines(lrc) == listOf(
+        parsedLines == listOf(
             SyncedLyricLine(5_000L, "First line"),
             SyncedLyricLine(10_500L, "Second line"),
             SyncedLyricLine(12_000L, "No fraction"),
@@ -210,6 +235,18 @@ private fun testLyricsParsing() {
         )
     ) {
         "LRC timestamps must be parsed, expanded and sorted"
+    }
+    check(LyricsClient.activeLineIndex(parsedLines, 4_999L) == -1) {
+        "No lyric line should be active before the first timestamp"
+    }
+    check(LyricsClient.activeLineIndex(parsedLines, 5_000L) == 0) {
+        "The first line must become active at its exact timestamp"
+    }
+    check(LyricsClient.activeLineIndex(parsedLines, 20_000L) == 2) {
+        "The current line must remain active until the next timestamp"
+    }
+    check(LyricsClient.activeLineIndex(parsedLines, 35_250L) == 4) {
+        "The current line must advance at the next timestamp"
     }
 
     val ovh = """{"lyrics":"Line one\nLine two \"quoted\"\u041f"}"""

@@ -506,7 +506,7 @@ fun CustomizationScreen(c: AppController, pal: VibePalette) {
         GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
             Column(Modifier.padding(18.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    SectionTitle("6 стилей оболочек", pal)
+                    SectionTitle("Темы оформления", pal)
                     ActionButton("Сбросить стиль", pal) { c.resetStyle() }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -530,6 +530,10 @@ fun CustomizationScreen(c: AppController, pal: VibePalette) {
                             }
                             Spacer(Modifier.height(8.dp))
                             Box(Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(7.dp)).background(p.cardColor))
+                            Spacer(Modifier.height(6.dp))
+                            Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(p.surfaceColor)) {
+                                Box(Modifier.fillMaxWidth(0.62f).height(5.dp).clip(CircleShape).background(p.accentColor))
+                            }
                             Spacer(Modifier.height(6.dp))
                             Text(preset.subtitle, color = p.textColor.copy(alpha = 0.6f), fontSize = 10.sp)
                         }
