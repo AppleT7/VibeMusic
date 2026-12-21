@@ -40,7 +40,10 @@
     t.fontFamily = VM.THEME_FONTS[t.fontFamily] ? t.fontFamily : base.fontFamily;
     t.accentContrast = /^#[0-9a-f]{6}$/i.test(String(t.accentContrast || '')) ? t.accentContrast : base.accentContrast;
     if (!['CLASSIC', 'FULLSCREEN', 'VINYL', 'MINIMAL', 'CUSTOM_HUD'].includes(t.playerLayout)) t.playerLayout = base.playerLayout;
-    if (!['OFF', 'BARS', 'WAVE', 'RING'].includes(t.visualizer)) t.visualizer = base.visualizer;
+    if (!['OFF', 'BARS', 'MIRRORED_BARS', 'SOUNDCLOUD_WAVE', 'SMOOTH_WAVE', 'RING', 'GLOW_PULSE', 'DOTS'].includes(t.visualizer)) t.visualizer = base.visualizer;
+    if (!['ACCENT', 'COVER', 'GRADIENT', 'WHITE', 'CUSTOM'].includes(t.visualizerColorMode)) t.visualizerColorMode = base.visualizerColorMode || 'ACCENT';
+    if (typeof t.visualizerCustomColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(t.visualizerCustomColor)) t.visualizerCustomColor = base.visualizerCustomColor || '#1ed760';
+    if (!Array.isArray(t.visualizerPalette)) t.visualizerPalette = base.visualizerPalette || [];
     if (!['WAVEFORM', 'SLIDER', 'NEON'].includes(t.seekbar)) t.seekbar = base.seekbar;
     return t;
   }
@@ -1215,6 +1218,15 @@
           VM.toast(state.localAudioError, true);
           render();
         });
+        return;
+      }
+      if (t.dataset && t.dataset.vizColor) {
+        state.theme.visualizerCustomColor = t.dataset.vizColor;
+        state.theme.visualizerColorMode = 'CUSTOM'; applyAndSaveTheme(); render(); return;
+      }
+      if (t.dataset && t.dataset.vizCustomColor !== undefined) {
+        state.theme.visualizerCustomColor = t.value; state.theme.visualizerColorMode = 'CUSTOM'; applyAndSaveTheme();
+        const label = t.closest('.color-line'); if (label) { const spans = label.querySelectorAll('span'); if (spans.length) spans[spans.length - 1].textContent = t.value.toUpperCase(); }
         return;
       }
       if (t.dataset && t.dataset.themeSelect) {

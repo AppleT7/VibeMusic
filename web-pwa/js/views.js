@@ -574,7 +574,8 @@
     }).join('');
     const vm2 = VM.exportVm2(t);
     const layoutOptions = [['CLASSIC', 'Классический'], ['FULLSCREEN', 'На весь экран'], ['VINYL', 'Винил'], ['MINIMAL', 'Минимализм'], ['CUSTOM_HUD', 'Свой HUD']];
-    const visOptions = [['OFF', 'Выкл'], ['BARS', 'Полосы'], ['WAVE', 'Волна'], ['RING', 'Кольцо']];
+    const visOptions = [['OFF', 'Выкл'], ['BARS', 'Полосы'], ['MIRRORED_BARS', 'Зеркальные полосы'], ['SOUNDCLOUD_WAVE', 'Волна SoundCloud'], ['SMOOTH_WAVE', 'Плавная волна'], ['RING', 'Кольцо'], ['GLOW_PULSE', 'Световой импульс'], ['DOTS', 'Точки']];
+    const visualizerColorOptions = [['ACCENT', 'Акцент темы'], ['COVER', 'Цвет обложки'], ['GRADIENT', 'Градиент'], ['WHITE', 'Белый'], ['CUSTOM', 'Свой цвет']];
     const seekOptions = [['WAVEFORM', 'Волна'], ['SLIDER', 'Классика'], ['NEON', 'Неон']];
     const selectField = (key, label, options) => `<div class="field">
       <label>${label}</label>
@@ -633,7 +634,9 @@
             <h3>Плеер и HUD</h3>
             <div class="stack" style="gap:8px;margin-top:10px">
               ${selectField('playerLayout', 'Раскладка плеера', layoutOptions)}
-              ${selectField('visualizer', 'Визуализатор', visOptions)}
+              ${selectField('visualizer', 'Режим визуализатора', visOptions)}
+              ${selectField('visualizerColorMode', 'Цвет визуализатора', visualizerColorOptions)}
+              <div class="field"><label>Палитра своего цвета</label><div class="vm-viz-palette">${(t.visualizerPalette || []).map((color) => `<button type="button" class="vm-viz-swatch ${color.toLowerCase() === String(t.visualizerCustomColor).toLowerCase() ? 'active' : ''}" data-viz-color="${esc(color)}" style="--swatch:${esc(color)}" aria-label="Выбрать цвет ${esc(color)}"></button>`).join('')}</div><label class="color-line"><input type="color" value="${esc(t.visualizerCustomColor || '#1ed760')}" data-viz-custom-color><span>Пользовательский цвет</span><span class="tiny muted">${esc(t.visualizerCustomColor || '#1ed760')}</span></label></div>
               ${selectField('seekbar', 'Стиль перемотки', seekOptions)}
               <div class="field">
                 <label>HUD-пресет (для CUSTOM_HUD и VM2)</label>
@@ -769,15 +772,7 @@
   // ---------- Player ----------
   function vizHtml(visualizer, playing) {
     if (visualizer === 'OFF') return '';
-    if (visualizer === 'RING') return `<div class="viz-ring ${playing ? '' : 'paused'}" aria-hidden="true"><span></span></div>`;
-    const bars = [];
-    const count = 24;
-    for (let i = 0; i < count; i++) {
-      const delay = (-(i * 0.07)).toFixed(2);
-      const dur = (0.65 + ((i * 13) % 7) * 0.09).toFixed(2);
-      bars.push(`<span style="animation-delay:${delay}s;animation-duration:${dur}s;height:${22 + ((i * 29) % 72)}%"></span>`);
-    }
-    return `<div class="viz ${playing ? '' : 'paused'} ${visualizer === 'WAVE' ? 'wave' : ''}" aria-hidden="true">${bars.join('')}</div>`;
+    return `<canvas class="vm-visualizer-canvas ${playing ? 'is-playing' : 'is-paused'}" data-vm-visualizer="${esc(visualizer)}" aria-label="Аудиовизуализатор" role="img"></canvas>`;
   }
 
   function favoriteIds() {
