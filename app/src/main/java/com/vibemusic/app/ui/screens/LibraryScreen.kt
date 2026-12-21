@@ -76,6 +76,7 @@ import com.vibemusic.app.data.local.PlaylistWithTracks
 import com.vibemusic.app.data.local.TrackEntity
 import com.vibemusic.app.data.prefs.LayoutScreen
 import com.vibemusic.app.data.prefs.LayoutDensity
+import com.vibemusic.app.data.prefs.LayoutHeaderStyle
 import com.vibemusic.app.data.prefs.isSectionVisible
 import com.vibemusic.app.data.prefs.rememberScreenLayoutConfig
 import com.vibemusic.app.data.local.TrackMetadataCleaner
@@ -291,7 +292,16 @@ fun LibraryScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("Медиатека", style = MaterialTheme.typography.displaySmall, color = SpotifyTextPrimary)
+                        Text(
+                            "Медиатека",
+                            style = when (layoutConfig.headerStyle) {
+                                LayoutHeaderStyle.LARGE -> MaterialTheme.typography.displaySmall
+                                LayoutHeaderStyle.COMPACT -> MaterialTheme.typography.titleLarge
+                                LayoutHeaderStyle.CENTERED -> MaterialTheme.typography.headlineSmall
+                                LayoutHeaderStyle.MINIMAL -> MaterialTheme.typography.titleMedium
+                            },
+                            color = SpotifyTextPrimary
+                        )
                         Text(
                             "${allTracks.size} треков • ${playlists.size} плейлистов",
                             style = MaterialTheme.typography.labelMedium,
