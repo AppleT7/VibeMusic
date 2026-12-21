@@ -33,8 +33,8 @@ data class StudioVisualizerConfig(
         cornerRadiusDp = cornerRadiusDp.finite(3f, 0f, 10f),
         opacity = opacity.finite(0.92f, 0.18f, 1f),
         bassBoost = bassBoost.finite(0.8f, 0f, 2f),
-        primaryHex = 0xFF000000 or (primaryHex and 0xFFFFFF),
-        secondaryHex = 0xFF000000 or (secondaryHex and 0xFFFFFF)
+        primaryHex = 0xFF000000L or (primaryHex and 0xFFFFFFL),
+        secondaryHex = 0xFF000000L or (secondaryHex and 0xFFFFFFL)
     )
     private fun Float.finite(fallback: Float, min: Float, max: Float) = (takeIf { it.isFinite() } ?: fallback).coerceIn(min, max)
 }

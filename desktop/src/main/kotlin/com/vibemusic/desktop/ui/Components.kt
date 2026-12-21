@@ -441,9 +441,9 @@ fun StudioVisualizerCanvas(
     modifier: Modifier = Modifier,
     coverSource: String? = null
 ) {
-    var coverColor by remember(coverSource) { mutableStateOf(ArtworkCache.dominantColor(coverSource)) }
-    LaunchedEffect(coverSource) {
-        if (coverSource.isNullOrBlank()) coverColor = null
+    var coverColor by remember(coverSource, config.colorMode) { mutableStateOf(ArtworkCache.dominantColor(coverSource)) }
+    LaunchedEffect(coverSource, config.colorMode) {
+        if (config.colorMode != "COVER" || coverSource.isNullOrBlank()) coverColor = null
         else {
             ArtworkCache.load(coverSource)
             coverColor = ArtworkCache.dominantColor(coverSource)

@@ -15,6 +15,8 @@ fun main() {
         barCount = 100, sensitivity = Float.NaN, smoothing = -1f,
         thicknessDp = Float.POSITIVE_INFINITY, opacity = 4f, bassBoost = 9f
     ).normalized()
+    check(StudioVisualizerConfig(mode = "NOT_A_MODE", colorMode = "NOT_A_COLOR").normalized().mode == "SOUNDCLOUD_WAVE")
+    check(StudioVisualizerConfig(mode = "NOT_A_MODE", colorMode = "NOT_A_COLOR").normalized().colorMode == "ACCENT")
     check(clamped.barCount == 64)
     check(clamped.sensitivity == 1.2f)
     check(clamped.smoothing == 0f)
