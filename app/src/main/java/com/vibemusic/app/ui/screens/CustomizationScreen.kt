@@ -219,7 +219,7 @@ fun CustomizationScreen(
         }
 
 
-        ScreenLayoutStudioSection()
+        ScreenLayoutStudioSection(onApplyStylePreset = onApplyStylePreset)
 
         Column(
             modifier = Modifier.padding(horizontal = 16.dp),
