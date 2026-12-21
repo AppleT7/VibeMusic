@@ -475,24 +475,28 @@ fun StudioVisualizerCanvas(
             "ACCENT", "COVER", "CUSTOM" -> primary
             else -> Color(safe.secondaryHex)
         }
-        val gradient = Brush.horizontalGradient(listOf(primary, secondary))
-        val alpha = safe.opacity.coerceIn(0.18f, 1f)
         val count = safe.barCount.coerceIn(12, 64)
+        val rainbowStops = (0..6).map { Color.hsv((it * 60f + phase * 28f) % 360f, 0.92f, 1f) }
+        val gradient = if (safe.colorMode == "RAINBOW") Brush.horizontalGradient(rainbowStops) else Brush.horizontalGradient(listOf(primary, secondary))
+        val alpha = safe.opacity.coerceIn(0.18f, 1f)
+        fun colorFor(index: Int): Color = if (safe.colorMode == "RAINBOW") Color.hsv((index.toFloat() / count * 360f + phase * 28f) % 360f, 0.92f, 1f) else androidx.compose.ui.graphics.lerp(primary, secondary, index.toFloat() / count.coerceAtLeast(1))
         val energy = if (isPlaying) 1f else 0.24f
         val stroke = safe.thicknessDp.dp.toPx().coerceAtLeast(1f)
         val corner = safe.cornerRadiusDp.dp.toPx()
         fun level(index: Int): Float {
-            val low = abs(sin(phase * 1.17f + index * 0.59f))
-            val high = abs(sin(phase * 0.71f + index * 0.23f + 1.3f))
-            val bass = abs(sin(phase * 0.43f + index * 0.12f))
+            val sampleIndex = if (safe.centerOutSymmetry) minOf(index, count - 1 - index) else index
+            val low = abs(sin(phase * 1.17f + sampleIndex * 0.59f))
+            val high = abs(sin(phase * 0.71f + sampleIndex * 0.23f + 1.3f))
+            val bass = abs(sin(phase * 0.43f + sampleIndex * 0.12f))
             val raw = 0.12f + low * 0.46f + high * 0.24f + bass * safe.bassBoost * 0.12f
-            val softened = 0.28f + abs(sin(phase * 0.36f + index * 0.17f)) * 0.72f
+            val softened = 0.28f + abs(sin(phase * 0.36f + sampleIndex * 0.17f)) * 0.72f
             val smoothed = raw * (1f - safe.smoothing * 0.42f) + softened * (safe.smoothing * 0.42f)
-            return (smoothed * safe.sensitivity * energy).coerceIn(0.035f, 1f)
+            val gained = if (safe.autoGain) (smoothed / 0.62f).coerceIn(0.035f, 1f) else smoothed
+            return (gained * safe.sensitivity * energy).coerceIn(0.035f, 1f)
         }
         when (safe.mode) {
             "BARS" -> {
-                val gap = (size.width / count * 0.28f).coerceAtLeast(1f)
+                val gap = safe.barGapDp.dp.toPx().coerceIn(0f, (size.width / count).coerceAtMost(8.dp.toPx()))
                 val width = (size.width - gap * (count - 1)) / count
                 for (i in 0 until count) {
                     val h = size.height * level(i)
@@ -578,7 +582,7 @@ fun StudioVisualizerCanvas(
                     val x2 = cx + kotlin.math.cos(angle) * (baseRadius + length)
                     val y2 = cy + kotlin.math.sin(angle) * (baseRadius + length)
                     drawLine(
-                        color = androidx.compose.ui.graphics.lerp(primary, secondary, i.toFloat() / count).copy(alpha = alpha),
+                        color = colorFor(i).copy(alpha = alpha),
                         start = androidx.compose.ui.geometry.Offset(x1, y1),
                         end = androidx.compose.ui.geometry.Offset(x2, y2),
                         strokeWidth = stroke,
@@ -604,7 +608,7 @@ fun StudioVisualizerCanvas(
                 for (i in 0 until count) {
                     val x = step * (i + 0.5f)
                     val y = size.height * (1f - level(i) * 0.86f)
-                    val color = androidx.compose.ui.graphics.lerp(primary, secondary, i.toFloat() / count)
+                    val color = colorFor(i)
                     drawCircle(color.copy(alpha = alpha), radius, androidx.compose.ui.geometry.Offset(x, y))
                     drawCircle(color.copy(alpha = alpha * 0.18f), radius * 1.8f, androidx.compose.ui.geometry.Offset(x, y))
                 }
