@@ -202,14 +202,21 @@
         '" aria-label="Слушать">' + (isPlayingCurrent('community:' + track.id) ? icon('pause') : icon('play')) + '</button></div></div>').join('') + '</div>'
       : '<p class="note">Пока нет опубликованных треков — вы можете стать первым автором.</p>';
 
+    const homeActions = '<div class="home-hero-actions">' +
+      button(icon('charts') + ' Чарты', 'nav', 'data-route="charts"', 'home-hero-action') +
+      button(icon('search') + ' Поиск', 'nav', 'data-route="search"', 'home-hero-action') +
+      button(icon('music') + ' Общий чарт', 'nav', 'data-route="community"', 'home-hero-action') +
+      button(icon('palette') + ' Оформление', 'nav', 'data-route="themes"', 'home-hero-action') + '</div>';
     return '<div class="stack home-screen home-screen--' + presetClass + ' home-cards--' + String(config.cardsStyle).toLowerCase() + '">' +
-      header + ordered +
+      header + homeActions + ordered +
       (!logged ? '<section class="card home-account-card"><div class="row wrap"><div class="grow"><h3>Аккаунт VibeMusic</h3><p class="note">Войдите, чтобы синхронизировать музыку между устройствами.</p></div>' +
         button('Войти', 'open-auth', 'data-mode="login"', 'btn primary small') + button('Регистрация', 'open-auth', 'data-mode="register"', 'btn small') + '</div></section>' : '') +
-      '<section class="home-section home-extra-section"><div class="section-head"><h2>' + icon('music') + ' Выложенные здесь</h2>' + button('Открыть', 'nav', 'data-route="community"', 'btn small ghost') + '</div>' + community + '</section>' +
-      '<section class="home-extra-grid"><article class="card home-extra-card"><h3>' + icon('install') + ' Установить приложение</h3><p class="note">Добавьте VibeMusic на главный экран, чтобы открывать его как обычное приложение и слушать музыку офлайн.</p><div class="row wrap">' +
+      '<section class="home-section home-extra-section"><div class="section-head"><h2>' + icon('music') + ' Выложенные здесь</h2>' + button('Открыть', 'nav', 'data-route="community"', 'btn small ghost') + '</div>' +
+      (s.community.loading && !communityItems.length ? '<div class="spinner"></div>' : community) + '</section>' +
+      '<section class="home-extra-grid"><article class="card home-extra-card"><h3>' + icon('install') + ' Установить приложение</h3>' +
+      '<p class="note">На iPhone откройте меню «Поделиться» в Safari и выберите «На экран “Домой”». На Android откройте меню браузера и выберите «Установить приложение». После установки VibeMusic можно открывать отдельно от браузера и слушать музыку офлайн.</p><div class="row wrap">' +
       button(icon('install') + ' Установить', 'install', '', 'btn primary small') + button('Инструкция', 'open-install-help', '', 'btn small') + '</div></article>' +
-      '<article class="card home-extra-card"><h3>' + icon('users') + ' Друзья и чат</h3><p class="note">Находите друзей, общайтесь и делитесь музыкой.</p>' + button(logged ? 'Открыть друзей' : 'Войти и найти друзей', 'nav', 'data-route="social"', 'btn small block') + '</article>' +
+      '<article class="card home-extra-card"><h3>' + icon('users') + ' Друзья и чат</h3><p class="note">Находите друзей по ID, имени или визитке, общайтесь и делитесь треками.</p>' + button(logged ? 'Открыть друзей' : 'Войти и найти друзей', 'nav', 'data-route="social"', 'btn small block') + '</article>' +
       '<article class="card home-extra-card"><h3>' + icon('telegram') + ' Поддержка</h3><p class="note">Вопросы, идеи и обновления — в Telegram.</p>' + button('@VAYRO012', 'open-telegram', '', 'btn small block') + '</article></section></div>';
   };
 
