@@ -169,7 +169,7 @@ class TrackDownloader(
                     val outputTemplate = File(musicDir, "${safeName}_${track.videoId}.%(ext)s").absolutePath
                     val request = YoutubeDLRequest(ytdlSource).apply {
                         addOption("--no-playlist")
-                        addOption("--extractor-args", "youtube:player_client=android_vr,web")
+                        addOption("--extractor-args", "youtube:player_client=android_vr,ios,web")
                         addOption("-x")
                         addOption("--audio-format", targetExt)
                         addOption("--audio-quality", "0")
@@ -277,7 +277,7 @@ class TrackDownloader(
             }
             val request = YoutubeDLRequest(targetUrl).apply {
                 addOption("-f", "bestaudio[ext=m4a]/bestaudio")
-                addOption("--extractor-args", "youtube:player_client=android_vr,web")
+                addOption("--extractor-args", "youtube:player_client=android_vr,ios,web")
                 addOption("--no-playlist")
             }
             val infoUrl = runCatching { YoutubeDL.getInstance().getInfo(request).url }.getOrNull()

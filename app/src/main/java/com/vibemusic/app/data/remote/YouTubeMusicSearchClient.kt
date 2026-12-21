@@ -673,8 +673,8 @@ class YouTubeMusicSearchClient {
     suspend fun resolveStreamFast(videoId: String): String? = withContext(Dispatchers.IO) {
         // Try ANDROID_VR then IOS Innertube player clients (fast, no JS signature needed)
         val clients = listOf(
-            Triple("ANDROID_VR", "1.60.19", "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"),
-            Triple("IOS", "19.45.4", "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)")
+            Triple("ANDROID_VR", "1.61.48", "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"),
+            Triple("IOS", "20.10.4", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)")
         )
         for ((name, version, ua) in clients) {
             val url = queryInnertubePlayer(videoId, name, version, ua)

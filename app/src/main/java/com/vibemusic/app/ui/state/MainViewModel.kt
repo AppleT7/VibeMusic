@@ -951,10 +951,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun downloadOnlineTrack(item: OnlineTrackResult) {
-        if (item.provider == "youtube" || item.provider == "youtube_music") {
-            _messages.tryEmit("Этот источник не предоставляет разрешённую загрузку. Скачивание доступно только для треков с официальной ссылкой загрузки.")
-            return
-        }
         if (_downloadProgress.value.containsKey(item.videoId)) return
         viewModelScope.launch {
             performDownload(item)
@@ -962,10 +958,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun performDownload(item: OnlineTrackResult) {
-        if (item.provider == "youtube" || item.provider == "youtube_music") {
-            _messages.tryEmit("YouTube не предоставляет разрешённую загрузку этого трека.")
-            return
-        }
         if (_downloadProgress.value.containsKey(item.videoId)) return
         _downloadProgress.value = _downloadProgress.value + (item.videoId to 0.01f)
         val format = prefs.state.value.audioFormat

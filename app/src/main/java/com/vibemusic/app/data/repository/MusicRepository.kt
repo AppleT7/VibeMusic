@@ -725,8 +725,7 @@ class MusicRepository(
                                 }
                                 val dlRes = downloadOnlineTrack(
                                     item = normalizedMatch,
-                                    audioFormat = audioFormat,
-                                    allowYtDlp = false
+                                    audioFormat = audioFormat
                                 ) {}
                                 dlRes.onSuccess { savedTrack ->
                                     if (toFavorites) {
