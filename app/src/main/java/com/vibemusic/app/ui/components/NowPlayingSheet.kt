@@ -408,6 +408,12 @@ fun NowPlayingSheet(
     hudActions.onOpenSpeed = { showSpeedSheet = true }
     hudActions.onOpenAudioOutput = onOpenAudioOutput
     hudActions.onClearLoop = onClearLoop
+    hudActions.onDownload = { onDownloadCurrentTrack(track) }
+    hudActions.onAddToPlaylist = { onAddToPlaylist(track) }
+    hudActions.onOpenAmbient = onOpenAmbientMixer
+    hudActions.onOpenCarMode = onOpenCarMode
+    hudActions.onStartRadio = { onStartTrackRadio(track) }
+    hudActions.onOpenTrackInfo = onOpenTrackInfo
     hudActions.onOpenShare = {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -1358,7 +1364,12 @@ fun NowPlayingSheet(
                             waveform = activeWaveform,
                             playbackState = hudPlaybackState,
                             visualizerBars = hudBarsState,
-                            actions = hudActions
+                            actions = hudActions,
+                            lyricsText = lyricsText,
+                            audioTechBadge = audioTechBadge,
+                            isAmbientActive = isAmbientActive,
+                            isCurrentTrackDownloaded = isCurrentTrackDownloaded,
+                            isDownloadingCurrentTrack = isDownloadingCurrentTrack
                         )
                     } else if (isLandscape) {
                         // Flagship 2-Column Landscape Split Layout (100% visible without scrolling!)

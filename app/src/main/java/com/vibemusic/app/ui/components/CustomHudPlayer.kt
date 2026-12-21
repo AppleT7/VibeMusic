@@ -26,7 +26,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -35,12 +39,15 @@ import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Spa
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -74,6 +81,7 @@ import com.vibemusic.app.data.prefs.HudElements
 import com.vibemusic.app.data.prefs.SeekbarStyle
 import com.vibemusic.app.data.prefs.UserPreferencesState
 import com.vibemusic.app.data.prefs.VisualizerStyle
+import com.vibemusic.app.data.remote.LyricsClient
 import com.vibemusic.app.player.PlaybackUiState
 import com.vibemusic.app.player.SleepTimerState
 import com.vibemusic.app.ui.theme.SpotifyBlack
@@ -90,7 +98,7 @@ import kotlin.math.sin
 
 /**
  * Stable callback holder used by the top-level CUSTOM_HUD composable so that fast playback
- * state updates do not invalidate/recompose all 16 HUD elements.
+ * state updates do not invalidate/recompose all 27 HUD widgets.
  */
 class CustomHudActions {
     var onDismiss: () -> Unit = {}
@@ -109,6 +117,12 @@ class CustomHudActions {
     var onOpenAudioOutput: () -> Unit = {}
     var onOpenShare: () -> Unit = {}
     var onClearLoop: () -> Unit = {}
+    var onDownload: () -> Unit = {}
+    var onAddToPlaylist: () -> Unit = {}
+    var onOpenAmbient: () -> Unit = {}
+    var onOpenCarMode: () -> Unit = {}
+    var onStartRadio: () -> Unit = {}
+    var onOpenTrackInfo: () -> Unit = {}
 }
 
 /** Draw-phase-only glowing aura background: never recomposes NowPlayingSheet at 60 fps. */
@@ -225,6 +239,7 @@ internal fun NowPlayingGlowBackground(
 internal fun LiveVisualizerStrip(
     style: VisualizerStyle,
     barsState: State<FloatArray>,
+    accentColor: Color = SpotifyGreen,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
@@ -234,7 +249,7 @@ internal fun LiveVisualizerStrip(
             val barW = size.width / (bars.size * 1.45f)
             val gap = barW * 0.45f
             val barBrush = Brush.verticalGradient(
-                listOf(Color.White.copy(alpha = 0.92f), SpotifyGreen, SpotifyGreen.copy(alpha = 0.35f))
+                listOf(Color.White.copy(alpha = 0.92f), accentColor, accentColor.copy(alpha = 0.35f))
             )
             bars.forEachIndexed { idx, amp ->
                 val h = (size.height * amp).coerceAtLeast(3.dp.toPx())
@@ -272,11 +287,11 @@ internal fun LiveVisualizerStrip(
             fillPath.close()
             drawPath(
                 path = fillPath,
-                brush = Brush.verticalGradient(listOf(SpotifyGreen.copy(alpha = 0.38f), Color.Transparent))
+                brush = Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.38f), Color.Transparent))
             )
             drawPath(
                 path = strokePath,
-                color = SpotifyGreen,
+                color = accentColor,
                 style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
             )
         }
@@ -284,8 +299,8 @@ internal fun LiveVisualizerStrip(
 }
 
 /**
- * Top-level CUSTOM_HUD player. Stable inputs allow Compose to skip the whole 16-element
- * canvas on 75 ms position ticks; only tiny leaf composables/draw phases observe
+ * Top-level CUSTOM_HUD player. Stable inputs allow Compose to skip the whole canvas
+ * on 75 ms position ticks; only tiny leaf composables/draw phases observe
  * playbackState/visualizerBars.
  */
 @Composable
@@ -298,10 +313,16 @@ fun CustomHudPlayer(
     waveform: List<Float>,
     playbackState: State<PlaybackUiState>,
     visualizerBars: State<FloatArray>,
-    actions: CustomHudActions
+    actions: CustomHudActions,
+    lyricsText: String? = null,
+    audioTechBadge: String? = null,
+    isAmbientActive: Boolean = false,
+    isCurrentTrackDownloaded: Boolean = false,
+    isDownloadingCurrentTrack: Boolean = false
 ) {
     val hudLayouts = prefs.hudLayouts
     val density = LocalDensity.current
+    val accent = Color(prefs.accentColorHex)
 
     BoxWithConstraints(modifier = modifier) {
         val maxW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
@@ -341,8 +362,15 @@ fun CustomHudPlayer(
                     ) {
                         when (id) {
                             HudElements.VISUALIZER_RING -> HudVisualizerRing(
+                                accent = accent,
                                 playbackState = playbackState,
                                 visualizerBars = visualizerBars
+                            )
+                            HudElements.VISUALIZER_BAR -> LiveVisualizerStrip(
+                                style = VisualizerStyle.BARS,
+                                barsState = visualizerBars,
+                                accentColor = accent,
+                                modifier = Modifier.fillMaxSize()
                             )
                             HudElements.ARTWORK -> ArtworkImage(
                                 artworkUri = track.artworkUri,
@@ -352,6 +380,12 @@ fun CustomHudPlayer(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .shadow(18.dp, RoundedCornerShape(18.dp))
+                            )
+                            HudElements.VINYL_DISC -> HudVinylDisc(
+                                artworkUri = track.artworkUri,
+                                title = track.title,
+                                accent = accent,
+                                playbackState = playbackState
                             )
                             HudElements.TITLE_ARTIST -> Column(
                                 modifier = Modifier.fillMaxSize(),
@@ -384,13 +418,24 @@ fun CustomHudPlayer(
                                 hapticsEnabled = prefs.hapticsEnabled,
                                 actions = actions
                             )
+                            HudElements.TIME_PILL -> HudTimePill(playbackState = playbackState)
+                            HudElements.QUALITY_BADGE -> HudQualityBadge(
+                                badge = audioTechBadge ?: "HI-FI",
+                                accent = accent,
+                                onClick = { actions.onOpenTrackInfo() }
+                            )
                             HudElements.FAVORITE_BTN -> HudFavoriteButton(
                                 isFavorite = isFavorite,
+                                accent = accent,
                                 hapticsEnabled = prefs.hapticsEnabled,
                                 onClick = { actions.onToggleFavorite() }
                             )
-                            HudElements.OUTPUT_BTN -> HudOutputButton(onClick = { actions.onOpenAudioOutput() })
+                            HudElements.OUTPUT_BTN -> HudOutputButton(
+                                accent = accent,
+                                onClick = { actions.onOpenAudioOutput() }
+                            )
                             HudElements.SHUFFLE_BTN -> HudShuffleButton(
+                                accent = accent,
                                 playbackState = playbackState,
                                 onClick = { actions.onToggleShuffle() }
                             )
@@ -406,6 +451,7 @@ fun CustomHudPlayer(
                                 )
                             }
                             HudElements.PLAY_PAUSE -> HudPlayPauseButton(
+                                accent = accent,
                                 playbackState = playbackState,
                                 onClick = { actions.onPlayPause() }
                             )
@@ -421,26 +467,111 @@ fun CustomHudPlayer(
                                 )
                             }
                             HudElements.REPEAT_BTN -> HudRepeatButton(
+                                accent = accent,
                                 playbackState = playbackState,
                                 onClick = { actions.onCycleRepeat() }
                             )
                             HudElements.LYRICS_PILL -> HudPill(
                                 label = "Текст",
+                                accent = accent,
                                 icon = Icons.Default.Lyrics,
                                 onClick = { actions.onOpenLyrics() }
                             )
+                            HudElements.LYRICS_CARD -> HudLyricsCard(
+                                lyricsText = lyricsText,
+                                playbackState = playbackState,
+                                accent = accent,
+                                onClick = { actions.onOpenLyrics() }
+                            )
                             HudElements.EQ_BTN -> HudEqualizerButton(
+                                accent = accent,
                                 playbackState = playbackState,
                                 onClick = { actions.onOpenEqualizer() }
                             )
                             HudElements.SPEED_BTN -> HudSpeedButton(
+                                accent = accent,
                                 playbackState = playbackState,
                                 onClick = { actions.onOpenSpeed() }
                             )
                             HudElements.TIMER_BTN -> HudTimerButton(
+                                accent = accent,
                                 sleepTimerState = sleepTimerState,
                                 onClick = { actions.onOpenSleepTimer() }
                             )
+                            HudElements.QUEUE_BTN -> IconButton(
+                                onClick = { actions.onOpenQueue() },
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                    contentDescription = "Очередь",
+                                    tint = SpotifyTextPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            HudElements.PLAYLIST_BTN -> IconButton(
+                                onClick = { actions.onAddToPlaylist() },
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                    contentDescription = "В плейлист",
+                                    tint = SpotifyTextPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            HudElements.DOWNLOAD_BTN -> IconButton(
+                                onClick = { actions.onDownload() },
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                if (isDownloadingCurrentTrack) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = accent
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (isCurrentTrackDownloaded) Icons.Default.DownloadDone else Icons.Default.Download,
+                                        contentDescription = "Скачать",
+                                        tint = if (isCurrentTrackDownloaded) accent else SpotifyTextPrimary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                            HudElements.AMBIENT_BTN -> IconButton(
+                                onClick = { actions.onOpenAmbient() },
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Spa,
+                                    contentDescription = "Фоновые звуки",
+                                    tint = if (isAmbientActive) accent else SpotifyTextPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            HudElements.CAR_MODE_BTN -> IconButton(
+                                onClick = { actions.onOpenCarMode() },
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DirectionsCar,
+                                    contentDescription = "За рулём",
+                                    tint = SpotifyTextPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            HudElements.RADIO_BTN -> IconButton(
+                                onClick = { actions.onStartRadio() },
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Radio,
+                                    contentDescription = "Радио",
+                                    tint = SpotifyTextPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                             HudElements.SHARE_BTN -> IconButton(
                                 onClick = { actions.onOpenShare() },
                                 modifier = Modifier.fillMaxSize()
@@ -458,8 +589,7 @@ fun CustomHudPlayer(
             }
         }
 
-        // Minimal always-accessible corner controls; tiny and low-profile so custom elements
-        // (even in the top row of cyber preset) are never covered.
+        // Minimal always-accessible corner controls
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -497,7 +627,54 @@ fun CustomHudPlayer(
 // ---- Small isolated leaf composables/draw scopes ----
 
 @Composable
+private fun HudVinylDisc(
+    artworkUri: String?,
+    title: String,
+    accent: Color,
+    playbackState: State<PlaybackUiState>
+) {
+    val transition = rememberInfiniteTransition(label = "hudVinyl")
+    val angle = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(14000, easing = LinearEasing)),
+        label = "hudVinylAngle"
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                rotationZ = if (playbackState.value.isPlaying) angle.value else 0f
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val r = size.minDimension / 2f
+            val c = Offset(size.width / 2f, size.height / 2f)
+            drawCircle(Color(0xFF101014), radius = r, center = c)
+            drawCircle(Color.White.copy(alpha = 0.08f), radius = r * 0.88f, center = c, style = Stroke(1.4.dp.toPx()))
+            drawCircle(Color.White.copy(alpha = 0.06f), radius = r * 0.74f, center = c, style = Stroke(1.2.dp.toPx()))
+            drawCircle(Color.White.copy(alpha = 0.06f), radius = r * 0.60f, center = c, style = Stroke(1.2.dp.toPx()))
+            drawCircle(accent.copy(alpha = 0.55f), radius = r * 0.44f, center = c, style = Stroke(2.dp.toPx()))
+        }
+        ArtworkImage(
+            artworkUri = artworkUri,
+            contentDescription = title,
+            size = 64.dp,
+            cornerRadius = 32.dp
+        )
+        Box(
+            modifier = Modifier
+                .size(12.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF101014))
+        )
+    }
+}
+
+@Composable
 private fun HudVisualizerRing(
+    accent: Color,
     playbackState: State<PlaybackUiState>,
     visualizerBars: State<FloatArray>
 ) {
@@ -508,7 +685,7 @@ private fun HudVisualizerRing(
         val cy = size.height / 2f
         val r = size.minDimension * 0.36f
         drawCircle(
-            color = SpotifyGreen.copy(alpha = 0.16f),
+            color = accent.copy(alpha = 0.16f),
             radius = r,
             center = Offset(cx, cy),
             style = Stroke(width = 4.dp.toPx())
@@ -521,7 +698,7 @@ private fun HudVisualizerRing(
             val inner = r * 1.02f
             val outer = inner + size.minDimension * 0.15f * amp
             drawLine(
-                color = SpotifyGreen.copy(alpha = if (playing) 0.45f + amp * 0.5f else 0.22f),
+                color = accent.copy(alpha = if (playing) 0.45f + amp * 0.5f else 0.22f),
                 start = Offset(cx + cos(angle).toFloat() * inner, cy + sin(angle).toFloat() * inner),
                 end = Offset(cx + cos(angle).toFloat() * outer, cy + sin(angle).toFloat() * outer),
                 strokeWidth = 2.6.dp.toPx(),
@@ -529,10 +706,104 @@ private fun HudVisualizerRing(
             )
         }
         drawCircle(
-            color = SpotifyGreen.copy(alpha = if (playing) 0.85f else 0.35f),
+            color = accent.copy(alpha = if (playing) 0.85f else 0.35f),
             radius = r * 0.92f,
             center = Offset(cx, cy),
             style = Stroke(width = 2.dp.toPx())
+        )
+    }
+}
+
+@Composable
+private fun HudTimePill(playbackState: State<PlaybackUiState>) {
+    val st = playbackState.value
+    val cur = formatHudTime(st.positionMs)
+    val total = formatHudTime(st.durationMs)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.White.copy(alpha = 0.10f))
+            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "$cur / $total",
+            color = SpotifyTextPrimary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
+private fun formatHudTime(ms: Long): String {
+    val sec = (ms.coerceAtLeast(0L) / 1000L)
+    return "%d:%02d".format(sec / 60, sec % 60)
+}
+
+@Composable
+private fun HudQualityBadge(
+    badge: String,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(16.dp))
+            .background(accent.copy(alpha = 0.18f))
+            .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = badge.take(10),
+            color = accent,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun HudLyricsCard(
+    lyricsText: String?,
+    playbackState: State<PlaybackUiState>,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    val synced = remember(lyricsText) {
+        if (lyricsText.isNullOrBlank()) emptyList() else LyricsClient.parseSyncedLines(lyricsText)
+    }
+    val plainFirst = remember(lyricsText) {
+        lyricsText?.lines()?.firstOrNull { it.isNotBlank() && !it.trim().startsWith("[") }?.trim().orEmpty()
+    }
+    val posMs = playbackState.value.positionMs
+    val activeLine = if (synced.isNotEmpty()) {
+        synced.lastOrNull { it.timeMs <= posMs }?.text ?: synced.first().text
+    } else {
+        plainFirst.ifBlank { "Открыть текст песни" }
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.White.copy(alpha = 0.08f))
+            .border(1.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = activeLine,
+            color = SpotifyTextPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
         )
     }
 }
@@ -564,6 +835,7 @@ private fun HudLiveSeekbar(
 @Composable
 private fun HudFavoriteButton(
     isFavorite: Boolean,
+    accent: Color,
     hapticsEnabled: Boolean,
     onClick: () -> Unit
 ) {
@@ -577,22 +849,26 @@ private fun HudFavoriteButton(
         Icon(
             imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
             contentDescription = "Любимое",
-            tint = if (isFavorite) SpotifyGreen else SpotifyTextPrimary,
+            tint = if (isFavorite) accent else SpotifyTextPrimary,
             modifier = Modifier.size(26.dp)
         )
     }
 }
 
 @Composable
-private fun HudOutputButton(onClick: () -> Unit) {
+private fun HudOutputButton(
+    accent: Color,
+    onClick: () -> Unit
+) {
     val outputIcon = rememberActiveAudioOutputIcon()
     IconButton(onClick = onClick, modifier = Modifier.fillMaxSize()) {
-        Icon(outputIcon, contentDescription = "Вывод звука", tint = SpotifyGreen, modifier = Modifier.size(23.dp))
+        Icon(outputIcon, contentDescription = "Вывод звука", tint = accent, modifier = Modifier.size(23.dp))
     }
 }
 
 @Composable
 private fun HudShuffleButton(
+    accent: Color,
     playbackState: State<PlaybackUiState>,
     onClick: () -> Unit
 ) {
@@ -601,7 +877,7 @@ private fun HudShuffleButton(
         Icon(
             imageVector = Icons.Default.Shuffle,
             contentDescription = "Перемешать",
-            tint = if (enabled) SpotifyGreen else SpotifyTextSecondary,
+            tint = if (enabled) accent else SpotifyTextSecondary,
             modifier = Modifier.size(22.dp)
         )
     }
@@ -609,6 +885,7 @@ private fun HudShuffleButton(
 
 @Composable
 private fun HudPlayPauseButton(
+    accent: Color,
     playbackState: State<PlaybackUiState>,
     onClick: () -> Unit
 ) {
@@ -618,7 +895,7 @@ private fun HudPlayPauseButton(
             .fillMaxSize()
             .shadow(14.dp, CircleShape)
             .clip(CircleShape)
-            .background(SpotifyGreen)
+            .background(accent)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -633,6 +910,7 @@ private fun HudPlayPauseButton(
 
 @Composable
 private fun HudRepeatButton(
+    accent: Color,
     playbackState: State<PlaybackUiState>,
     onClick: () -> Unit
 ) {
@@ -643,7 +921,7 @@ private fun HudRepeatButton(
         Icon(
             imageVector = icon,
             contentDescription = "Повтор",
-            tint = if (repeatActive) SpotifyGreen else SpotifyTextSecondary,
+            tint = if (repeatActive) accent else SpotifyTextSecondary,
             modifier = Modifier.size(22.dp)
         )
     }
@@ -651,6 +929,7 @@ private fun HudRepeatButton(
 
 @Composable
 private fun HudEqualizerButton(
+    accent: Color,
     playbackState: State<PlaybackUiState>,
     onClick: () -> Unit
 ) {
@@ -659,7 +938,7 @@ private fun HudEqualizerButton(
         Icon(
             imageVector = Icons.Default.Equalizer,
             contentDescription = "Эквалайзер",
-            tint = if (dspMode != "Обычный") SpotifyGreen else SpotifyTextPrimary,
+            tint = if (dspMode != "Обычный") accent else SpotifyTextPrimary,
             modifier = Modifier.size(22.dp)
         )
     }
@@ -667,6 +946,7 @@ private fun HudEqualizerButton(
 
 @Composable
 private fun HudSpeedButton(
+    accent: Color,
     playbackState: State<PlaybackUiState>,
     onClick: () -> Unit
 ) {
@@ -677,11 +957,12 @@ private fun HudSpeedButton(
     } else {
         String.format("%.2gx", speed)
     }
-    HudPill(label = speedText, active = speedModified, onClick = onClick)
+    HudPill(label = speedText, accent = accent, active = speedModified, onClick = onClick)
 }
 
 @Composable
 private fun HudTimerButton(
+    accent: Color,
     sleepTimerState: State<SleepTimerState>,
     onClick: () -> Unit
 ) {
@@ -690,7 +971,7 @@ private fun HudTimerButton(
         Icon(
             imageVector = Icons.Default.NightsStay,
             contentDescription = "Таймер сна",
-            tint = if (active) SpotifyGreen else SpotifyTextSecondary,
+            tint = if (active) accent else SpotifyTextSecondary,
             modifier = Modifier.size(22.dp)
         )
     }
@@ -699,6 +980,7 @@ private fun HudTimerButton(
 @Composable
 private fun HudPill(
     label: String,
+    accent: Color,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     active: Boolean = false,
     onClick: () -> Unit
@@ -707,7 +989,7 @@ private fun HudPill(
         modifier = Modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(20.dp))
-            .background(if (active) SpotifyGreen.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f))
+            .background(if (active) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f))
             .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp),
@@ -715,12 +997,12 @@ private fun HudPill(
         horizontalArrangement = Arrangement.Center
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(14.dp))
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(5.dp))
         }
         Text(
             text = label,
-            color = if (active) SpotifyGreen else SpotifyTextPrimary,
+            color = if (active) accent else SpotifyTextPrimary,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1

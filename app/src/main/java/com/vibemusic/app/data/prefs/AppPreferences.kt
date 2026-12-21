@@ -89,53 +89,131 @@ object HudElements {
     const val TIMER_BTN = "TIMER_BTN"
     const val SHARE_BTN = "SHARE_BTN"
     const val VISUALIZER_RING = "VISUALIZER_RING"
+    const val VISUALIZER_BAR = "VISUALIZER_BAR"
+    const val VINYL_DISC = "VINYL_DISC"
+    const val TIME_PILL = "TIME_PILL"
+    const val LYRICS_CARD = "LYRICS_CARD"
+    const val QUEUE_BTN = "QUEUE_BTN"
+    const val PLAYLIST_BTN = "PLAYLIST_BTN"
+    const val DOWNLOAD_BTN = "DOWNLOAD_BTN"
+    const val AMBIENT_BTN = "AMBIENT_BTN"
+    const val CAR_MODE_BTN = "CAR_MODE_BTN"
+    const val RADIO_BTN = "RADIO_BTN"
+    const val QUALITY_BADGE = "QUALITY_BADGE"
 
     val allIds: List<String> = listOf(
-        VISUALIZER_RING, ARTWORK, TITLE_ARTIST, FAVORITE_BTN, OUTPUT_BTN, SEEKBAR,
+        VISUALIZER_RING, VISUALIZER_BAR,
+        ARTWORK, VINYL_DISC, TITLE_ARTIST, FAVORITE_BTN, OUTPUT_BTN, SEEKBAR, TIME_PILL, QUALITY_BADGE,
         SHUFFLE_BTN, PREV_BTN, PLAY_PAUSE, NEXT_BTN, REPEAT_BTN,
-        LYRICS_PILL, EQ_BTN, SPEED_BTN, TIMER_BTN, SHARE_BTN
+        LYRICS_PILL, LYRICS_CARD, EQ_BTN, SPEED_BTN, TIMER_BTN,
+        QUEUE_BTN, PLAYLIST_BTN, DOWNLOAD_BTN, AMBIENT_BTN, CAR_MODE_BTN, RADIO_BTN, SHARE_BTN
+    )
+
+    val categories: List<Pair<String, List<String>>> = listOf(
+        "Основа" to listOf(ARTWORK, VINYL_DISC, TITLE_ARTIST, SEEKBAR, TIME_PILL, QUALITY_BADGE),
+        "Управление" to listOf(PLAY_PAUSE, PREV_BTN, NEXT_BTN, SHUFFLE_BTN, REPEAT_BTN, FAVORITE_BTN),
+        "Функции" to listOf(
+            LYRICS_PILL, LYRICS_CARD, EQ_BTN, SPEED_BTN, TIMER_BTN,
+            QUEUE_BTN, PLAYLIST_BTN, DOWNLOAD_BTN, OUTPUT_BTN,
+            AMBIENT_BTN, CAR_MODE_BTN, RADIO_BTN, SHARE_BTN
+        ),
+        "Визуал" to listOf(VISUALIZER_RING, VISUALIZER_BAR)
     )
 
     val labels: Map<String, String> = mapOf(
         ARTWORK to "Обложка",
+        VINYL_DISC to "Винил",
         TITLE_ARTIST to "Название и исполнитель",
         FAVORITE_BTN to "Избранное",
         SEEKBAR to "Полоса перемотки",
+        TIME_PILL to "Время трека",
+        QUALITY_BADGE to "Качество звука",
         PLAY_PAUSE to "Play / Пауза",
         PREV_BTN to "Предыдущий трек",
         NEXT_BTN to "Следующий трек",
         SHUFFLE_BTN to "Перемешать",
         REPEAT_BTN to "Повтор",
-        LYRICS_PILL to "Строчка текста",
+        LYRICS_PILL to "Кнопка текста",
+        LYRICS_CARD to "Живой текст",
         OUTPUT_BTN to "Вывод звука",
         SPEED_BTN to "Скорость",
         EQ_BTN to "Эквалайзер",
         TIMER_BTN to "Таймер сна",
+        QUEUE_BTN to "Очередь",
+        PLAYLIST_BTN to "В плейлист",
+        DOWNLOAD_BTN to "Скачать",
+        AMBIENT_BTN to "Фоновые звуки",
+        CAR_MODE_BTN to "За рулём",
+        RADIO_BTN to "Радио",
         SHARE_BTN to "Поделиться",
-        VISUALIZER_RING to "Кольцо визуализатора"
+        VISUALIZER_RING to "Кольцо визуализатора",
+        VISUALIZER_BAR to "Спектр визуализатора"
     )
 
     val defaultLayouts: Map<String, HudElementLayout> = mapOf(
         VISUALIZER_RING to HudElementLayout(0.5f, 0.27f, 1f, 0.9f, true),
+        VISUALIZER_BAR to HudElementLayout(0.5f, 0.78f, 1f, 0.85f, false),
         ARTWORK to HudElementLayout(0.5f, 0.27f, 1f),
+        VINYL_DISC to HudElementLayout(0.5f, 0.27f, 1f, 1f, false),
         TITLE_ARTIST to HudElementLayout(0.5f, 0.405f, 1f),
         FAVORITE_BTN to HudElementLayout(0.86f, 0.27f, 1f),
         OUTPUT_BTN to HudElementLayout(0.14f, 0.27f, 1f),
         SEEKBAR to HudElementLayout(0.5f, 0.495f, 1f),
+        TIME_PILL to HudElementLayout(0.5f, 0.45f, 1f, 0.92f, false),
+        QUALITY_BADGE to HudElementLayout(0.5f, 0.08f, 1f, 0.92f, false),
         SHUFFLE_BTN to HudElementLayout(0.115f, 0.60f, 1f),
         PREV_BTN to HudElementLayout(0.30f, 0.60f, 1f),
         PLAY_PAUSE to HudElementLayout(0.5f, 0.60f, 1f),
         NEXT_BTN to HudElementLayout(0.70f, 0.60f, 1f),
         REPEAT_BTN to HudElementLayout(0.885f, 0.60f, 1f),
         LYRICS_PILL to HudElementLayout(0.20f, 0.80f, 1f, 1f, false),
+        LYRICS_CARD to HudElementLayout(0.5f, 0.84f, 1f, 0.95f, false),
         EQ_BTN to HudElementLayout(0.35f, 0.88f, 1f, 1f, false),
         SPEED_BTN to HudElementLayout(0.80f, 0.80f, 1f, 1f, false),
         TIMER_BTN to HudElementLayout(0.65f, 0.88f, 1f, 1f, false),
+        QUEUE_BTN to HudElementLayout(0.20f, 0.72f, 1f, 1f, false),
+        PLAYLIST_BTN to HudElementLayout(0.35f, 0.72f, 1f, 1f, false),
+        DOWNLOAD_BTN to HudElementLayout(0.65f, 0.72f, 1f, 1f, false),
+        AMBIENT_BTN to HudElementLayout(0.20f, 0.88f, 1f, 1f, false),
+        CAR_MODE_BTN to HudElementLayout(0.80f, 0.88f, 1f, 1f, false),
+        RADIO_BTN to HudElementLayout(0.80f, 0.72f, 1f, 1f, false),
         SHARE_BTN to HudElementLayout(0.5f, 0.705f, 1f)
     )
 
     val presets: List<HudPreset> = listOf(
         HudPreset("classic", "Классика", emptyMap()),
+        HudPreset(
+            "soundcloud", "SoundCloud",
+            mapOf(
+                VISUALIZER_RING to HudElementLayout(0.5f, 0.25f, 1f, 0.5f, false),
+                VISUALIZER_BAR to HudElementLayout(0.5f, 0.52f, 1.0f, 0.92f, true),
+                ARTWORK to HudElementLayout(0.5f, 0.26f, 1.38f, 1f, true),
+                VINYL_DISC to HudElementLayout(0.5f, 0.26f, 1f, 1f, false),
+                QUALITY_BADGE to HudElementLayout(0.5f, 0.075f, 0.95f, 0.9f, true),
+                TITLE_ARTIST to HudElementLayout(0.5f, 0.435f, 1f, 1f, true),
+                TIME_PILL to HudElementLayout(0.5f, 0.65f, 0.95f, 0.92f, true),
+                SEEKBAR to HudElementLayout(0.5f, 0.595f, 1f, 1f, true),
+                SHUFFLE_BTN to HudElementLayout(0.115f, 0.74f, 0.95f, 0.9f, true),
+                PREV_BTN to HudElementLayout(0.30f, 0.74f, 1f, 1f, true),
+                PLAY_PAUSE to HudElementLayout(0.5f, 0.74f, 1.12f, 1f, true),
+                NEXT_BTN to HudElementLayout(0.70f, 0.74f, 1f, 1f, true),
+                REPEAT_BTN to HudElementLayout(0.885f, 0.74f, 0.95f, 0.9f, true),
+                FAVORITE_BTN to HudElementLayout(0.20f, 0.875f, 1f, 1f, true),
+                QUEUE_BTN to HudElementLayout(0.40f, 0.875f, 1f, 1f, true),
+                PLAYLIST_BTN to HudElementLayout(0.60f, 0.875f, 1f, 1f, true),
+                SHARE_BTN to HudElementLayout(0.80f, 0.875f, 1f, 1f, true),
+                OUTPUT_BTN to HudElementLayout(0.14f, 0.26f, 1f, 0.9f, false),
+                LYRICS_PILL to HudElementLayout(0.20f, 0.80f, 1f, 1f, false),
+                LYRICS_CARD to HudElementLayout(0.5f, 0.92f, 1f, 1f, false),
+                EQ_BTN to HudElementLayout(0.35f, 0.88f, 1f, 1f, false),
+                SPEED_BTN to HudElementLayout(0.80f, 0.80f, 1f, 1f, false),
+                TIMER_BTN to HudElementLayout(0.65f, 0.88f, 1f, 1f, false),
+                DOWNLOAD_BTN to HudElementLayout(0.65f, 0.72f, 1f, 1f, false),
+                AMBIENT_BTN to HudElementLayout(0.20f, 0.88f, 1f, 1f, false),
+                CAR_MODE_BTN to HudElementLayout(0.80f, 0.88f, 1f, 1f, false),
+                RADIO_BTN to HudElementLayout(0.80f, 0.72f, 1f, 1f, false)
+            )
+        ),
         HudPreset(
             "bottom", "Одной рукой снизу",
             mapOf(
