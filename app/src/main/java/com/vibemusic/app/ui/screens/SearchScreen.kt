@@ -349,7 +349,7 @@ fun SearchScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(
                                         onClick = { onPlayDiscoveryAll(discoveryTracks, false) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(screenStyle.accentTextHex)),
                                         shape = RoundedCornerShape(18.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
@@ -359,7 +359,7 @@ fun SearchScreen(
                                     }
                                     OutlinedButton(
                                         onClick = { onPlayDiscoveryAll(discoveryTracks, true) },
-                                        shape = RoundedCornerShape(18.dp),
+                                        shape = RoundedCornerShape(screenStyle.cardCornerRadiusDp.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Icon(Icons.Default.Shuffle, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
