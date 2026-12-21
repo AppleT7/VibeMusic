@@ -137,7 +137,6 @@ fun ScreenLayoutStudioSection(onApplyStylePreset: (AppStylePreset) -> Unit = {})
                             LayoutNavigationStyle.ICONS_ONLY -> "Только иконки"
                             LayoutNavigationStyle.PILL -> "Плашка"
                             LayoutNavigationStyle.FLOATING -> "Плавающая"
-                            LayoutNavigationStyle.RAIL -> "Боковая"
                         }) }
                     )
                 }
