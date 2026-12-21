@@ -1254,11 +1254,8 @@ fun HomeScreen(
 
 
                 }
-            )
-            layoutConfig.orderedSections(LayoutScreen.HOME).forEach { sectionId ->
-                homeSectionRenderers[sectionId]?.invoke(this)
-            }
-
+                },
+                "charts" to {
             // Flagship Charts Section (or Community Uploaded Tracks)
             if (prefs.homeShowCharts && layoutConfig.isSectionVisible("charts") && (isOnline || chartPlatform == ChartPlatform.COMMUNITY)) {
                 item {
@@ -1867,6 +1864,13 @@ fun HomeScreen(
                 }
                 }
             }
+                }
+            )
+            layoutConfig.orderedSections(LayoutScreen.HOME).forEach { sectionId ->
+                homeSectionRenderers[sectionId]?.invoke(this)
+            }
+
+
         }
 
         val selectedMix = inspectedMix
