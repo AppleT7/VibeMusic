@@ -460,6 +460,18 @@ fun NowPlayingSheet(
                     barsState = hudBarsState,
                     modifier = Modifier.fillMaxSize()
                 )
+                if (studioVisConfig.mode != VisualizerStudioMode.OFF &&
+                    studioVisConfig.placement == VisualizerPlacement.FULL_BACKGROUND
+                ) {
+                    VisualizerStudioCanvas(
+                        config = studioVisConfig,
+                        barsState = hudBarsState,
+                        accentColor = SpotifyGreen,
+                        coverColor = tertiaryColor,
+                        isPlaying = state.isPlaying,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
 
             AnimatedVisibility(
@@ -677,6 +689,21 @@ fun NowPlayingSheet(
                                             .then(swipeDownDismissModifier),
                                         contentAlignment = Alignment.Center
                                     ) {
+                                        if (studioVisConfig.mode != VisualizerStudioMode.OFF &&
+                                            studioVisConfig.placement == VisualizerPlacement.BEHIND_COVER
+                                        ) {
+                                            VisualizerStudioCanvas(
+                                                config = studioVisConfig,
+                                                barsState = hudBarsState,
+                                                accentColor = SpotifyGreen,
+                                                coverColor = tertiaryColor,
+                                                isPlaying = state.isPlaying,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(studioVisConfig.heightDp.dp)
+                                                    .align(Alignment.Center)
+                                            )
+                                        }
                                         Box(
                                             modifier = Modifier
                                                 .sizeIn(maxWidth = coverMaxSize, maxHeight = coverMaxSize)
@@ -713,12 +740,15 @@ fun NowPlayingSheet(
                                                 },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            val isRing = studioVisConfig.mode == VisualizerStudioMode.RING ||
+                                            val isRing = studioVisConfig.mode != VisualizerStudioMode.OFF &&
+                                                (studioVisConfig.placement == VisualizerPlacement.AROUND_COVER ||
+                                                    studioVisConfig.mode == VisualizerStudioMode.RING) ||
                                                 (studioVisConfig.mode == VisualizerStudioMode.OFF && prefs.visualizerStyle == VisualizerStyle.RING)
                                             val coverSquareRadius = if (prefs.playerLayout == PlayerLayoutStyle.FULLSCREEN) 22.dp else 18.dp
                                             if (isRing) {
-                                                val ringConfig = if (studioVisConfig.mode == VisualizerStudioMode.RING) {
-                                                    studioVisConfig
+                                                val ringConfig = if (studioVisConfig.mode != VisualizerStudioMode.OFF) {
+                                                    if (studioVisConfig.placement == VisualizerPlacement.AROUND_COVER) studioVisConfig
+                                                    else studioVisConfig.copy(mode = VisualizerStudioMode.RING)
                                                 } else {
                                                     VisualizerStudioConfig(mode = VisualizerStudioMode.RING)
                                                 }
@@ -801,9 +831,10 @@ fun NowPlayingSheet(
                 @Composable
                 fun BottomPlayerControls(compact: Boolean = false) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        // Live Audio Visualizer (draw-phase isolated, all 8 Studio modes)
+                        // Live Audio Visualizer (draw-phase isolated, full Studio 2.0 height & effects)
                         if (prefs.nowPlayingVisualMode == NowPlayingVisualMode.COVER &&
                             studioVisConfig.mode != VisualizerStudioMode.OFF &&
+                            studioVisConfig.placement == VisualizerPlacement.BELOW_COVER &&
                             studioVisConfig.mode != VisualizerStudioMode.RING
                         ) {
                             VisualizerStudioCanvas(
@@ -814,11 +845,12 @@ fun NowPlayingSheet(
                                 isPlaying = state.isPlaying,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(if (compact) 30.dp else 44.dp)
-                                    .padding(bottom = 6.dp)
+                                    .height(studioVisConfig.heightDp.coerceIn(36, if (compact) 96 else 180).dp)
+                                    .padding(bottom = 8.dp)
                             )
                         } else if (!compact &&
                             prefs.nowPlayingVisualMode == NowPlayingVisualMode.COVER &&
+                            studioVisConfig.mode == VisualizerStudioMode.OFF &&
                             (prefs.visualizerStyle == VisualizerStyle.BARS || prefs.visualizerStyle == VisualizerStyle.WAVE)
                         ) {
                             LiveVisualizerStrip(

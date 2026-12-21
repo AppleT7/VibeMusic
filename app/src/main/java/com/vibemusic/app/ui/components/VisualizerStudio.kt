@@ -15,9 +15,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -29,10 +32,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -68,6 +74,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.vibemusic.app.data.prefs.VisualizerStyle
 import com.vibemusic.app.ui.theme.SpotifyCard
 import com.vibemusic.app.ui.theme.SpotifyTextPrimary
@@ -75,10 +83,12 @@ import com.vibemusic.app.ui.theme.SpotifyTextSecondary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
 import java.util.UUID
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -98,30 +108,50 @@ enum class VisualizerColorMode(val label: String) {
     COVER("Обложка"),
     GRADIENT("Градиент"),
     WHITE("Белый"),
-    CUSTOM("Свой цвет")
+    CUSTOM("Свой цвет"),
+    RAINBOW("Радуга")
+}
+
+enum class VisualizerPlacement(val label: String) {
+    BELOW_COVER("Под обложкой"),
+    BEHIND_COVER("За обложкой"),
+    FULL_BACKGROUND("На весь фон"),
+    AROUND_COVER("Вокруг обложки")
 }
 
 data class VisualizerStudioConfig(
     val mode: VisualizerStudioMode = VisualizerStudioMode.SOUNDCLOUD_WAVE,
-    val barCount: Int = 36,
-    val sensitivity: Float = 1.2f,
+    val barCount: Int = 40,
+    val sensitivity: Float = 1.35f,
     val smoothing: Float = 0.55f,
     val thicknessDp: Float = 3.2f,
     val cornerRadiusDp: Float = 3.0f,
-    val opacity: Float = 0.92f,
-    val bassBoost: Float = 0.8f,
+    val opacity: Float = 0.94f,
+    val bassBoost: Float = 1.0f,
     val colorMode: VisualizerColorMode = VisualizerColorMode.ACCENT,
     val primaryHex: Long = 0xFF1ED760,
-    val secondaryHex: Long = 0xFF38BDF8
+    val secondaryHex: Long = 0xFF38BDF8,
+    // Studio 2.0 customization controls (all default-valued for source compatibility)
+    val placement: VisualizerPlacement = VisualizerPlacement.BELOW_COVER,
+    val heightDp: Int = 84,
+    val glowIntensity: Float = 0.65f,
+    val barGapDp: Float = 2.4f,
+    val mirrorReflection: Boolean = true,
+    val symmetric: Boolean = false,
+    val peakCaps: Boolean = true,
+    val autoGain: Boolean = true
 ) {
     fun clamped(): VisualizerStudioConfig = copy(
         barCount = barCount.coerceIn(12, 64),
-        sensitivity = sensitivity.takeIf { it.isFinite() }?.coerceIn(0.4f, 2.5f) ?: 1.2f,
+        sensitivity = sensitivity.takeIf { it.isFinite() }?.coerceIn(0.4f, 2.5f) ?: 1.35f,
         smoothing = smoothing.takeIf { it.isFinite() }?.coerceIn(0.0f, 0.92f) ?: 0.55f,
         thicknessDp = thicknessDp.takeIf { it.isFinite() }?.coerceIn(1.5f, 8.0f) ?: 3.2f,
         cornerRadiusDp = cornerRadiusDp.takeIf { it.isFinite() }?.coerceIn(0.0f, 10.0f) ?: 3.0f,
-        opacity = opacity.takeIf { it.isFinite() }?.coerceIn(0.18f, 1.0f) ?: 0.92f,
-        bassBoost = bassBoost.takeIf { it.isFinite() }?.coerceIn(0.0f, 2.0f) ?: 0.8f
+        opacity = opacity.takeIf { it.isFinite() }?.coerceIn(0.18f, 1.0f) ?: 0.94f,
+        bassBoost = bassBoost.takeIf { it.isFinite() }?.coerceIn(0.0f, 2.0f) ?: 1.0f,
+        heightDp = heightDp.coerceIn(36, 220),
+        glowIntensity = glowIntensity.takeIf { it.isFinite() }?.coerceIn(0.0f, 1.0f) ?: 0.65f,
+        barGapDp = barGapDp.takeIf { it.isFinite() }?.coerceIn(0.0f, 8.0f) ?: 2.4f
     )
 
     fun toLegacyStyle(): VisualizerStyle = when (mode) {
@@ -138,18 +168,26 @@ data class VisualizerStudioConfig(
     fun encode(): String {
         val c = clamped()
         return listOf(
-            "vs1",
+            "vs2",
             c.mode.name,
             c.barCount.toString(),
-            "%.3f".format(java.util.Locale.US, c.sensitivity),
-            "%.3f".format(java.util.Locale.US, c.smoothing),
-            "%.3f".format(java.util.Locale.US, c.thicknessDp),
-            "%.3f".format(java.util.Locale.US, c.cornerRadiusDp),
-            "%.3f".format(java.util.Locale.US, c.opacity),
-            "%.3f".format(java.util.Locale.US, c.bassBoost),
+            "%.3f".format(Locale.US, c.sensitivity),
+            "%.3f".format(Locale.US, c.smoothing),
+            "%.3f".format(Locale.US, c.thicknessDp),
+            "%.3f".format(Locale.US, c.cornerRadiusDp),
+            "%.3f".format(Locale.US, c.opacity),
+            "%.3f".format(Locale.US, c.bassBoost),
             c.colorMode.name,
             c.primaryHex.toString(16),
-            c.secondaryHex.toString(16)
+            c.secondaryHex.toString(16),
+            c.placement.name,
+            c.heightDp.toString(),
+            "%.3f".format(Locale.US, c.glowIntensity),
+            "%.3f".format(Locale.US, c.barGapDp),
+            if (c.mirrorReflection) "1" else "0",
+            if (c.symmetric) "1" else "0",
+            if (c.peakCaps) "1" else "0",
+            if (c.autoGain) "1" else "0"
         ).joinToString("|")
     }
 
@@ -157,29 +195,42 @@ data class VisualizerStudioConfig(
         fun decode(raw: String?): VisualizerStudioConfig? {
             if (raw.isNullOrBlank()) return null
             val parts = raw.split("|")
-            if (parts.size < 12 || parts[0] != "vs1") return null
+            if (parts.size < 12) return null
+            val ver = parts[0]
+            if (ver != "vs1" && ver != "vs2") return null
             val mode = runCatching { VisualizerStudioMode.valueOf(parts[1]) }.getOrNull() ?: return null
             val colorMode = runCatching { VisualizerColorMode.valueOf(parts[9]) }.getOrDefault(VisualizerColorMode.ACCENT)
+            val placement = if (ver == "vs2" && parts.size >= 13) {
+                runCatching { VisualizerPlacement.valueOf(parts[12]) }.getOrDefault(VisualizerPlacement.BELOW_COVER)
+            } else VisualizerPlacement.BELOW_COVER
             return VisualizerStudioConfig(
                 mode = mode,
-                barCount = parts[2].toIntOrNull() ?: 36,
-                sensitivity = parts[3].toFloatOrNull() ?: 1.2f,
+                barCount = parts[2].toIntOrNull() ?: 40,
+                sensitivity = parts[3].toFloatOrNull() ?: 1.35f,
                 smoothing = parts[4].toFloatOrNull() ?: 0.55f,
                 thicknessDp = parts[5].toFloatOrNull() ?: 3.2f,
                 cornerRadiusDp = parts[6].toFloatOrNull() ?: 3.0f,
-                opacity = parts[7].toFloatOrNull() ?: 0.92f,
-                bassBoost = parts[8].toFloatOrNull() ?: 0.8f,
+                opacity = parts[7].toFloatOrNull() ?: 0.94f,
+                bassBoost = parts[8].toFloatOrNull() ?: 1.0f,
                 colorMode = colorMode,
                 primaryHex = parts[10].toLongOrNull(16) ?: 0xFF1ED760,
-                secondaryHex = parts[11].toLongOrNull(16) ?: 0xFF38BDF8
+                secondaryHex = parts[11].toLongOrNull(16) ?: 0xFF38BDF8,
+                placement = placement,
+                heightDp = if (ver == "vs2" && parts.size >= 14) parts[13].toIntOrNull() ?: 84 else 84,
+                glowIntensity = if (ver == "vs2" && parts.size >= 15) parts[14].toFloatOrNull() ?: 0.65f else 0.65f,
+                barGapDp = if (ver == "vs2" && parts.size >= 16) parts[15].toFloatOrNull() ?: 2.4f else 2.4f,
+                mirrorReflection = if (ver == "vs2" && parts.size >= 17) parts[16] == "1" else true,
+                symmetric = if (ver == "vs2" && parts.size >= 18) parts[17] == "1" else false,
+                peakCaps = if (ver == "vs2" && parts.size >= 19) parts[18] == "1" else true,
+                autoGain = if (ver == "vs2" && parts.size >= 20) parts[19] == "1" else true
             ).clamped()
         }
 
         fun fromLegacy(style: VisualizerStyle): VisualizerStudioConfig = when (style) {
             VisualizerStyle.OFF -> VisualizerStudioConfig(mode = VisualizerStudioMode.OFF)
-            VisualizerStyle.BARS -> VisualizerStudioConfig(mode = VisualizerStudioMode.BARS, barCount = 32)
-            VisualizerStyle.WAVE -> VisualizerStudioConfig(mode = VisualizerStudioMode.SMOOTH_WAVE, barCount = 40)
-            VisualizerStyle.RING -> VisualizerStudioConfig(mode = VisualizerStudioMode.RING, barCount = 36)
+            VisualizerStyle.BARS -> VisualizerStudioConfig(mode = VisualizerStudioMode.BARS, barCount = 36, heightDp = 88)
+            VisualizerStyle.WAVE -> VisualizerStudioConfig(mode = VisualizerStudioMode.SMOOTH_WAVE, barCount = 44, heightDp = 88)
+            VisualizerStyle.RING -> VisualizerStudioConfig(mode = VisualizerStudioMode.RING, placement = VisualizerPlacement.AROUND_COVER, barCount = 40)
         }
     }
 }
@@ -204,16 +255,24 @@ object VisualizerStudioPresets {
             name = "VibeMusic",
             config = VisualizerStudioConfig(
                 mode = VisualizerStudioMode.MIRRORED_BARS,
-                barCount = 36,
-                sensitivity = 1.3f,
+                barCount = 40,
+                sensitivity = 1.4f,
                 smoothing = 0.55f,
-                thicknessDp = 3.2f,
+                thicknessDp = 3.6f,
                 cornerRadiusDp = 4.0f,
-                opacity = 0.94f,
-                bassBoost = 1.0f,
+                opacity = 0.96f,
+                bassBoost = 1.15f,
                 colorMode = VisualizerColorMode.GRADIENT,
                 primaryHex = 0xFF1ED760,
-                secondaryHex = 0xFF38BDF8
+                secondaryHex = 0xFF38BDF8,
+                placement = VisualizerPlacement.BELOW_COVER,
+                heightDp = 96,
+                glowIntensity = 0.78f,
+                barGapDp = 2.4f,
+                mirrorReflection = false,
+                symmetric = true,
+                peakCaps = true,
+                autoGain = true
             ),
             isBuiltIn = true
         ),
@@ -222,16 +281,24 @@ object VisualizerStudioPresets {
             name = "SoundCloud",
             config = VisualizerStudioConfig(
                 mode = VisualizerStudioMode.SOUNDCLOUD_WAVE,
-                barCount = 48,
-                sensitivity = 1.35f,
+                barCount = 56,
+                sensitivity = 1.4f,
                 smoothing = 0.45f,
-                thicknessDp = 2.6f,
+                thicknessDp = 2.8f,
                 cornerRadiusDp = 2.0f,
-                opacity = 0.95f,
-                bassBoost = 1.0f,
+                opacity = 0.96f,
+                bassBoost = 1.05f,
                 colorMode = VisualizerColorMode.CUSTOM,
                 primaryHex = 0xFFFF5500,
-                secondaryHex = 0xFFFF9A3C
+                secondaryHex = 0xFFFF9A3C,
+                placement = VisualizerPlacement.BELOW_COVER,
+                heightDp = 88,
+                glowIntensity = 0.62f,
+                barGapDp = 1.8f,
+                mirrorReflection = true,
+                symmetric = false,
+                peakCaps = true,
+                autoGain = true
             ),
             isBuiltIn = true
         ),
@@ -240,16 +307,24 @@ object VisualizerStudioPresets {
             name = "Spotify",
             config = VisualizerStudioConfig(
                 mode = VisualizerStudioMode.BARS,
-                barCount = 32,
-                sensitivity = 1.25f,
-                smoothing = 0.55f,
-                thicknessDp = 3.4f,
-                cornerRadiusDp = 3.0f,
-                opacity = 0.94f,
-                bassBoost = 0.95f,
+                barCount = 36,
+                sensitivity = 1.35f,
+                smoothing = 0.52f,
+                thicknessDp = 4.0f,
+                cornerRadiusDp = 3.5f,
+                opacity = 0.96f,
+                bassBoost = 1.1f,
                 colorMode = VisualizerColorMode.CUSTOM,
                 primaryHex = 0xFF1DB954,
-                secondaryHex = 0xFF1ED760
+                secondaryHex = 0xFF1ED760,
+                placement = VisualizerPlacement.BELOW_COVER,
+                heightDp = 92,
+                glowIntensity = 0.72f,
+                barGapDp = 2.6f,
+                mirrorReflection = true,
+                symmetric = true,
+                peakCaps = true,
+                autoGain = true
             ),
             isBuiltIn = true
         ),
@@ -258,16 +333,24 @@ object VisualizerStudioPresets {
             name = "Яндекс Музыка",
             config = VisualizerStudioConfig(
                 mode = VisualizerStudioMode.GLOW_PULSE,
-                barCount = 28,
-                sensitivity = 1.45f,
+                barCount = 32,
+                sensitivity = 1.55f,
                 smoothing = 0.60f,
-                thicknessDp = 3.8f,
+                thicknessDp = 4.0f,
                 cornerRadiusDp = 6.0f,
                 opacity = 0.92f,
-                bassBoost = 1.4f,
+                bassBoost = 1.5f,
                 colorMode = VisualizerColorMode.GRADIENT,
                 primaryHex = 0xFFFFCC00,
-                secondaryHex = 0xFFFF7A00
+                secondaryHex = 0xFFFF6A00,
+                placement = VisualizerPlacement.BEHIND_COVER,
+                heightDp = 160,
+                glowIntensity = 0.90f,
+                barGapDp = 2.0f,
+                mirrorReflection = false,
+                symmetric = true,
+                peakCaps = false,
+                autoGain = true
             ),
             isBuiltIn = true
         ),
@@ -276,16 +359,24 @@ object VisualizerStudioPresets {
             name = "Apple Music",
             config = VisualizerStudioConfig(
                 mode = VisualizerStudioMode.SMOOTH_WAVE,
-                barCount = 44,
-                sensitivity = 1.3f,
+                barCount = 48,
+                sensitivity = 1.4f,
                 smoothing = 0.68f,
-                thicknessDp = 3.0f,
+                thicknessDp = 3.4f,
                 cornerRadiusDp = 3.0f,
                 opacity = 0.95f,
-                bassBoost = 0.85f,
+                bassBoost = 0.95f,
                 colorMode = VisualizerColorMode.GRADIENT,
                 primaryHex = 0xFFFA243C,
-                secondaryHex = 0xFFFF6B81
+                secondaryHex = 0xFFFF6B81,
+                placement = VisualizerPlacement.BELOW_COVER,
+                heightDp = 92,
+                glowIntensity = 0.75f,
+                barGapDp = 1.6f,
+                mirrorReflection = true,
+                symmetric = true,
+                peakCaps = false,
+                autoGain = true
             ),
             isBuiltIn = true
         ),
@@ -294,16 +385,48 @@ object VisualizerStudioPresets {
             name = "Deezer",
             config = VisualizerStudioConfig(
                 mode = VisualizerStudioMode.BARS,
-                barCount = 40,
-                sensitivity = 1.35f,
-                smoothing = 0.52f,
-                thicknessDp = 2.8f,
+                barCount = 44,
+                sensitivity = 1.45f,
+                smoothing = 0.50f,
+                thicknessDp = 3.2f,
                 cornerRadiusDp = 3.0f,
-                opacity = 0.94f,
-                bassBoost = 1.05f,
+                opacity = 0.96f,
+                bassBoost = 1.2f,
                 colorMode = VisualizerColorMode.GRADIENT,
                 primaryHex = 0xFFA238FF,
-                secondaryHex = 0xFFEC4899
+                secondaryHex = 0xFFEC4899,
+                placement = VisualizerPlacement.BELOW_COVER,
+                heightDp = 96,
+                glowIntensity = 0.85f,
+                barGapDp = 2.2f,
+                mirrorReflection = true,
+                symmetric = false,
+                peakCaps = true,
+                autoGain = true
+            ),
+            isBuiltIn = true
+        ),
+        VisualizerStudioPreset(
+            id = "bi_club_bg",
+            name = "Клуб / Фон",
+            config = VisualizerStudioConfig(
+                mode = VisualizerStudioMode.MIRRORED_BARS,
+                barCount = 48,
+                sensitivity = 1.6f,
+                smoothing = 0.48f,
+                thicknessDp = 4.2f,
+                cornerRadiusDp = 4.0f,
+                opacity = 0.55f,
+                bassBoost = 1.45f,
+                colorMode = VisualizerColorMode.RAINBOW,
+                placement = VisualizerPlacement.FULL_BACKGROUND,
+                heightDp = 180,
+                glowIntensity = 0.95f,
+                barGapDp = 2.8f,
+                mirrorReflection = false,
+                symmetric = true,
+                peakCaps = true,
+                autoGain = true
             ),
             isBuiltIn = true
         ),
@@ -312,16 +435,22 @@ object VisualizerStudioPresets {
             name = "Зеркало",
             config = VisualizerStudioConfig(
                 mode = VisualizerStudioMode.MIRRORED_BARS,
-                barCount = 36,
-                sensitivity = 1.3f,
+                barCount = 40,
+                sensitivity = 1.4f,
                 smoothing = 0.55f,
-                thicknessDp = 3.4f,
+                thicknessDp = 3.6f,
                 cornerRadiusDp = 4.0f,
-                opacity = 0.94f,
-                bassBoost = 1.1f,
+                opacity = 0.95f,
+                bassBoost = 1.2f,
                 colorMode = VisualizerColorMode.GRADIENT,
                 primaryHex = 0xFF1ED760,
-                secondaryHex = 0xFF38BDF8
+                secondaryHex = 0xFF38BDF8,
+                placement = VisualizerPlacement.BELOW_COVER,
+                heightDp = 100,
+                glowIntensity = 0.80f,
+                symmetric = true,
+                peakCaps = true,
+                autoGain = true
             ),
             isBuiltIn = true
         ),
@@ -330,16 +459,22 @@ object VisualizerStudioPresets {
             name = "Неон",
             config = VisualizerStudioConfig(
                 mode = VisualizerStudioMode.SMOOTH_WAVE,
-                barCount = 44,
-                sensitivity = 1.4f,
-                smoothing = 0.65f,
-                thicknessDp = 3.0f,
+                barCount = 48,
+                sensitivity = 1.5f,
+                smoothing = 0.62f,
+                thicknessDp = 3.6f,
                 cornerRadiusDp = 3.0f,
-                opacity = 0.96f,
-                bassBoost = 0.9f,
+                opacity = 0.97f,
+                bassBoost = 1.0f,
                 colorMode = VisualizerColorMode.GRADIENT,
                 primaryHex = 0xFFA238FF,
-                secondaryHex = 0xFFEC4899
+                secondaryHex = 0xFF38BDF8,
+                placement = VisualizerPlacement.BELOW_COVER,
+                heightDp = 104,
+                glowIntensity = 0.92f,
+                mirrorReflection = true,
+                symmetric = false,
+                autoGain = true
             ),
             isBuiltIn = true
         ),
@@ -348,14 +483,20 @@ object VisualizerStudioPresets {
             name = "Кольцо",
             config = VisualizerStudioConfig(
                 mode = VisualizerStudioMode.RING,
-                barCount = 36,
-                sensitivity = 1.25f,
-                smoothing = 0.55f,
-                thicknessDp = 2.8f,
+                barCount = 44,
+                sensitivity = 1.4f,
+                smoothing = 0.52f,
+                thicknessDp = 3.2f,
                 cornerRadiusDp = 3.0f,
-                opacity = 0.92f,
-                bassBoost = 1.0f,
-                colorMode = VisualizerColorMode.ACCENT
+                opacity = 0.96f,
+                bassBoost = 1.2f,
+                colorMode = VisualizerColorMode.GRADIENT,
+                primaryHex = 0xFF1ED760,
+                secondaryHex = 0xFF38BDF8,
+                placement = VisualizerPlacement.AROUND_COVER,
+                heightDp = 120,
+                glowIntensity = 0.85f,
+                autoGain = true
             ),
             isBuiltIn = true
         ),
@@ -365,13 +506,17 @@ object VisualizerStudioPresets {
             config = VisualizerStudioConfig(
                 mode = VisualizerStudioMode.GLOW_PULSE,
                 barCount = 24,
-                sensitivity = 1.55f,
-                smoothing = 0.62f,
-                thicknessDp = 4.0f,
+                sensitivity = 1.65f,
+                smoothing = 0.60f,
+                thicknessDp = 4.2f,
                 cornerRadiusDp = 6.0f,
-                opacity = 0.85f,
-                bassBoost = 1.6f,
-                colorMode = VisualizerColorMode.COVER
+                opacity = 0.88f,
+                bassBoost = 1.7f,
+                colorMode = VisualizerColorMode.COVER,
+                placement = VisualizerPlacement.BEHIND_COVER,
+                heightDp = 160,
+                glowIntensity = 0.95f,
+                autoGain = true
             ),
             isBuiltIn = true
         ),
@@ -381,13 +526,18 @@ object VisualizerStudioPresets {
             config = VisualizerStudioConfig(
                 mode = VisualizerStudioMode.DOTS,
                 barCount = 32,
-                sensitivity = 1.2f,
+                sensitivity = 1.35f,
                 smoothing = 0.5f,
-                thicknessDp = 4.2f,
+                thicknessDp = 4.8f,
                 cornerRadiusDp = 8.0f,
-                opacity = 0.92f,
-                bassBoost = 0.7f,
-                colorMode = VisualizerColorMode.WHITE
+                opacity = 0.95f,
+                bassBoost = 0.85f,
+                colorMode = VisualizerColorMode.WHITE,
+                placement = VisualizerPlacement.BELOW_COVER,
+                heightDp = 84,
+                glowIntensity = 0.80f,
+                mirrorReflection = true,
+                autoGain = true
             ),
             isBuiltIn = true
         )
@@ -532,7 +682,18 @@ object VisualizerStudioStore {
     }
 }
 
-/** Shared draw-phase visualizer supporting all 8 studio modes. */
+private class VisualizerDynamics {
+    val smooth = FloatArray(64) { 0.08f }
+    val peaks = FloatArray(64) { 0.10f }
+    var rollingPeak = 0.35f
+}
+
+private fun rainbowColor(fraction: Float, phase: Float, alpha: Float): Color {
+    val hue = (((fraction * 360f) + (phase / (2.0 * PI).toFloat()) * 360f) % 360f + 360f) % 360f
+    return Color.hsv(hue = hue, saturation = 0.88f, value = 1.0f, alpha = alpha)
+}
+
+/** Studio-Grade draw-phase visualizer supporting all 8 modes, neon glow, auto-gain, symmetry, mirror reflection, peak caps & rainbow. */
 @Composable
 fun VisualizerStudioCanvas(
     config: VisualizerStudioConfig,
@@ -543,124 +704,230 @@ fun VisualizerStudioCanvas(
     isPlaying: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    val dynamics = remember { VisualizerDynamics() }
     val shouldAnimate = previewAnimate || isPlaying
     val transition = if (shouldAnimate) rememberInfiniteTransition(label = "visPreview") else null
     val animPhase = transition?.animateFloat(
         initialValue = 0f,
         targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart),
         label = "visPreviewPhase"
     )
 
     Canvas(modifier = modifier) {
         if (config.mode == VisualizerStudioMode.OFF) return@Canvas
         val raw = barsState.value
-        val rawHasSignal = raw.isNotEmpty() && raw.any { it > 0.08f }
+        val rawHasSignal = raw.isNotEmpty() && raw.any { it > 0.07f }
         val count = config.barCount.coerceIn(12, 64)
         val phase = animPhase?.value ?: 0f
+        val alpha = config.opacity.coerceIn(0.18f, 1f)
+        val glow = config.glowIntensity.coerceIn(0f, 1f)
+        val smoothFactor = config.smoothing.coerceIn(0f, 0.92f)
 
         val baseColor = when (config.colorMode) {
             VisualizerColorMode.ACCENT -> accentColor
             VisualizerColorMode.COVER -> coverColor
             VisualizerColorMode.GRADIENT, VisualizerColorMode.CUSTOM -> Color(config.primaryHex)
             VisualizerColorMode.WHITE -> Color.White
+            VisualizerColorMode.RAINBOW -> rainbowColor(0.0f, phase, alpha)
         }
         val secondColor = when (config.colorMode) {
             VisualizerColorMode.GRADIENT -> Color(config.secondaryHex)
             VisualizerColorMode.COVER -> accentColor
-            VisualizerColorMode.CUSTOM -> Color(config.primaryHex).copy(alpha = (config.opacity * 0.45f).coerceIn(0.15f, 1f))
-            else -> baseColor.copy(alpha = (config.opacity * 0.45f).coerceIn(0.15f, 1f))
+            VisualizerColorMode.RAINBOW -> rainbowColor(0.45f, phase, alpha)
+            VisualizerColorMode.CUSTOM -> Color(config.primaryHex).copy(alpha = (alpha * 0.45f).coerceIn(0.15f, 1f))
+            else -> baseColor.copy(alpha = (alpha * 0.45f).coerceIn(0.15f, 1f))
         }
-        val alpha = config.opacity.coerceIn(0.18f, 1f)
+
+        fun colorForBar(i: Int, barAlpha: Float = alpha): Color = when (config.colorMode) {
+            VisualizerColorMode.RAINBOW -> rainbowColor(i.toFloat() / count.coerceAtLeast(1), phase, barAlpha)
+            VisualizerColorMode.GRADIENT -> {
+                val t = i.toFloat() / (count - 1).coerceAtLeast(1)
+                Color(
+                    red = baseColor.red + (secondColor.red - baseColor.red) * t,
+                    green = baseColor.green + (secondColor.green - baseColor.green) * t,
+                    blue = baseColor.blue + (secondColor.blue - baseColor.blue) * t,
+                    alpha = barAlpha
+                )
+            }
+            else -> baseColor.copy(alpha = barAlpha)
+        }
+
+        // Dynamic auto-gain makes quiet streams hit like studio previews
+        var frameMax = 0.08f
+        if (rawHasSignal) {
+            for (v in raw) if (v > frameMax) frameMax = v
+            dynamics.rollingPeak = if (frameMax > dynamics.rollingPeak) {
+                dynamics.rollingPeak * 0.65f + frameMax * 0.35f
+            } else {
+                max(0.22f, dynamics.rollingPeak * 0.992f)
+            }
+        }
+        val gainBoost = if (config.autoGain && rawHasSignal) {
+            (0.92f / dynamics.rollingPeak.coerceAtLeast(0.22f)).coerceIn(0.8f, 3.2f)
+        } else 1f
 
         val amps = FloatArray(count) { i ->
+            val mappedIdx = if (config.symmetric) {
+                val half = (count - 1) / 2f
+                (abs(i - half) / half.coerceAtLeast(1f) * (raw.size - 1).coerceAtLeast(1)).roundToInt()
+            } else {
+                (i.toFloat() / count * raw.size).toInt()
+            }.coerceIn(0, (raw.size - 1).coerceAtLeast(0))
+
             val src = when {
                 previewAnimate || (isPlaying && !rawHasSignal) -> {
-                    val t = i.toFloat() / count
-                    0.22f + 0.58f * abs(sin(t * PI * 3.0 + phase)).toFloat() * (0.65f + 0.35f * cos(t * PI * 5.0 - phase * 1.4f).toFloat())
+                    val t = if (config.symmetric) abs(i - (count - 1) / 2f) / (count / 2f).coerceAtLeast(1f) else i.toFloat() / count
+                    val envelope = 0.28f + 0.68f * abs(sin(t * PI * 3.0 + phase)).toFloat() *
+                        (0.68f + 0.32f * cos(t * PI * 5.0 - phase * 1.4f).toFloat())
+                    envelope
                 }
-                !isPlaying && !rawHasSignal -> 0.10f
-                else -> {
-                    val mapped = (i.toFloat() / count * raw.size).toInt().coerceIn(0, raw.lastIndex)
-                    raw[mapped]
-                }
+                !isPlaying && !rawHasSignal -> 0.08f
+                else -> raw[mappedIdx] * gainBoost
             }
-            val isBass = i < (count * 0.22f).coerceAtLeast(2f)
-            val bassFactor = if (isBass) (1f + config.bassBoost * 0.35f) else 1f
-            (src * config.sensitivity * bassFactor).coerceIn(0.05f, 1f)
+
+            val isBass = if (config.symmetric) {
+                abs(i - (count - 1) / 2f) < count * 0.16f
+            } else {
+                i < (count * 0.22f).coerceAtLeast(2f)
+            }
+            val bassFactor = if (isBass) (1f + config.bassBoost * 0.38f) else 1f
+            val target = (src * config.sensitivity * bassFactor).coerceIn(0.06f, 1.0f)
+
+            val prev = dynamics.smooth[i]
+            val next = if (target > prev) {
+                prev * (smoothFactor * 0.35f) + target * (1f - smoothFactor * 0.35f)
+            } else {
+                prev * (0.35f + smoothFactor * 0.56f) + target * (1f - (0.35f + smoothFactor * 0.56f))
+            }
+            dynamics.smooth[i] = next
+            val peakPrev = dynamics.peaks[i]
+            dynamics.peaks[i] = if (next >= peakPrev) next else max(next, peakPrev - 0.014f)
+            next
         }
 
         val thickness = config.thicknessDp.dp.toPx()
+        val gap = config.barGapDp.dp.toPx()
         val radius = CornerRadius(config.cornerRadiusDp.dp.toPx(), config.cornerRadiusDp.dp.toPx())
 
         when (config.mode) {
             VisualizerStudioMode.OFF -> Unit
             VisualizerStudioMode.BARS -> {
-                val step = size.width / count
-                val barW = (step * 0.65f).coerceAtMost(thickness * 2.2f).coerceAtLeast(2f)
-                val brush = Brush.verticalGradient(listOf(baseColor.copy(alpha = alpha), secondColor.copy(alpha = alpha * 0.55f)))
+                val baseLine = if (config.mirrorReflection) size.height * 0.72f else size.height
+                val reflSpace = size.height - baseLine
+                val slotW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
+                val barW = slotW.coerceAtMost(thickness * 2.8f).coerceAtLeast(2f)
+                val startX = (size.width - (count * barW + gap * (count - 1))) / 2f
                 for (i in 0 until count) {
-                    val h = (size.height * amps[i]).coerceAtLeast(3.dp.toPx())
+                    val x = startX + i * (barW + gap)
+                    val h = (baseLine * amps[i] * 0.94f).coerceAtLeast(4.dp.toPx())
+                    val c = colorForBar(i, alpha)
+                    if (glow > 0.05f) {
+                        val pad = (2.5f + glow * 5f).dp.toPx()
+                        drawRoundRect(
+                            color = c.copy(alpha = alpha * glow * 0.28f),
+                            topLeft = Offset(x - pad * 0.5f, baseLine - h - pad * 0.35f),
+                            size = Size(barW + pad, h + pad * 0.5f),
+                            cornerRadius = radius
+                        )
+                    }
                     drawRoundRect(
-                        brush = brush,
-                        topLeft = Offset(i * step + (step - barW) / 2f, size.height - h),
+                        brush = Brush.verticalGradient(listOf(c, c.copy(alpha = alpha * 0.45f)), startY = baseLine - h, endY = baseLine),
+                        topLeft = Offset(x, baseLine - h),
                         size = Size(barW, h),
                         cornerRadius = radius
                     )
+                    if (config.peakCaps) {
+                        val peakY = (baseLine - baseLine * dynamics.peaks[i] * 0.94f - 4.dp.toPx()).coerceAtLeast(0f)
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = alpha * 0.90f),
+                            topLeft = Offset(x, peakY),
+                            size = Size(barW, 2.4.dp.toPx()),
+                            cornerRadius = CornerRadius(1.2.dp.toPx(), 1.2.dp.toPx())
+                        )
+                    }
+                    if (config.mirrorReflection && reflSpace > 4f) {
+                        val rh = (reflSpace * amps[i] * 0.88f).coerceAtLeast(2f)
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(listOf(c.copy(alpha = alpha * 0.36f), Color.Transparent), startY = baseLine + 2f, endY = baseLine + 2f + rh),
+                            topLeft = Offset(x, baseLine + 2f),
+                            size = Size(barW, rh),
+                            cornerRadius = radius
+                        )
+                    }
                 }
             }
             VisualizerStudioMode.MIRRORED_BARS -> {
-                val step = size.width / count
-                val barW = (step * 0.64f).coerceAtMost(thickness * 2.0f).coerceAtLeast(2f)
                 val midY = size.height / 2f
-                val brush = Brush.verticalGradient(
-                    listOf(secondColor.copy(alpha = alpha * 0.8f), baseColor.copy(alpha = alpha), secondColor.copy(alpha = alpha * 0.8f))
-                )
+                val slotW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
+                val barW = slotW.coerceAtMost(thickness * 2.8f).coerceAtLeast(2f)
+                val startX = (size.width - (count * barW + gap * (count - 1))) / 2f
                 for (i in 0 until count) {
-                    val half = (midY * amps[i] * 0.94f).coerceAtLeast(2.dp.toPx())
+                    val x = startX + i * (barW + gap)
+                    val half = (midY * amps[i] * 0.92f).coerceAtLeast(3.dp.toPx())
+                    val c = colorForBar(i, alpha)
+                    if (glow > 0.05f) {
+                        val pad = (2.5f + glow * 5f).dp.toPx()
+                        drawRoundRect(
+                            color = c.copy(alpha = alpha * glow * 0.26f),
+                            topLeft = Offset(x - pad * 0.5f, midY - half - pad * 0.35f),
+                            size = Size(barW + pad, half * 2f + pad * 0.7f),
+                            cornerRadius = radius
+                        )
+                    }
                     drawRoundRect(
-                        brush = brush,
-                        topLeft = Offset(i * step + (step - barW) / 2f, midY - half),
+                        brush = Brush.verticalGradient(listOf(c.copy(alpha = alpha * 0.72f), Color.White.copy(alpha = alpha * 0.85f), c.copy(alpha = alpha * 0.72f)), startY = midY - half, endY = midY + half),
+                        topLeft = Offset(x, midY - half),
                         size = Size(barW, half * 2f),
                         cornerRadius = radius
                     )
+                    if (config.peakCaps) {
+                        val pHalf = (midY * dynamics.peaks[i] * 0.92f + 2.dp.toPx()).coerceAtMost(midY)
+                        drawRoundRect(color = c.copy(alpha = alpha), topLeft = Offset(x, midY - pHalf), size = Size(barW, 2.dp.toPx()), cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()))
+                        drawRoundRect(color = c.copy(alpha = alpha * 0.65f), topLeft = Offset(x, midY + pHalf - 2.dp.toPx()), size = Size(barW, 2.dp.toPx()), cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()))
+                    }
                 }
             }
             VisualizerStudioMode.SOUNDCLOUD_WAVE -> {
-                val step = size.width / count
-                val barW = (step * 0.62f).coerceAtLeast(1.8.dp.toPx())
                 val splitY = size.height * 0.66f
+                val slotW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(1.8f)
+                val barW = slotW.coerceAtMost(thickness * 2.4f).coerceAtLeast(1.8f)
+                val startX = (size.width - (count * barW + gap * (count - 1))) / 2f
                 for (i in 0 until count) {
-                    val upH = (splitY * amps[i] * 0.92f).coerceAtLeast(2.dp.toPx())
-                    val downH = ((size.height - splitY) * amps[i] * 0.78f).coerceAtLeast(1.5.dp.toPx())
-                    val x = i * step + (step - barW) / 2f
-                    val barColor = if (i < (count * 0.42f).toInt() && previewAnimate) baseColor else baseColor.copy(alpha = if (i < count / 2) alpha else alpha * 0.50f)
-                    drawRoundRect(
-                        color = barColor,
-                        topLeft = Offset(x, splitY - upH),
-                        size = Size(barW, upH),
-                        cornerRadius = CornerRadius(1.2.dp.toPx(), 1.2.dp.toPx())
-                    )
-                    drawRoundRect(
-                        color = barColor.copy(alpha = barColor.alpha * 0.42f),
-                        topLeft = Offset(x, splitY + 1.5.dp.toPx()),
-                        size = Size(barW, downH),
-                        cornerRadius = CornerRadius(1.2.dp.toPx(), 1.2.dp.toPx())
-                    )
+                    val x = startX + i * (barW + gap)
+                    val upH = (splitY * amps[i] * 0.92f).coerceAtLeast(2.5.dp.toPx())
+                    val downH = ((size.height - splitY) * amps[i] * 0.80f).coerceAtLeast(2.dp.toPx())
+                    val barAlpha = if (i < count / 2) alpha else alpha * 0.56f
+                    val c = colorForBar(i, barAlpha)
+                    if (glow > 0.05f && i < count / 2) {
+                        drawRoundRect(
+                            color = c.copy(alpha = barAlpha * glow * 0.25f),
+                            topLeft = Offset(x - 1.5.dp.toPx(), splitY - upH - 1.5.dp.toPx()),
+                            size = Size(barW + 3.dp.toPx(), upH + 3.dp.toPx()),
+                            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                        )
+                    }
+                    drawRoundRect(color = c, topLeft = Offset(x, splitY - upH), size = Size(barW, upH), cornerRadius = CornerRadius(1.4.dp.toPx(), 1.4.dp.toPx()))
+                    if (config.peakCaps) {
+                        val py = (splitY - splitY * dynamics.peaks[i] * 0.92f - 3.dp.toPx()).coerceAtLeast(0f)
+                        drawRoundRect(color = Color.White.copy(alpha = barAlpha * 0.85f), topLeft = Offset(x, py), size = Size(barW, 1.8.dp.toPx()), cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()))
+                    }
+                    drawRoundRect(color = c.copy(alpha = c.alpha * 0.44f), topLeft = Offset(x, splitY + 1.5.dp.toPx()), size = Size(barW, downH), cornerRadius = CornerRadius(1.4.dp.toPx(), 1.4.dp.toPx()))
                 }
             }
             VisualizerStudioMode.SMOOTH_WAVE -> {
+                val baseLine = if (config.mirrorReflection) size.height * 0.72f else size.height
                 val strokePath = Path()
                 val fillPath = Path()
                 val pts = List(count) { i ->
                     val x = i.toFloat() / (count - 1).coerceAtLeast(1) * size.width
-                    val y = size.height * (1f - amps[i] * 0.88f)
+                    val y = baseLine * (1f - amps[i] * 0.88f)
                     Offset(x, y)
                 }
                 pts.forEachIndexed { i, p ->
                     if (i == 0) {
                         strokePath.moveTo(p.x, p.y)
-                        fillPath.moveTo(p.x, size.height)
+                        fillPath.moveTo(p.x, baseLine)
                         fillPath.lineTo(p.x, p.y)
                     } else {
                         val prev = pts[i - 1]
@@ -669,44 +936,64 @@ fun VisualizerStudioCanvas(
                         fillPath.cubicTo(midX, prev.y, midX, p.y, p.x, p.y)
                     }
                 }
-                fillPath.lineTo(size.width, size.height)
+                fillPath.lineTo(size.width, baseLine)
                 fillPath.close()
-                drawPath(
-                    path = fillPath,
-                    brush = Brush.verticalGradient(listOf(baseColor.copy(alpha = alpha * 0.40f), Color.Transparent))
-                )
-                drawPath(
-                    path = strokePath,
-                    brush = Brush.horizontalGradient(listOf(baseColor.copy(alpha = alpha), secondColor.copy(alpha = alpha))),
-                    style = Stroke(width = thickness.coerceIn(1.8f, 6f), cap = StrokeCap.Round)
-                )
+                val lineBrush = if (config.colorMode == VisualizerColorMode.RAINBOW) {
+                    Brush.horizontalGradient(List(6) { k -> rainbowColor(k / 5f, phase, alpha) })
+                } else {
+                    Brush.horizontalGradient(listOf(baseColor.copy(alpha = alpha), secondColor.copy(alpha = alpha)))
+                }
+                drawPath(path = fillPath, brush = Brush.verticalGradient(listOf(baseColor.copy(alpha = alpha * 0.45f), Color.Transparent), endY = baseLine))
+                if (glow > 0.05f) {
+                    drawPath(path = strokePath, brush = lineBrush, style = Stroke(width = thickness.coerceIn(2f, 6f) * (2.6f + glow * 2.2f), cap = StrokeCap.Round), alpha = glow * 0.28f)
+                }
+                drawPath(path = strokePath, brush = lineBrush, style = Stroke(width = thickness.coerceIn(2f, 6f), cap = StrokeCap.Round))
+                if (config.mirrorReflection) {
+                    val reflPath = Path()
+                    pts.forEachIndexed { i, p ->
+                        val ry = baseLine + (baseLine - p.y) * 0.34f
+                        if (i == 0) reflPath.moveTo(p.x, ry)
+                        else {
+                            val prev = pts[i - 1]
+                            val pry = baseLine + (baseLine - prev.y) * 0.34f
+                            val midX = (prev.x + p.x) / 2f
+                            reflPath.cubicTo(midX, pry, midX, ry, p.x, ry)
+                        }
+                    }
+                    drawPath(path = reflPath, brush = lineBrush, style = Stroke(width = thickness.coerceIn(1.5f, 4f), cap = StrokeCap.Round), alpha = alpha * 0.32f)
+                }
             }
             VisualizerStudioMode.RING -> {
                 val cx = size.width / 2f
                 val cy = size.height / 2f
-                val r = size.minDimension * 0.34f
-                drawCircle(baseColor.copy(alpha = alpha * 0.22f), radius = r, center = Offset(cx, cy), style = Stroke(2.dp.toPx()))
+                val avg = amps.average().toFloat().coerceIn(0.08f, 1f)
+                val r = size.minDimension * (0.34f + avg * 0.04f)
+                if (glow > 0.05f) {
+                    drawCircle(baseColor.copy(alpha = alpha * glow * 0.28f), radius = r + (4f + glow * 8f).dp.toPx(), center = Offset(cx, cy), style = Stroke((6f + glow * 10f).dp.toPx()))
+                }
+                drawCircle(baseColor.copy(alpha = alpha * 0.45f), radius = r, center = Offset(cx, cy), style = Stroke(2.2.dp.toPx()))
                 for (i in 0 until count) {
-                    val angle = (2.0 * PI * i) / count
+                    val angle = (2.0 * PI * i) / count - PI / 2.0
                     val ext = size.minDimension * 0.16f * amps[i]
+                    val c = colorForBar(i, alpha)
                     drawLine(
-                        color = if (i % 2 == 0) baseColor.copy(alpha = alpha) else secondColor.copy(alpha = alpha),
+                        color = c,
                         start = Offset(cx + cos(angle).toFloat() * r, cy + sin(angle).toFloat() * r),
                         end = Offset(cx + cos(angle).toFloat() * (r + ext), cy + sin(angle).toFloat() * (r + ext)),
-                        strokeWidth = thickness.coerceIn(2f, 5.5f),
+                        strokeWidth = thickness.coerceIn(2f, 6f),
                         cap = StrokeCap.Round
                     )
                 }
             }
             VisualizerStudioMode.GLOW_PULSE -> {
-                val energy = amps.take((count / 4).coerceAtLeast(3)).average().toFloat().coerceIn(0.1f, 1f)
+                val energy = amps.take((count / 3).coerceAtLeast(3)).average().toFloat().coerceIn(0.1f, 1f)
                 val cx = size.width / 2f
                 val cy = size.height / 2f
-                val maxR = size.minDimension * 0.48f
-                val r = maxR * (0.55f + 0.45f * energy)
+                val maxR = size.minDimension * 0.50f
+                val r = maxR * (0.50f + 0.50f * energy)
                 drawCircle(
                     brush = Brush.radialGradient(
-                        listOf(baseColor.copy(alpha = alpha * 0.72f), secondColor.copy(alpha = alpha * 0.26f), Color.Transparent),
+                        listOf(baseColor.copy(alpha = alpha * (0.55f + glow * 0.35f)), secondColor.copy(alpha = alpha * 0.32f), Color.Transparent),
                         center = Offset(cx, cy),
                         radius = r
                     ),
@@ -714,35 +1001,42 @@ fun VisualizerStudioCanvas(
                     center = Offset(cx, cy)
                 )
                 drawCircle(
-                    color = baseColor.copy(alpha = alpha * 0.75f),
-                    radius = r * 0.58f,
+                    color = baseColor.copy(alpha = alpha * 0.85f),
+                    radius = r * 0.62f,
                     center = Offset(cx, cy),
-                    style = Stroke(width = 2.dp.toPx())
+                    style = Stroke(width = (2f + glow * 2f).dp.toPx())
+                )
+                drawCircle(
+                    color = secondColor.copy(alpha = alpha * 0.55f),
+                    radius = r * 0.38f,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 1.6.dp.toPx())
                 )
             }
             VisualizerStudioMode.DOTS -> {
+                val baseLine = if (config.mirrorReflection) size.height * 0.72f else size.height
                 val step = size.width / count
-                val dotR = (thickness * 0.85f).coerceIn(2.dp.toPx(), 6.dp.toPx())
+                val dotR = (thickness * 0.95f).coerceIn(2.5.dp.toPx(), 7.dp.toPx())
                 for (i in 0 until count) {
                     val x = i * step + step / 2f
-                    val y = size.height * (1f - amps[i] * 0.82f)
-                    drawCircle(
-                        color = if (i % 2 == 0) baseColor.copy(alpha = alpha) else secondColor.copy(alpha = alpha),
-                        radius = dotR,
-                        center = Offset(x, y)
-                    )
-                    drawCircle(
-                        color = baseColor.copy(alpha = alpha * 0.22f),
-                        radius = dotR * 1.9f,
-                        center = Offset(x, y)
-                    )
+                    val y = baseLine * (1f - amps[i] * 0.84f)
+                    val c = colorForBar(i, alpha)
+                    if (glow > 0.05f) {
+                        drawCircle(color = c.copy(alpha = alpha * glow * 0.30f), radius = dotR * (1.8f + glow * 1.1f), center = Offset(x, y))
+                    }
+                    drawCircle(color = c, radius = dotR, center = Offset(x, y))
+                    if (config.mirrorReflection) {
+                        val ry = baseLine + (baseLine - y) * 0.32f
+                        drawCircle(color = c.copy(alpha = alpha * 0.28f), radius = dotR * 0.8f, center = Offset(x, ry))
+                    }
                 }
             }
         }
     }
 }
 
-/** Studio card inside CustomizationScreen: live preview + presets CRUD + fine controls. */
+/** Studio card inside CustomizationScreen: live preview + fullscreen test + presets CRUD + full controls. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VisualizerStudioCard(
     config: VisualizerStudioConfig,
@@ -757,6 +1051,7 @@ fun VisualizerStudioCard(
     onDeletePreset: (String) -> Unit
 ) {
     var showSaveDialog by remember { mutableStateOf(false) }
+    var showFullscreenPreview by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<VisualizerStudioPreset?>(null) }
 
     Column(
@@ -785,23 +1080,18 @@ fun VisualizerStudioCard(
             }
         }
 
-        // Live animated preview box
+        // Tall live animated preview box with Fullscreen preview button
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(74.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF0E0F14))
-                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                .height(120.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF0A0B10))
+                .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(16.dp))
                 .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
             if (config.mode == VisualizerStudioMode.OFF) {
-                Text(
-                    "Выключен",
-                    color = SpotifyTextSecondary,
-                    fontSize = 12.sp,
-                    modifier = Modifier.align(Alignment.Center)
-                )
+                Text("Выключен", color = SpotifyTextSecondary, fontSize = 12.sp, modifier = Modifier.align(Alignment.Center))
             } else {
                 VisualizerStudioCanvas(
                     config = config,
@@ -810,6 +1100,17 @@ fun VisualizerStudioCard(
                     previewAnimate = true,
                     modifier = Modifier.matchParentSize()
                 )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .clickable { showFullscreenPreview = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Fullscreen, contentDescription = "На весь экран", tint = Color.White, modifier = Modifier.size(17.dp))
+                }
             }
         }
 
@@ -825,18 +1126,15 @@ fun VisualizerStudioCard(
                     preset.config.primaryHex == config.primaryHex
                 } else true
                 val active = preset.config.mode == config.mode &&
-                    preset.config.barCount == config.barCount &&
+                    preset.config.placement == config.placement &&
                     preset.config.colorMode == config.colorMode &&
                     colorMatches &&
-                    abs(preset.config.sensitivity - config.sensitivity) < 0.05f
+                    preset.config.barCount == config.barCount
                 FilterChip(
                     selected = active,
                     onClick = { onConfigChange(preset.config) },
                     label = { Text(preset.name, fontSize = 12.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = accentColor,
-                        selectedLabelColor = Color.Black
-                    )
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accentColor, selectedLabelColor = Color.Black)
                 )
             }
         }
@@ -854,12 +1152,7 @@ fun VisualizerStudioCard(
                             .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(Color(preset.config.primaryHex))
-                        )
+                        Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(preset.config.primaryHex)))
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = preset.name,
@@ -895,15 +1188,29 @@ fun VisualizerStudioCard(
                     selected = config.mode == m,
                     onClick = { onConfigChange(config.copy(mode = m)) },
                     label = { Text(m.label, fontSize = 12.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = accentColor,
-                        selectedLabelColor = Color.Black
-                    )
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accentColor, selectedLabelColor = Color.Black)
                 )
             }
         }
 
         if (config.mode != VisualizerStudioMode.OFF) {
+            // Placement picker
+            Text("Расположение в плеере", style = MaterialTheme.typography.labelMedium)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                VisualizerPlacement.entries.forEach { pl ->
+                    FilterChip(
+                        selected = config.placement == pl,
+                        onClick = { onConfigChange(config.copy(placement = pl)) },
+                        label = { Text(pl.label, fontSize = 12.sp) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accentColor, selectedLabelColor = Color.Black)
+                    )
+                }
+            }
+
+            // Color mode picker
             Text("Цвет", style = MaterialTheme.typography.labelMedium)
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -914,10 +1221,7 @@ fun VisualizerStudioCard(
                         selected = config.colorMode == cm,
                         onClick = { onConfigChange(config.copy(colorMode = cm)) },
                         label = { Text(cm.label, fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = accentColor,
-                            selectedLabelColor = Color.Black
-                        )
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accentColor, selectedLabelColor = Color.Black)
                     )
                 }
             }
@@ -943,11 +1247,8 @@ fun VisualizerStudioCard(
                 }
                 val currentHex = if (activeTargetSecondary) config.secondaryHex else config.primaryHex
                 val setHex: (Long) -> Unit = { hex ->
-                    if (activeTargetSecondary) {
-                        onConfigChange(config.copy(secondaryHex = hex))
-                    } else {
-                        onConfigChange(config.copy(primaryHex = hex))
-                    }
+                    if (activeTargetSecondary) onConfigChange(config.copy(secondaryHex = hex))
+                    else onConfigChange(config.copy(primaryHex = hex))
                 }
                 val swatches = remember {
                     listOf(
@@ -968,11 +1269,7 @@ fun VisualizerStudioCard(
                                 .size(30.dp)
                                 .clip(CircleShape)
                                 .background(Color(hex))
-                                .border(
-                                    width = if (selected) 2.5.dp else 1.dp,
-                                    color = if (selected) Color.White else Color.White.copy(alpha = 0.25f),
-                                    shape = CircleShape
-                                )
+                                .border(if (selected) 2.5.dp else 1.dp, if (selected) Color.White else Color.White.copy(alpha = 0.25f), CircleShape)
                                 .clickable { setHex(hex) }
                         )
                     }
@@ -983,19 +1280,54 @@ fun VisualizerStudioCard(
                 val makeHex: (Int, Int, Int) -> Long = { nr, ng, nb ->
                     (0xFFL shl 24) or ((nr.coerceIn(0, 255).toLong()) shl 16) or ((ng.coerceIn(0, 255).toLong()) shl 8) or nb.coerceIn(0, 255).toLong()
                 }
-                StudioSlider("R", "$r", r.toFloat(), 0f..255f, Color(0xFFFF5A5F)) {
-                    setHex(makeHex(it.roundToInt(), g, b))
-                }
-                StudioSlider("G", "$g", g.toFloat(), 0f..255f, Color(0xFF22C55E)) {
-                    setHex(makeHex(r, it.roundToInt(), b))
-                }
-                StudioSlider("B", "$b", b.toFloat(), 0f..255f, Color(0xFF38BDF8)) {
-                    setHex(makeHex(r, g, it.roundToInt()))
-                }
+                StudioSlider("R", "$r", r.toFloat(), 0f..255f, Color(0xFFFF5A5F)) { setHex(makeHex(it.roundToInt(), g, b)) }
+                StudioSlider("G", "$g", g.toFloat(), 0f..255f, Color(0xFF22C55E)) { setHex(makeHex(r, it.roundToInt(), b)) }
+                StudioSlider("B", "$b", b.toFloat(), 0f..255f, Color(0xFF38BDF8)) { setHex(makeHex(r, g, it.roundToInt())) }
             }
 
+            // Visual effect toggles
+            Text("Эффекты", style = MaterialTheme.typography.labelMedium)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = config.symmetric,
+                    onClick = { onConfigChange(config.copy(symmetric = !config.symmetric)) },
+                    label = { Text("Симметрия", fontSize = 12.sp) },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accentColor, selectedLabelColor = Color.Black)
+                )
+                FilterChip(
+                    selected = config.mirrorReflection,
+                    onClick = { onConfigChange(config.copy(mirrorReflection = !config.mirrorReflection)) },
+                    label = { Text("Отражение", fontSize = 12.sp) },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accentColor, selectedLabelColor = Color.Black)
+                )
+                FilterChip(
+                    selected = config.peakCaps,
+                    onClick = { onConfigChange(config.copy(peakCaps = !config.peakCaps)) },
+                    label = { Text("Пики", fontSize = 12.sp) },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accentColor, selectedLabelColor = Color.Black)
+                )
+                FilterChip(
+                    selected = config.autoGain,
+                    onClick = { onConfigChange(config.copy(autoGain = !config.autoGain)) },
+                    label = { Text("Авто-уровень", fontSize = 12.sp) },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accentColor, selectedLabelColor = Color.Black)
+                )
+            }
+
+            StudioSlider("Высота в плеере", "${config.heightDp} dp", config.heightDp.toFloat(), 36f..220f, accentColor) {
+                onConfigChange(config.copy(heightDp = it.roundToInt()))
+            }
+            StudioSlider("Свечение", "${(config.glowIntensity * 100).roundToInt()}%", config.glowIntensity, 0f..1f, accentColor) {
+                onConfigChange(config.copy(glowIntensity = it))
+            }
             StudioSlider("Полосы", "${config.barCount}", config.barCount.toFloat(), 12f..64f, accentColor) {
                 onConfigChange(config.copy(barCount = it.roundToInt()))
+            }
+            StudioSlider("Интервал", "%.1f dp".format(config.barGapDp), config.barGapDp, 0f..8f, accentColor) {
+                onConfigChange(config.copy(barGapDp = it))
             }
             StudioSlider("Чувствительность", "${(config.sensitivity * 100).roundToInt()}%", config.sensitivity, 0.4f..2.5f, accentColor) {
                 onConfigChange(config.copy(sensitivity = it))
@@ -1014,6 +1346,83 @@ fun VisualizerStudioCard(
             }
             StudioSlider("Усиление баса", "${(config.bassBoost * 100).roundToInt()}%", config.bassBoost, 0f..2f, accentColor) {
                 onConfigChange(config.copy(bassBoost = it))
+            }
+        }
+    }
+
+    if (showFullscreenPreview) {
+        Dialog(
+            onDismissRequest = { showFullscreenPreview = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF07080D))
+            ) {
+                if (config.placement == VisualizerPlacement.FULL_BACKGROUND) {
+                    VisualizerStudioCanvas(
+                        config = config,
+                        barsState = barsState,
+                        accentColor = accentColor,
+                        previewAnimate = true,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(240.dp)) {
+                        if (config.placement == VisualizerPlacement.AROUND_COVER || config.mode == VisualizerStudioMode.RING) {
+                            VisualizerStudioCanvas(
+                                config = config.copy(mode = if (config.mode == VisualizerStudioMode.OFF) VisualizerStudioMode.RING else config.mode),
+                                barsState = barsState,
+                                accentColor = accentColor,
+                                previewAnimate = true,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else if (config.placement == VisualizerPlacement.BEHIND_COVER) {
+                            VisualizerStudioCanvas(
+                                config = config,
+                                barsState = barsState,
+                                accentColor = accentColor,
+                                previewAnimate = true,
+                                modifier = Modifier.fillMaxWidth().height(config.heightDp.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(170.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(Brush.linearGradient(listOf(accentColor.copy(alpha = 0.55f), Color(0xFF151621))))
+                                .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(24.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.MusicNote, contentDescription = null, tint = Color.White, modifier = Modifier.size(56.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Text("Предпросмотр в плеере", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("${config.mode.label} • ${config.placement.label} • ${config.heightDp} dp", color = Color.White.copy(alpha = 0.68f), fontSize = 12.sp)
+                    Spacer(Modifier.height(22.dp))
+                    if (config.placement == VisualizerPlacement.BELOW_COVER && config.mode != VisualizerStudioMode.RING) {
+                        VisualizerStudioCanvas(
+                            config = config,
+                            barsState = barsState,
+                            accentColor = accentColor,
+                            previewAnimate = true,
+                            modifier = Modifier.fillMaxWidth().height(config.heightDp.dp)
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { showFullscreenPreview = false },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(20.dp).size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Закрыть", tint = Color.White)
+                }
             }
         }
     }

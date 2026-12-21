@@ -88,8 +88,43 @@ class VisualizerStudioTest {
         assertEquals(0xFFFF5500, decoded.primaryHex)
 
         val names = VisualizerStudioPresets.builtIns.map { it.name }.toSet()
-        listOf("VibeMusic", "SoundCloud", "Spotify", "Яндекс Музыка", "Apple Music", "Deezer").forEach { required ->
+        listOf("VibeMusic", "SoundCloud", "Spotify", "Яндекс Музыка", "Apple Music", "Deezer", "Клуб / Фон").forEach { required ->
             assertTrue("Missing built-in preset: $required", required in names)
         }
+    }
+
+    @Test
+    fun vs2RoundtripAndLegacyVs1Decode() {
+        val v2 = VisualizerStudioConfig(
+            mode = VisualizerStudioMode.MIRRORED_BARS,
+            colorMode = VisualizerColorMode.RAINBOW,
+            placement = VisualizerPlacement.FULL_BACKGROUND,
+            heightDp = 300,
+            glowIntensity = 2.0f,
+            barGapDp = 12.0f,
+            mirrorReflection = false,
+            symmetric = true,
+            peakCaps = false,
+            autoGain = true
+        )
+        val decodedV2 = VisualizerStudioConfig.decode(v2.encode())
+        assertNotNull(decodedV2)
+        assertEquals(VisualizerColorMode.RAINBOW, decodedV2!!.colorMode)
+        assertEquals(VisualizerPlacement.FULL_BACKGROUND, decodedV2.placement)
+        assertEquals(220, decodedV2.heightDp)
+        assertEquals(1.0f, decodedV2.glowIntensity, 0.001f)
+        assertEquals(8.0f, decodedV2.barGapDp, 0.001f)
+        assertEquals(false, decodedV2.mirrorReflection)
+        assertEquals(true, decodedV2.symmetric)
+        assertEquals(false, decodedV2.peakCaps)
+        assertEquals(true, decodedV2.autoGain)
+
+        val legacyVs1 = "vs1|BARS|32|1.250|0.550|3.200|3.000|0.920|0.800|CUSTOM|ffff5500|ff38bdf8"
+        val decodedV1 = VisualizerStudioConfig.decode(legacyVs1)
+        assertNotNull(decodedV1)
+        assertEquals(VisualizerStudioMode.BARS, decodedV1!!.mode)
+        assertEquals(VisualizerColorMode.CUSTOM, decodedV1.colorMode)
+        assertEquals(VisualizerPlacement.BELOW_COVER, decodedV1.placement)
+        assertEquals(84, decodedV1.heightDp)
     }
 }
