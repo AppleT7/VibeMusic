@@ -214,13 +214,13 @@
     } else if (config.shortcutsStyle === 'PILL_STRIP') {
       shortcuts = '<div class="home-shortcut-pills">' +
         button(icon('heart') + ' Любимые (' + favorites.length + ')', 'home-open-collection', 'data-tab="favorites"', 'home-shortcut-pill') +
-        button(icon('download') + ' Офлайн (' + localFiles.length + ')', 'home-open-collection', 'data-tab="local"', 'home-shortcut-pill') +
+        button(icon('install') + ' Офлайн (' + localFiles.length + ')', 'home-open-collection', 'data-tab="local"', 'home-shortcut-pill') +
         button(icon('charts') + ' Wrapped', 'open-wrapped', '', 'home-shortcut-pill') +
         button(icon('sliders') + ' Эмбиент', 'open-ambient', '', 'home-shortcut-pill') + '</div>';
     } else if (config.shortcutsStyle !== 'HIDDEN') {
       shortcuts = '<div class="home-lush-grid">' +
         '<button class="home-lush-tile is-fav" type="button" data-action="home-open-collection" data-tab="favorites"><span class="home-lush-ic">' + icon('heart') + '</span><span><strong>Любимые</strong><small>' + favorites.length + ' треков</small></span></button>' +
-        '<button class="home-lush-tile is-dl" type="button" data-action="home-open-collection" data-tab="local"><span class="home-lush-ic">' + icon('download') + '</span><span><strong>Офлайн</strong><small>' + localFiles.length + ' файлов</small></span></button>' +
+        '<button class="home-lush-tile is-dl" type="button" data-action="home-open-collection" data-tab="local"><span class="home-lush-ic">' + icon('install') + '</span><span><strong>Офлайн</strong><small>' + localFiles.length + ' файлов</small></span></button>' +
         '<button class="home-lush-tile is-hist" type="button" data-action="open-wrapped"><span class="home-lush-ic">' + icon('charts') + '</span><span><strong>Wrapped</strong><small>Ваша статистика</small></span></button>' +
         '<button class="home-lush-tile is-amb" type="button" data-action="open-ambient"><span class="home-lush-ic">' + icon('sliders') + '</span><span><strong>Эмбиент</strong><small>Дождь, камин, фон</small></span></button>' +
         '</div>';
