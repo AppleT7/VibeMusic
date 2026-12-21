@@ -196,6 +196,7 @@ class SoundCloudClient {
                     // Verify progressive stream URL does not 404
                     val probeReq = Request.Builder()
                         .url(streamUrl)
+                        .header("User-Agent", StreamHttpConfig.USER_AGENT)
                         .header("Range", "bytes=0-255")
                         .build()
                     client.newCall(probeReq).execute().use { probeResp ->

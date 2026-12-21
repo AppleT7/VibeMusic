@@ -8,8 +8,10 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.PlaybackException
 import com.vibemusic.app.data.local.AiTrackDetector
 import com.vibemusic.app.data.local.ChatMessageEntity
 import com.vibemusic.app.data.local.CommunityTrackEntity
@@ -60,6 +62,7 @@ import com.vibemusic.app.player.AudioTechInspector
 import com.vibemusic.app.player.AudioVisualizerEngine
 import com.vibemusic.app.player.EqualizerManager
 import com.vibemusic.app.player.EqualizerState
+import com.vibemusic.app.player.PlaybackRecoveryGate
 import com.vibemusic.app.player.PlaybackUiState
 import com.vibemusic.app.player.PlayerController
 import com.vibemusic.app.player.SleepTimerState
@@ -92,6 +95,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     private val prefs = AppPreferences(application)
+    private val playbackRecoveryGate = PlaybackRecoveryGate()
 
     val playerController = PlayerController(
         context = application,
@@ -111,6 +115,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         },
         onPlaybackConfirmed = { track ->
+            playbackRecoveryGate.clear(track.remoteId.orEmpty())
             // Match Desktop, iOS and PWA: count once when the player confirms actual playback,
             // not after Android's separate 15–30 second local-history threshold.
             val communityLocalId = communityLocalIdFromPlaybackRemoteId(track.remoteId)
@@ -126,8 +131,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         onTrackSessionFinished = { track, listenedMs, completed ->
             viewModelScope.launch { repository.recordListenSession(track, listenedMs, completed) }
         },
-        onNeedFallbackTrack = { current, forward -> handleNeedFallbackTrack(current, forward) }
+        onNeedFallbackTrack = { current, forward -> handleNeedFallbackTrack(current, forward) },
+        onPlaybackError = { track, error -> handlePlaybackError(track, error) }
     )
+
+    private fun handlePlaybackError(track: TrackEntity, error: PlaybackException) {
+        if (track.id > 0L) return
+        if (!track.uri.startsWith("http", ignoreCase = true)) return
+        val remoteId = track.remoteId?.takeIf { it.isNotBlank() } ?: return
+        Log.w("VibePlayer", "Playback error for $remoteId: ${error.errorCodeName} ${error.message}")
+        val cachedUri = repository.smartCacheManager.getCachedUri(remoteId)
+        if (!cachedUri.isNullOrBlank()) {
+            playerController.replaceCurrentTrack(track.uri, track.copy(uri = cachedUri))
+            return
+        }
+        if (!_isOnline.value) {
+            _messages.tryEmit("Нет сети. Не удалось продолжить воспроизведение «${track.title}».")
+            return
+        }
+        if (!playbackRecoveryGate.tryAcquire(remoteId, System.currentTimeMillis())) {
+            _messages.tryEmit("Не удалось воспроизвести «${track.title}»: источник не отдал рабочий поток. Попробуйте другой трек или скачайте его.")
+            return
+        }
+        _messages.tryEmit("Поток недоступен, восстанавливаю «${track.title}»...")
+        val failedUri = track.uri
+        viewModelScope.launch {
+            val item = OnlineTrackResult(
+                videoId = remoteId,
+                title = track.title,
+                artist = track.artist,
+                album = track.album,
+                durationMs = track.durationMs,
+                thumbnailUrl = track.artworkUri.orEmpty(),
+                provider = when {
+                    remoteId.startsWith("sc_") -> "soundcloud"
+                    remoteId.startsWith("itunes_") -> "itunes"
+                    else -> "youtube_music"
+                }
+            )
+            val newUrl = repository.resolveStreamUrl(item).getOrNull()
+            if (!newUrl.isNullOrBlank()) {
+                playerController.replaceCurrentTrack(failedUri, track.copy(uri = newUrl))
+                return@launch
+            }
+            _messages.tryEmit("Не удалось восстановить поток для «${track.title}». Попробуйте другой трек или скачайте его.")
+        }
+    }
 
     private fun handleNeedFallbackTrack(current: TrackEntity?, forward: Boolean) {
         val all = allTracks.value.filter { it.source != TrackSource.SYNCED }

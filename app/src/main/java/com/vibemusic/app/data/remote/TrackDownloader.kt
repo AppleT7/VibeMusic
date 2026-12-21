@@ -489,12 +489,13 @@ class TrackDownloader(
             .sortedByDescending { f -> if (f.ext.equals("m4a", ignoreCase = true)) 1 else 0 }
             .take(4)
             .forEach { f -> f.url?.takeIf { it.startsWith("http") }?.let { candidates += it } }
-        for (candidate in candidates.distinct()) {
+        val ordered = candidates.distinct().sortedBy { if (StreamCandidatePolicy.hasNParam(it)) 1 else 0 }
+        for (candidate in ordered) {
             if (searchClient.probeVideoStreamPlayable(candidate, StreamHttpConfig.USER_AGENT)) {
                 return candidate
             }
         }
-        return candidates.firstOrNull()
+        return ordered.firstOrNull()
     }
 
     private suspend fun ensureYtDlpUpdated(): Boolean = withContext(Dispatchers.IO) {

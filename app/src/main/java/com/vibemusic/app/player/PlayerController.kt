@@ -10,6 +10,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -58,7 +59,8 @@ class PlayerController(
     private val onGenuinePlayQualified: (TrackEntity) -> Unit = {},
     private val onTrackSessionFinished: (track: TrackEntity, listenedMs: Long, completed: Boolean) -> Unit = { _, _, _ -> },
     private val onNeedFallbackTrack: (current: TrackEntity?, forward: Boolean) -> Unit = { _, _ -> },
-    private val onPlaybackConfirmed: (TrackEntity) -> Unit = {}
+    private val onPlaybackConfirmed: (TrackEntity) -> Unit = {},
+    private val onPlaybackError: (TrackEntity, PlaybackException) -> Unit = { _, _ -> }
 ) {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
@@ -186,6 +188,11 @@ class PlayerController(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 syncFromPlayer(mc)
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                val failedTrack = activeSessionTrack ?: _uiState.value.currentTrack ?: return
+                onPlaybackError(failedTrack, error)
             }
 
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -382,6 +389,32 @@ class PlayerController(
         onTrackStarted(selectedTrack)
         mc.play()
         reportPlaybackStartedIfNeeded(mc)
+    }
+
+    /**
+     * Replaces the currently playing item in-place (keeping the rest of the queue)
+     * after a fresh stream URL has been resolved for an online track.
+     */
+    fun replaceCurrentTrack(expectedUri: String, track: TrackEntity): Boolean {
+        val mc = controller ?: return false
+        val idx = mc.currentMediaItemIndex
+        if (idx !in 0 until mc.mediaItemCount) return false
+        val currentItem = mc.getMediaItemAt(idx)
+        if (currentItem.localConfiguration?.uri?.toString() != expectedUri) return false
+
+        val oldKey = currentItem.mediaId
+        val newKey = trackKey(track)
+        trackMap[newKey] = track
+        if (oldKey != newKey) trackMap.remove(oldKey)
+
+        flushActiveListenSession(completed = false)
+        startActiveListenSession(track, currentlyPlaying = false, mediaId = newKey, queueIndex = idx)
+        mc.replaceMediaItem(idx, trackToMediaItem(newKey, track))
+        mc.prepare()
+        mc.play()
+        syncFromPlayer(mc)
+        onTrackStarted(track)
+        return true
     }
 
     fun smartShufflePlay(tracks: List<TrackEntity>) {
