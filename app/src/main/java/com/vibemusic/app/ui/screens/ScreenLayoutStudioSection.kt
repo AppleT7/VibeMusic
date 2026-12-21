@@ -9,11 +9,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.collectAsState
 import androidx.compose.material3.Text
@@ -27,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.vibemusic.app.data.prefs.LayoutDensity
+import com.vibemusic.app.data.prefs.LayoutAction
+import com.vibemusic.app.data.prefs.AppStylePreset
 import com.vibemusic.app.data.prefs.LayoutCardStyle
 import com.vibemusic.app.data.prefs.LayoutHeaderStyle
 import com.vibemusic.app.data.prefs.LayoutNavigationStyle
@@ -36,11 +41,12 @@ import com.vibemusic.app.data.prefs.ScreenLayoutConfig
 import com.vibemusic.app.data.prefs.ScreenLayoutPreferences
 
 @Composable
-fun ScreenLayoutStudioSection() {
+fun ScreenLayoutStudioSection(onApplyStylePreset: (AppStylePreset) -> Unit = {}) {
     val context = LocalContext.current
     val store = remember(context) { ScreenLayoutPreferences(context) }
     val config by store.config.collectAsState()
     var selectedScreen by remember { mutableStateOf(LayoutScreen.HOME) }
+    var newActionTitle by remember { mutableStateOf("") }
     fun update(next: ScreenLayoutConfig) {
         store.save(next.normalized())
     }
@@ -56,7 +62,19 @@ fun ScreenLayoutStudioSection() {
             ScreenLayoutCatalog.presets.chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { (name, preset) ->
-                        FilterChip(selected = config.presetId == preset.presetId, onClick = { update(preset) }, label = { Text(name) })
+                        FilterChip(selected = config.presetId == preset.presetId, onClick = {
+                            update(preset)
+                            onApplyStylePreset(
+                                when (preset.presetId) {
+                                    "spotify" -> AppStylePreset.SPOTIFY
+                                    "soundcloud" -> AppStylePreset.SOUNDCLOUD
+                                    "yandex" -> AppStylePreset.YANDEX
+                                    "apple_music" -> AppStylePreset.APPLE
+                                    "deezer" -> AppStylePreset.DEEZER
+                                    else -> AppStylePreset.VIBEMUSIC
+                                }
+                            )
+                        }, label = { Text(name) })
                     }
                 }
             }
@@ -115,6 +133,39 @@ fun ScreenLayoutStudioSection() {
                             LayoutNavigationStyle.RAIL -> "Боковая"
                         }) }
                     )
+                }
+            }
+            Text("Кнопки действий", style = MaterialTheme.typography.titleMedium)
+            Text("Сохраните быстрые действия, которые хотите видеть в оформлении.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = newActionTitle,
+                    onValueChange = { newActionTitle = it.take(36) },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    label = { Text("Название кнопки") }
+                )
+                Button(
+                    enabled = newActionTitle.isNotBlank() && config.actions.size < 12,
+                    onClick = {
+                        val id = "custom_" + java.util.UUID.randomUUID().toString().take(8)
+                        update(config.copy(presetId = "custom", actions = config.actions + LayoutAction(id, newActionTitle.trim(), "star")))
+                        newActionTitle = ""
+                    }
+                ) { Text("Добавить") }
+            }
+            config.actions.forEach { action ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(action.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Switch(
+                        checked = action.enabled,
+                        onCheckedChange = { enabled ->
+                            update(config.copy(presetId = "custom", actions = config.actions.map { if (it.id == action.id) it.copy(enabled = enabled) else it }))
+                        }
+                    )
+                    TextButton(onClick = { update(config.copy(presetId = "custom", actions = config.actions.filterNot { it.id == action.id })) }) {
+                        Text("Убрать")
+                    }
                 }
             }
             Text("Настройка экранов", style = MaterialTheme.typography.titleMedium)
