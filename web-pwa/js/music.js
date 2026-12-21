@@ -297,7 +297,7 @@
     }
   }
   VM.getVisualizerSpectrum = () => {
-    if (!eqAnalyser) return null;
+    if (!eqAnalyser || VM.getAudio() !== localAudioEl || !player.playing) return null;
     const values = new Uint8Array(eqAnalyser.frequencyBinCount);
     eqAnalyser.getByteFrequencyData(values);
     return values;

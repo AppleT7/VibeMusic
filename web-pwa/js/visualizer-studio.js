@@ -34,7 +34,7 @@
         }
         if (!count) return;
         const hex = '#' + [red, green, blue].map((value) => Math.round(value / count).toString(16).padStart(2, '0')).join('');
-        coverColors.set(url, hex); canvas.dataset.coverColor = hex;
+        coverColors.set(url, hex); canvas.dataset.coverColor = hex; draw(canvas, 0);
       } catch (_) { /* Remote covers without CORS fall back to the theme accent. */ }
     };
     image.src = url;

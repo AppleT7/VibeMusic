@@ -847,3 +847,13 @@ input[type="color"] { width: 42px; height: 34px; padding: 0; border: 1px solid v
 @media (prefers-reduced-motion: reduce) { .player-overlay.is-playing .player-stage::before { animation:none; } }
 
 .hud-visualizer-canvas { width: min(42vw, 260px); height: min(20vw, 120px); margin:0; }
+
+/* CUSTOM_HUD uses the same moving ambient backdrop as the standard player. */
+.player-overlay.hud-mode { isolation: isolate; }
+.player-overlay.hud-mode::before {
+  content: ""; position: absolute; z-index: -1; inset: 0; pointer-events: none;
+  opacity: 0; background: radial-gradient(ellipse at 50% 32%, color-mix(in srgb, var(--accent) 25%, transparent), transparent 66%);
+  filter: blur(30px); transition: opacity .7s ease;
+}
+.player-overlay.hud-mode.is-playing::before { opacity: 1; animation: vmAmbientDrift 9s ease-in-out infinite alternate; }
+.player-overlay.hud-mode:not(.is-playing)::before { opacity: .25; animation-play-state: paused; }

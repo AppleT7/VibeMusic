@@ -903,7 +903,7 @@
     pieces.push(wrap('SPEED_BTN', `<button class="chip active" type="button" data-action="player-speed">${esc(String(p.speed))}×</button>`));
     pieces.push(wrap('TIMER_BTN', `<button class="chip" type="button" data-action="player-timer">${VM.state.sleepMinutes === -1 ? 'До конца' : (VM.state.sleepMinutes ? 'Сон ' + VM.state.sleepMinutes + 'м' : 'Таймер сна')}</button>`));
     pieces.push(wrap('SHARE_BTN', `<button class="icon-btn hud-round" type="button" data-action="player-share" aria-label="Поделиться">${icon('share')}</button>`));
-    return `<div class="player-overlay hud-mode">
+    return `<div class="player-overlay hud-mode ${p.playing ? 'is-playing' : ''}">
       <div class="hud-top">
         <button class="icon-btn" type="button" data-action="close-player" aria-label="Свернуть">${icon('arrowleft')}</button>
         <span class="tiny muted" style="font-weight:800;letter-spacing:.09em;text-transform:uppercase">Свой HUD • ${esc(cur.title)}</span>
