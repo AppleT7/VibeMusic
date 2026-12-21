@@ -84,7 +84,7 @@ data class ScreenLayoutConfig(
         }
 
         private fun <T : Enum<T>> enumValueOr(value: String, fallback: T): T =
-            runCatching { java.lang.Enum.valueOf(fallback.declaringJavaClass, value) }.getOrDefault(fallback)
+            fallback.declaringJavaClass.enumConstants.firstOrNull { it.name == value } ?: fallback
 
         private fun encode(value: String): String = Base64.getUrlEncoder().withoutPadding().encodeToString(value.toByteArray(Charsets.UTF_8))
         private fun decode(value: String): String = String(Base64.getUrlDecoder().decode(value), Charsets.UTF_8)
@@ -124,3 +124,8 @@ fun defaultActions(): List<LayoutAction> = listOf(
     LayoutAction("queue", "Очередь", "list-music"),
     LayoutAction("favorite", "Избранное", "heart")
 )
+
+fun ScreenLayoutConfig.isSectionVisible(sectionId: String): Boolean = sectionId !in hiddenSections
+
+fun ScreenLayoutConfig.orderedSections(screen: LayoutScreen): List<String> =
+    sectionOrder[screen].orEmpty().filter(::isSectionVisible)
