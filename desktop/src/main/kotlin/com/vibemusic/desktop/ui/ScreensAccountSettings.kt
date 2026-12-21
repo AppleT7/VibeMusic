@@ -531,7 +531,7 @@ private fun VisualizerStudioSection(c: AppController, pal: VibePalette) {
                 ActionButton("Сохранить пресет", pal, onClick = { showSaveDialog = true })
             }
             Box(
-                Modifier.fillMaxWidth().height(112.dp)
+                Modifier.fillMaxWidth().height(config.heightDp.dp.coerceIn(72.dp, 220.dp))
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color(0xFF0D0F14))
                     .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(14.dp))
@@ -653,8 +653,8 @@ private fun VisualizerStudioSection(c: AppController, pal: VibePalette) {
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black))
                 }
             }
-            VisualizerSettingSlider("Высота: \${config.heightDp.toInt()} dp", config.heightDp, 36f..220f, pal) { c.applyVisualizerConfig(config.copy(heightDp = it)) }
-            VisualizerSettingSlider("Интервал: \${config.barGapDp.toInt()} dp", config.barGapDp, 0f..8f, pal) { c.applyVisualizerConfig(config.copy(barGapDp = it)) }
+            VisualizerSettingSlider("Высота: ${config.heightDp.toInt()} dp", config.heightDp, 36f..220f, pal) { c.applyVisualizerConfig(config.copy(heightDp = it)) }
+            VisualizerSettingSlider("Интервал: ${config.barGapDp.toInt()} dp", config.barGapDp, 0f..8f, pal) { c.applyVisualizerConfig(config.copy(barGapDp = it)) }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 listOf("Автоусиление" to config.autoGain, "Падающие пики" to config.peakCaps, "Свечение" to config.glow, "Отражение" to config.mirrorReflection, "Симметрия" to config.centerOutSymmetry).forEach { (label, enabled) ->
                     FilterChip(selected = enabled, onClick = {
