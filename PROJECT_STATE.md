@@ -15,7 +15,16 @@ Repository: `AppleT7/VibeMusic` (`main`)
   - Web/PWA: full-screen player layout fix, active-cache service worker isolation, Node unit tests (`web-pwa/tests/`).
   - iOS: static cleanups, in-app update detection, CI simulator build on `macos-latest`.
 - **Cross-Platform Parity & Monetization:** 10-band EQ (platform DSP boundaries documented in `PLATFORM_PARITY_AUDIT.md`), LRCLIB lyrics, sleep timer (fixed + end-of-track), Google OAuth (native Credential Manager on Android + PKCE elsewhere), Boosty link (`https://boosty.to/vibemusic`) & Telegram support across all clients and `README.md`.
-- **CI:** GitHub Actions updated to Node 24 versions (`cross-platform-ci.yml`, `release.yml`, `pages.yml`, `library-sync-staging.yml`, `community-play-rate-limit-*.yml`).
+- **CI & Tooling:** GitHub Actions updated to Node 24 versions (`cross-platform-ci.yml`, `release.yml`, `pages.yml`, `library-sync-staging.yml`, `community-play-rate-limit-*.yml`). Unified offline fast verifier `scripts/run_fast_checks.py` is merged on `main` (20/20 checks, restores synced version files automatically).
+
+## Active Product Focus (Android as Reference Ideal)
+
+1. **Lyrics everywhere:** Multi-source normalization, scoring, LRCLIB + `lyrics.ovh` fallback, caching on Android, PWA, and Desktop.
+2. **YouTube speed:** Fast online playback startup, chunked HTTP Range downloads, URL reuse (play → download), and next-track pre-resolution on Android.
+3. **Unified search & cross-platform parity:** Merge YouTube/YouTube Music into one clean YouTube source (no confusing split) and bring Web/PWA and Desktop (full overhaul) up to Android quality.
+4. **HUD Editor v2:** Direct drag-to-resize handles on canvas, single collapse/close control, safe Undo/Save/Exit flow, 20+ functional widgets, zero cluttered meta-hints.
+5. **Custom Audio Visualizer Studio:** Rich `VisualizerConfig` (Ring, Bars, Mirrored Bars, SoundCloud Waveform, Smooth Wave, Glow/Pulse, Dots) + user-saved named presets.
+6. **Full-App Theme Studio:** SoundCloud preset + upgraded Spotify / Apple Music / Yandex Music / Deezer / VibeMusic presets transforming the entire app via user-editable controls + Save/Rename/Duplicate/Delete custom presets & VM2 share codes.
 
 ## Known Gaps & Next Priorities
 
