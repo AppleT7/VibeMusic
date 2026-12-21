@@ -5,9 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,15 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
@@ -56,14 +44,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.vibemusic.app.data.prefs.LayoutCardStyle
-import com.vibemusic.app.data.prefs.LayoutAction
-import com.vibemusic.app.data.prefs.LayoutActionCommand
-import com.vibemusic.app.data.prefs.LayoutDensity
-import com.vibemusic.app.data.prefs.LayoutScreen
-import com.vibemusic.app.data.prefs.isSectionVisible
-import com.vibemusic.app.data.prefs.orderedSections
-import com.vibemusic.app.data.prefs.rememberScreenLayoutConfig
 import com.vibemusic.app.data.prefs.MiniPlayerStyle
 import com.vibemusic.app.player.PlaybackUiState
 import com.vibemusic.app.ui.theme.SpotifyGreen
@@ -82,12 +62,9 @@ fun MiniPlayer(
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
-    customActions: List<LayoutAction> = emptyList(),
-    onCustomAction: (LayoutActionCommand) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val track = state.currentTrack ?: return
-    val layoutConfig = rememberScreenLayoutConfig()
     val haptics = LocalHapticFeedback.current
     var dragOffset by remember(track.uri) { mutableFloatStateOf(0f) }
     var vDragOffset by remember(track.uri) { mutableFloatStateOf(0f) }
@@ -101,18 +78,12 @@ fun MiniPlayer(
         MiniPlayerStyle.DEEZER_TOP -> 8.dp
         MiniPlayerStyle.GLASS -> 10.dp
     }
-    val cornerDp = if (layoutConfig.presetId == "vibemusic") when (style) {
+    val cornerDp = when (style) {
         MiniPlayerStyle.SPOTIFY_BAR -> 8.dp
         MiniPlayerStyle.APPLE_FLOAT -> 16.dp
         MiniPlayerStyle.YANDEX_PILL -> 26.dp
         MiniPlayerStyle.DEEZER_TOP -> 12.dp
         MiniPlayerStyle.GLASS -> 18.dp
-    } else when (layoutConfig.cardStyle) {
-        LayoutCardStyle.ORIGINAL -> 10.dp
-        LayoutCardStyle.FLAT -> 4.dp
-        LayoutCardStyle.ROUNDED -> 24.dp
-        LayoutCardStyle.COMPACT -> 8.dp
-        LayoutCardStyle.COVER_FIRST -> 16.dp
     }
     val shape = RoundedCornerShape(cornerDp)
 
@@ -179,7 +150,7 @@ fun MiniPlayer(
             }
             .clickable(onClick = onClick)
     ) {
-        if (layoutConfig.isSectionVisible("progress") && style == MiniPlayerStyle.DEEZER_TOP) {
+        if (style == MiniPlayerStyle.DEEZER_TOP) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -211,156 +182,129 @@ fun MiniPlayer(
                 MiniPlayerStyle.YANDEX_PILL -> 18.dp
                 else -> 10.dp
             }
-            layoutConfig.orderedSections(LayoutScreen.MINI_PLAYER)
-                .filterNot { it == "progress" }
-                .forEach { part ->
-                    when (part) {
-                        "cover" -> {
-                            Box(contentAlignment = Alignment.Center) {
-                                ArtworkImage(
-                                    artworkUri = track.artworkUri,
-                                    contentDescription = track.title,
-                                    size = if (layoutConfig.density == LayoutDensity.COMPACT) 38.dp else 44.dp,
-                                    cornerRadius = artCorner
-                                )
-                                if (state.isPlaying && style != MiniPlayerStyle.APPLE_FLOAT) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(if (layoutConfig.density == LayoutDensity.COMPACT) 38.dp else 44.dp)
-                                            .clip(RoundedCornerShape(artCorner))
-                                            .background(Color.Black.copy(alpha = 0.36f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        PlayingEqualizerIndicator(isPlaying = true, color = SpotifyGreen)
-                                    }
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                        }
-                        "track_info" -> {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = track.title,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        color = SpotifyTextPrimary,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (style != MiniPlayerStyle.APPLE_FLOAT || track.artist.isNotBlank()) {
-                                    Text(
-                                        text = track.artist,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = SpotifyTextSecondary.copy(alpha = 0.9f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                        "output" -> if (layoutConfig.isSectionVisible("output") && onOpenAudioOutput != null &&
-                            (style == MiniPlayerStyle.SPOTIFY_BAR || style == MiniPlayerStyle.GLASS)
-                        ) {
-                            IconButton(onClick = onOpenAudioOutput, modifier = Modifier.size(34.dp)) {
-                                Icon(
-                                    imageVector = outputIcon,
-                                    contentDescription = "Вывод звука",
-                                    tint = SpotifyGreen.copy(alpha = 0.9f),
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                        }
-                        "favorite" -> if (onToggleFavorite != null && style != MiniPlayerStyle.APPLE_FLOAT) {
-                            IconButton(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleFavorite()
-                                },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                    contentDescription = "Любимое",
-                                    tint = if (isFavorite) SpotifyGreen else SpotifyTextSecondary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        "play_pause" -> if (state.isBuffering) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.padding(horizontal = 8.dp).size(22.dp),
-                                color = SpotifyGreen,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            val playBg = when (style) {
-                                MiniPlayerStyle.YANDEX_PILL -> SpotifyGreen
-                                MiniPlayerStyle.APPLE_FLOAT, MiniPlayerStyle.SPOTIFY_BAR -> Color.Transparent
-                                else -> Color.White.copy(alpha = 0.14f)
-                            }
-                            val playTint = if (style == MiniPlayerStyle.YANDEX_PILL) Color.Black else SpotifyTextPrimary
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(playBg)
-                                    .clickable(onClick = onPlayPause),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = "Play/Pause",
-                                    tint = playTint,
-                                    modifier = Modifier.size(if (style == MiniPlayerStyle.APPLE_FLOAT) 26.dp else 22.dp)
-                                )
-                            }
-                        }
-                        "next" -> if (style != MiniPlayerStyle.SPOTIFY_BAR) {
-                            IconButton(onClick = onNext, modifier = Modifier.size(34.dp)) {
-                                Icon(
-                                    imageVector = Icons.Default.SkipNext,
-                                    contentDescription = "Следующий",
-                                    tint = SpotifyTextPrimary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-                        "custom_actions" -> {
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(0.dp)
-                            ) {
-                                customActions.filter { it.enabled }.forEach { action ->
-                                    val image = when (action.command) {
-                                        LayoutActionCommand.TOGGLE_FAVORITE -> if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder
-                                        LayoutActionCommand.SHUFFLE_LIBRARY -> Icons.Default.Shuffle
-                                        LayoutActionCommand.NEXT_TRACK -> Icons.Default.SkipNext
-                                        LayoutActionCommand.PREVIOUS_TRACK -> Icons.Default.SkipPrevious
-                                        LayoutActionCommand.OPEN_HOME -> Icons.Default.Home
-                                        LayoutActionCommand.OPEN_SEARCH -> Icons.Default.Search
-                                        LayoutActionCommand.OPEN_LIBRARY -> Icons.Default.LibraryMusic
-                                        LayoutActionCommand.OPEN_PLAYER -> Icons.Default.PlayCircle
-                                        LayoutActionCommand.OPEN_EQUALIZER -> Icons.Default.GraphicEq
-                                        LayoutActionCommand.OPEN_AUDIO_OUTPUT -> Icons.Default.Headphones
-                                        LayoutActionCommand.OPEN_SLEEP_TIMER -> Icons.Default.Timer
-                                    }
-                                    IconButton(onClick = { onCustomAction(action.command) }, modifier = Modifier.size(32.dp)) {
-                                        Icon(
-                                            imageVector = image,
-                                            contentDescription = action.title,
-                                            tint = if (action.command == LayoutActionCommand.TOGGLE_FAVORITE && isFavorite) SpotifyGreen else SpotifyTextSecondary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
+            Box(contentAlignment = Alignment.Center) {
+                ArtworkImage(
+                    artworkUri = track.artworkUri,
+                    contentDescription = track.title,
+                    size = if (style == MiniPlayerStyle.SPOTIFY_BAR) 40.dp else 44.dp,
+                    cornerRadius = artCorner
+                )
+                if (state.isPlaying && style != MiniPlayerStyle.APPLE_FLOAT) {
+                    Box(
+                        modifier = Modifier
+                            .size(if (style == MiniPlayerStyle.SPOTIFY_BAR) 40.dp else 44.dp)
+                            .clip(RoundedCornerShape(artCorner))
+                            .background(Color.Black.copy(alpha = 0.36f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        PlayingEqualizerIndicator(isPlaying = true, color = SpotifyGreen)
                     }
                 }
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        color = SpotifyTextPrimary,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (style != MiniPlayerStyle.APPLE_FLOAT || track.artist.isNotBlank()) {
+                    Text(
+                        text = track.artist,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = SpotifyTextSecondary.copy(alpha = 0.9f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (onOpenAudioOutput != null && (style == MiniPlayerStyle.SPOTIFY_BAR || style == MiniPlayerStyle.GLASS)) {
+                IconButton(
+                    onClick = onOpenAudioOutput,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = outputIcon,
+                        contentDescription = "Вывод звука",
+                        tint = SpotifyGreen.copy(alpha = 0.9f),
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+
+            if (onToggleFavorite != null && style != MiniPlayerStyle.APPLE_FLOAT) {
+                IconButton(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleFavorite()
+                    },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        contentDescription = "Любимое",
+                        tint = if (isFavorite) SpotifyGreen else SpotifyTextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            if (state.isBuffering) {
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .padding(horizontal = 8.dp)
+                        .size(22.dp),
+                    color = SpotifyGreen,
+                    strokeWidth = 2.dp
+                )
+            } else {
+                val playBg = when (style) {
+                    MiniPlayerStyle.YANDEX_PILL -> SpotifyGreen
+                    MiniPlayerStyle.APPLE_FLOAT -> Color.Transparent
+                    MiniPlayerStyle.SPOTIFY_BAR -> Color.Transparent
+                    else -> Color.White.copy(alpha = 0.14f)
+                }
+                val playTint = if (style == MiniPlayerStyle.YANDEX_PILL) Color.Black else SpotifyTextPrimary
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(playBg)
+                        .clickable(onClick = onPlayPause),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = "Play/Pause",
+                        tint = playTint,
+                        modifier = Modifier.size(if (style == MiniPlayerStyle.APPLE_FLOAT) 26.dp else 22.dp)
+                    )
+                }
+            }
+
+            if (style != MiniPlayerStyle.SPOTIFY_BAR) {
+                IconButton(
+                    onClick = onNext,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipNext,
+                        contentDescription = "Следующий",
+                        tint = SpotifyTextPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
         }
 
-        if (layoutConfig.isSectionVisible("progress") && style != MiniPlayerStyle.APPLE_FLOAT && style != MiniPlayerStyle.DEEZER_TOP) {
+        if (style != MiniPlayerStyle.APPLE_FLOAT && style != MiniPlayerStyle.DEEZER_TOP) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

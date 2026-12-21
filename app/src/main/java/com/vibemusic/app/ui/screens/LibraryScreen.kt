@@ -74,12 +74,6 @@ import androidx.compose.ui.unit.sp
 import com.vibemusic.app.data.local.PlaylistEntity
 import com.vibemusic.app.data.local.PlaylistWithTracks
 import com.vibemusic.app.data.local.TrackEntity
-import com.vibemusic.app.data.prefs.LayoutScreen
-import com.vibemusic.app.data.prefs.LayoutCardStyle
-import com.vibemusic.app.data.prefs.LayoutDensity
-import com.vibemusic.app.data.prefs.LayoutHeaderStyle
-import com.vibemusic.app.data.prefs.isSectionVisible
-import com.vibemusic.app.data.prefs.rememberScreenLayoutConfig
 import com.vibemusic.app.data.local.TrackMetadataCleaner
 import com.vibemusic.app.ui.components.ArtworkImage
 import com.vibemusic.app.ui.components.PlaylistCoverCollage
@@ -163,29 +157,6 @@ fun LibraryScreen(
     onSyncLibrary: () -> Unit = {}
 ) {
     val filter = selectedFilter
-    val layoutConfig = rememberScreenLayoutConfig()
-    val layoutCardCornerRadius = when (layoutConfig.cardStyle) {
-        LayoutCardStyle.ORIGINAL -> 8.dp
-        LayoutCardStyle.FLAT -> 4.dp
-        LayoutCardStyle.ROUNDED -> 16.dp
-        LayoutCardStyle.COMPACT -> 8.dp
-        LayoutCardStyle.COVER_FIRST -> 18.dp
-    }
-    val filterSectionIds = mapOf(
-        LibraryFilter.ALL to "all_tracks",
-        LibraryFilter.DOWNLOADED to "downloads",
-        LibraryFilter.LOCAL to "local_tracks",
-        LibraryFilter.FAVORITES to "favorites",
-        LibraryFilter.PLAYLISTS to "playlists",
-        LibraryFilter.ALBUMS to "albums",
-        LibraryFilter.SMART to "smart",
-        LibraryFilter.ARTISTS to "artists",
-        LibraryFilter.FOLDERS to "folders"
-    )
-    val orderedLibraryFilters = layoutConfig.sectionOrder[LayoutScreen.LIBRARY].orEmpty()
-        .mapNotNull { id -> filterSectionIds.entries.firstOrNull { it.value == id }?.key }
-        .filter { layoutConfig.isSectionVisible(filterSectionIds.getValue(it)) || it == filter }
-        .distinct()
     var sortBy by remember { mutableStateOf(LibrarySort.RECENT) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showActionsSheet by remember { mutableStateOf(false) }
@@ -291,25 +262,16 @@ fun LibraryScreen(
                         }
                     }
                 }
-            } else if (layoutConfig.isSectionVisible("library_header")) {
+            } else {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = if (layoutConfig.density == LayoutDensity.COMPACT) 8.dp else 14.dp),
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text(
-                            "Медиатека",
-                            style = when (layoutConfig.headerStyle) {
-                                LayoutHeaderStyle.LARGE -> MaterialTheme.typography.displaySmall
-                                LayoutHeaderStyle.COMPACT -> MaterialTheme.typography.titleLarge
-                                LayoutHeaderStyle.CENTERED -> MaterialTheme.typography.headlineSmall
-                                LayoutHeaderStyle.MINIMAL -> MaterialTheme.typography.titleMedium
-                            },
-                            color = SpotifyTextPrimary
-                        )
+                        Text("Медиатека", style = MaterialTheme.typography.displaySmall, color = SpotifyTextPrimary)
                         Text(
                             "${allTracks.size} треков • ${playlists.size} плейлистов",
                             style = MaterialTheme.typography.labelMedium,
@@ -391,8 +353,8 @@ fun LibraryScreen(
                 }
             }
 
-            if (layoutConfig.isSectionVisible("filters")) VibePillSelector(
-                items = orderedLibraryFilters,
+            VibePillSelector(
+                items = LibraryFilter.entries,
                 selected = filter,
                 label = { it.label },
                 onSelect = { tab ->
@@ -403,7 +365,7 @@ fun LibraryScreen(
                 }
             )
 
-            if (layoutConfig.isSectionVisible("filters")) Spacer(Modifier.height(if (layoutConfig.density == LayoutDensity.COMPACT) 4.dp else 10.dp))
+            Spacer(Modifier.height(10.dp))
 
             val isTrackListMode = filter in listOf(LibraryFilter.ALL, LibraryFilter.DOWNLOADED, LibraryFilter.LOCAL, LibraryFilter.FAVORITES) ||
                 (filter == LibraryFilter.FOLDERS && selectedFolder != null) ||
@@ -444,7 +406,7 @@ fun LibraryScreen(
                 )
 
                 // Mood Tag Pills
-                if (layoutConfig.isSectionVisible("filters")) Row(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
@@ -483,7 +445,7 @@ fun LibraryScreen(
                                 onClick = onCreatePlaylist,
                                 tint = SpotifyGreen.copy(alpha = 0.14f),
                                 borderAlpha = 0.25f,
-                                cornerRadius = layoutCardCornerRadius
+                                cornerRadius = 16.dp
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -512,7 +474,7 @@ fun LibraryScreen(
                         items(playlists, key = { it.playlist.id }) { pw ->
                             VibeGlassCard(
                                 onClick = { onOpenPlaylist(pw) },
-                                cornerRadius = layoutCardCornerRadius
+                                cornerRadius = 16.dp
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -563,7 +525,7 @@ fun LibraryScreen(
                                 pair.forEach { (albumName, tracks) ->
                                     VibeGlassCard(
                                         modifier = Modifier.weight(1f),
-                                        cornerRadius = layoutCardCornerRadius,
+                                        cornerRadius = 16.dp,
                                         onClick = { selectedAlbum = albumName }
                                     ) {
                                         Column(modifier = Modifier.padding(10.dp)) {
@@ -605,7 +567,7 @@ fun LibraryScreen(
                         items(smartPlaylists, key = { it.first }) { (name, list) ->
                             VibeGlassCard(
                                 onClick = { selectedSmartTitle = name },
-                                cornerRadius = layoutCardCornerRadius
+                                cornerRadius = 16.dp
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -648,7 +610,7 @@ fun LibraryScreen(
                             val cover = tracks.firstOrNull { !it.artworkUri.isNullOrBlank() }?.artworkUri
                             VibeGlassCard(
                                 onClick = { onOpenArtist(artist) },
-                                cornerRadius = layoutCardCornerRadius
+                                cornerRadius = 16.dp
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -686,7 +648,7 @@ fun LibraryScreen(
                         items(folderGroups, key = { it.key }) { (folder, tracks) ->
                             VibeGlassCard(
                                 onClick = { selectedFolder = folder },
-                                cornerRadius = layoutCardCornerRadius
+                                cornerRadius = 16.dp
                             ) {
                                 Row(
                                     modifier = Modifier
