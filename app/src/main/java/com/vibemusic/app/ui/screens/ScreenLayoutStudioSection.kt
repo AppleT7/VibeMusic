@@ -1,5 +1,7 @@
 package com.vibemusic.app.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -89,7 +91,7 @@ fun ScreenLayoutStudioSection(onApplyStylePreset: (AppStylePreset) -> Unit = {})
                 }
             }
             Text("Вид карточек", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 LayoutCardStyle.values().forEach { style ->
                     FilterChip(
                         selected = config.cardStyle == style,
@@ -105,7 +107,7 @@ fun ScreenLayoutStudioSection(onApplyStylePreset: (AppStylePreset) -> Unit = {})
                 }
             }
             Text("Стиль шапки", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 LayoutHeaderStyle.values().forEach { style ->
                     FilterChip(
                         selected = config.headerStyle == style,
@@ -120,7 +122,7 @@ fun ScreenLayoutStudioSection(onApplyStylePreset: (AppStylePreset) -> Unit = {})
                 }
             }
             Text("Нижняя панель", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 LayoutNavigationStyle.values().forEach { style ->
                     FilterChip(
                         selected = config.navigationStyle == style,
@@ -169,7 +171,7 @@ fun ScreenLayoutStudioSection(onApplyStylePreset: (AppStylePreset) -> Unit = {})
                 }
             }
             Text("Настройка экранов", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 LayoutScreen.values().forEach { screen ->
                     FilterChip(selected = selectedScreen == screen, onClick = { selectedScreen = screen }, label = { Text(screen.title, style = MaterialTheme.typography.labelSmall) })
                 }
