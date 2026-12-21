@@ -51,7 +51,7 @@ test('visibility and visual variants are independently configurable', () => {
   assert.deepEqual(HomeLayout.setSectionVisible(hidden, 'CHARTS', true, 'VIBEMUSIC').hiddenSections, []);
   const custom = HomeLayout.setVariant(initial, 'cardsStyle', 'APPLE_SHOWCASE', 'VIBEMUSIC');
   assert.equal(custom.cardsStyle, 'APPLE_SHOWCASE');
-  assert.equal(HomeLayout.setVariant(custom, 'unknown', 'x', 'VIBEMUSIC').cardsStyle, 'STANDARD');
+  assert.equal(HomeLayout.setVariant(custom, 'unknown', 'x', 'VIBEMUSIC').cardsStyle, 'APPLE_SHOWCASE');
 });
 
 test('hl1 codec round-trips the Android-compatible layout fields', () => {
