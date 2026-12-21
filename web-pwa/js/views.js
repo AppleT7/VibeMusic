@@ -505,7 +505,7 @@
           <div class="tiny muted" style="word-break:break-all">${esc(preview)}</div>
           <div class="card-actions">
             <button class="btn small primary" type="button" data-action="chat-apply-theme" data-id="${esc(m.id)}">Применить тему в 1 клик</button>
-            <button class="btn small" type="button" data-action="chat-copy" data-id="${esc(m.id)}">Копировать VM2</button>
+            <button class="btn small" type="button" data-action="chat-copy" data-id="${esc(m.id)}">Копировать код оформления</button>
           </div>`;
       } else if (m.type === 'TRACK') {
         let p = {};
@@ -545,7 +545,7 @@
       </div>
       <div class="row wrap" style="gap:6px">
         <button class="btn small" type="button" data-action="chat-share-track">${icon('music')} Поделиться треком</button>
-        <button class="btn small" type="button" data-action="chat-share-theme">${icon('palette')} Поделиться темой VM2</button>
+        <button class="btn small" type="button" data-action="chat-share-theme">${icon('palette')} Поделиться оформлением</button>
       </div>
       ${peer.nowPlayingTitle ? `<div class="tiny muted">Сейчас слушает: ${esc(peer.nowPlayingTitle)}${peer.nowPlayingArtist ? ' — ' + esc(peer.nowPlayingArtist) : ''}</div>` : ''}
       <div class="chat-box" id="chat-box">${views.chatMessages()}</div>
@@ -635,7 +635,7 @@
     const hudKey = detectHudPreset(t);
     const hudOptions = Object.entries(VM.HUD_PRESETS).map(([k, p]) =>
       `<option value="${k}" ${hudKey === k ? 'selected' : ''}>${esc(p.name)}</option>`).join('') +
-      (hudKey === 'custom' ? '<option value="custom" selected>Своя раскладка (из VM2)</option>' : '');
+      (hudKey === 'custom' ? '<option value="custom" selected>Своя раскладка</option>' : '');
 
     const savedPresets = VM.themeStudio.list();
     const savedPresetCards = savedPresets.map((saved) => {
@@ -659,7 +659,7 @@
       </div>`;
     }).join('');
     const vm2 = VM.exportVm2(t);
-    const layoutOptions = [['CLASSIC', 'Классический'], ['FULLSCREEN', 'На весь экран'], ['VINYL', 'Винил'], ['MINIMAL', 'Минимализм'], ['CUSTOM_HUD', 'Свой HUD']];
+    const layoutOptions = [['CLASSIC', 'Классический'], ['FULLSCREEN', 'На весь экран'], ['VINYL', 'Винил'], ['MINIMAL', 'Минимализм'], ['CUSTOM_HUD', 'Своя компоновка']];
     const visOptions = [['OFF', 'Выкл'], ['BARS', 'Полосы'], ['MIRRORED_BARS', 'Зеркальные полосы'], ['SOUNDCLOUD_WAVE', 'Волна SoundCloud'], ['SMOOTH_WAVE', 'Плавная волна'], ['RING', 'Кольцо'], ['GLOW_PULSE', 'Световой импульс'], ['DOTS', 'Точки']];
     const visualizerColorOptions = [['ACCENT', 'Акцент темы'], ['COVER', 'Цвет обложки'], ['GRADIENT', 'Градиент'], ['WHITE', 'Белый'], ['CUSTOM', 'Свой цвет'], ['RAINBOW', 'Радуга']];
     const visualizerPlacementOptions = [['BELOW_COVER', 'Под обложкой'], ['BEHIND_COVER', 'За обложкой'], ['FULL_BACKGROUND', 'На весь фон'], ['AROUND_COVER', 'Вокруг обложки']];
@@ -721,11 +721,11 @@
 
         <div class="stack">
           <section class="card">
-            <h3>Плеер и HUD</h3>
+            <h3>Плеер и расположение элементов</h3>
             <div class="stack" style="gap:8px;margin-top:10px">
               ${selectField('playerLayout', 'Раскладка плеера', layoutOptions)}
               <div class="field">
-                <label>Встроенный пресет визуализатора</label>
+                <label>Готовые настройки визуализатора</label>
                 <select class="select" data-visualizer-preset>
                   <option value="custom" selected>Свои настройки</option>
                   ${visualizerPresets.map((preset) => `<option value="${esc(preset.id)}">${esc(preset.name)}</option>`).join('')}
@@ -734,10 +734,10 @@
               ${selectField('visualizer', 'Режим визуализатора', visOptions)}
               ${selectField('visualizerColorMode', 'Цвет визуализатора', visualizerColorOptions)}
               ${selectField('visualizerPlacement', 'Расположение визуализатора', visualizerPlacementOptions)}
-              <div class="field"><label>Палитра своего цвета</label><div class="vm-viz-palette">${(t.visualizerPalette || []).map((color) => `<button type="button" class="vm-viz-swatch ${color.toLowerCase() === String(t.visualizerCustomColor).toLowerCase() ? 'active' : ''}" data-action="viz-color" data-viz-color="${esc(color)}" style="--swatch:${esc(color)}" aria-label="Выбрать цвет ${esc(color)}"></button>`).join('')}</div><label class="color-line"><input type="color" value="${esc(t.visualizerCustomColor || '#1ed760')}" data-viz-custom-color><span>Пользовательский цвет</span><span class="tiny muted">${esc(t.visualizerCustomColor || '#1ed760')}</span></label></div>
-              ${rangeField('visualizerHeightDp', 'Высота визуализатора', 36, 220, 1, (v) => Math.round(v) + ' dp')}
+              <div class="field"><label>Палитра цветов</label><div class="vm-viz-palette">${(t.visualizerPalette || []).map((color) => `<button type="button" class="vm-viz-swatch ${color.toLowerCase() === String(t.visualizerCustomColor).toLowerCase() ? 'active' : ''}" data-action="viz-color" data-viz-color="${esc(color)}" style="--swatch:${esc(color)}" aria-label="Выбрать цвет ${esc(color)}"></button>`).join('')}</div><label class="color-line"><input type="color" value="${esc(t.visualizerCustomColor || '#1ed760')}" data-viz-custom-color><span>Пользовательский цвет</span><span class="tiny muted">${esc(t.visualizerCustomColor || '#1ed760')}</span></label></div>
+              ${rangeField('visualizerHeightDp', 'Высота визуализатора', 36, 220, 1, (v) => Math.round(v) + ' ед.')}
               ${rangeField('visualizerGlowIntensity', 'Интенсивность свечения', 0, 1, 0.05, (v) => Math.round(v * 100) + '%')}
-              ${rangeField('visualizerBarGapDp', 'Расстояние между полосами', 0, 8, 0.2, (v) => Number(v).toFixed(1) + ' dp')}
+              ${rangeField('visualizerBarGapDp', 'Расстояние между полосами', 0, 8, 0.2, (v) => Number(v).toFixed(1) + ' ед.')}
               <div class="field">
                 <label class="switch"><input type="checkbox" data-theme-toggle="visualizerMirrorReflection" ${t.visualizerMirrorReflection ? 'checked' : ''}><span>Зеркальное отражение</span></label>
                 <label class="switch"><input type="checkbox" data-theme-toggle="visualizerSymmetric" ${t.visualizerSymmetric ? 'checked' : ''}><span>Симметричный спектр</span></label>
@@ -746,7 +746,7 @@
               </div>
               ${selectField('seekbar', 'Стиль перемотки', seekOptions)}
               <div class="field">
-                <label>HUD-пресет (для CUSTOM_HUD и VM2)</label>
+                <label>Расположение элементов</label>
                 <select class="select" data-hud-preset>
                   ${hudOptions}
                 </select>
@@ -756,9 +756,9 @@
           </section>
 
           <section class="card">
-            <h3>Экспорт VM2</h3>
+            <h3>Экспорт оформления</h3>
             <textarea class="textarea mono" id="vm2-out" readonly rows="4" style="margin-top:9px">${esc(vm2)}</textarea>
-            <p class="note" style="margin-top:6px">${t.hudLayouts && Object.keys(t.hudLayouts).length ? 'Включено HUD-элементов: ' + Object.keys(t.hudLayouts).length : 'HUD-раскладки не заданы (классика)'}${t.playerLayout === 'CUSTOM_HUD' ? ' • раскладка CUSTOM_HUD' : ''}</p>
+            <p class="note" style="margin-top:6px">${t.hudLayouts && Object.keys(t.hudLayouts).length ? 'Настроено элементов плеера: ' + Object.keys(t.hudLayouts).length : 'Стандартное расположение элементов'}${t.playerLayout === 'CUSTOM_HUD' ? ' • индивидуальная компоновка' : ''}</p>
             <div class="row wrap" style="margin-top:9px">
               <button class="btn primary small" type="button" data-action="theme-export-copy">${icon('copy')} Копировать VM2</button>
               <button class="btn small" type="button" data-action="theme-share-modal">${icon('send')} Отправить другу</button>
@@ -768,9 +768,9 @@
       </div>
 
       <section class="card">
-        <h3>Импорт темы</h3>
+        <h3>Импорт оформления</h3>
         <form class="stack" data-form="theme-import" style="margin-top:9px">
-          <textarea class="textarea mono" name="code" rows="3" placeholder="Вставьте VM2:… / VM1:… или JSON темы" required></textarea>
+          <textarea class="textarea mono" name="code" rows="3" placeholder="Вставьте код оформления или данные в формате JSON" required></textarea>
           <div class="row wrap">
             <button class="btn primary small" type="submit">${icon('check')} Применить тему</button>
             <button class="btn small" type="button" data-action="theme-reset">${icon('refresh')} Сбросить оформление</button>
