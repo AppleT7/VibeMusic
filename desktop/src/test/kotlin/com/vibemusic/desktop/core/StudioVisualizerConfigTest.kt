@@ -25,7 +25,7 @@ fun main() {
     check(clamped.bassBoost == 2f)
 
     check(StudioVisualizerPresets.builtIns.map { it.name }.toSet() == setOf(
-        "VibeMusic", "SoundCloud", "Spotify", "Яндекс Музыка", "Apple Music", "Deezer"
+        "VibeMusic", "SoundCloud", "Spotify", "Яндекс Музыка", "Apple Music", "Deezer", "Клуб / Фон"
     ))
     check(StudioVisualizerPresets.builtIns.size == 7)
     check(StudioVisualizerPresets.builtIns.any { it.id == "club-background" && it.config.placement == "FULL_BACKGROUND" })
