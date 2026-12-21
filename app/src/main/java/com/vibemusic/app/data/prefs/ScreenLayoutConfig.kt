@@ -95,7 +95,7 @@ data class LayoutSection(val id: String, val title: String)
 
 object ScreenLayoutCatalog {
     val sections: Map<LayoutScreen, List<LayoutSection>> = mapOf(
-        LayoutScreen.HOME to listOf("greeting" to "Приветствие", "quick_actions" to "Быстрые действия", "my_wave" to "Моя волна", "recent" to "Недавно слушали", "mixes" to "Подборки", "charts" to "Чарты").map { LayoutSection(it.first, it.second) },
+        LayoutScreen.HOME to listOf("greeting" to "Приветствие", "quick_actions" to "Быстрые действия", "my_wave" to "Моя волна", "recent" to "Недавно слушали", "mixes" to "Подборки", "recommendations" to "Рекомендации", "charts" to "Чарты").map { LayoutSection(it.first, it.second) },
         LayoutScreen.SEARCH to listOf("search_field" to "Строка поиска", "categories" to "Жанры и настроения", "history" to "История", "trending" to "Популярное", "results" to "Результаты").map { LayoutSection(it.first, it.second) },
         LayoutScreen.LIBRARY to listOf("library_header" to "Шапка медиатеки", "filters" to "Фильтры", "playlists" to "Плейлисты", "albums" to "Альбомы", "artists" to "Исполнители", "downloads" to "Загрузки").map { LayoutSection(it.first, it.second) },
         LayoutScreen.NAVIGATION to listOf("home_tab" to "Главная", "search_tab" to "Поиск", "wave_tab" to "Моя волна", "library_tab" to "Медиатека", "profile_tab" to "Профиль").map { LayoutSection(it.first, it.second) },
@@ -103,7 +103,7 @@ object ScreenLayoutCatalog {
     )
 
     val presets: List<Pair<String, ScreenLayoutConfig>> = listOf(
-        "VibeMusic" to preset("vibemusic", LayoutCardStyle.ROUNDED, LayoutDensity.STANDARD, LayoutHeaderStyle.LARGE, LayoutNavigationStyle.LABELS_AND_ICONS, mapOf(LayoutScreen.HOME to listOf("greeting", "quick_actions", "my_wave", "recent", "mixes", "charts"))),
+        "VibeMusic" to preset("vibemusic", LayoutCardStyle.ROUNDED, LayoutDensity.STANDARD, LayoutHeaderStyle.LARGE, LayoutNavigationStyle.LABELS_AND_ICONS, mapOf(LayoutScreen.HOME to listOf("greeting", "quick_actions", "my_wave", "recent", "mixes", "recommendations", "charts"))),
         "Spotify" to preset("spotify", LayoutCardStyle.ROUNDED, LayoutDensity.COMPACT, LayoutHeaderStyle.LARGE, LayoutNavigationStyle.LABELS_AND_ICONS, mapOf(LayoutScreen.HOME to listOf("greeting", "recent", "mixes", "charts", "my_wave", "quick_actions"), LayoutScreen.LIBRARY to listOf("library_header", "filters", "playlists", "artists", "albums", "downloads"))),
         "SoundCloud" to preset("soundcloud", LayoutCardStyle.FLAT, LayoutDensity.COMFORTABLE, LayoutHeaderStyle.COMPACT, LayoutNavigationStyle.PILL, mapOf(LayoutScreen.HOME to listOf("greeting", "my_wave", "recent", "charts", "mixes", "quick_actions"), LayoutScreen.SEARCH to listOf("search_field", "trending", "categories", "history", "results"))),
         "Яндекс Музыка" to preset("yandex", LayoutCardStyle.COVER_FIRST, LayoutDensity.STANDARD, LayoutHeaderStyle.LARGE, LayoutNavigationStyle.FLOATING, mapOf(LayoutScreen.HOME to listOf("greeting", "my_wave", "mixes", "recent", "charts", "quick_actions"))),
@@ -128,4 +128,4 @@ fun defaultActions(): List<LayoutAction> = listOf(
 fun ScreenLayoutConfig.isSectionVisible(sectionId: String): Boolean = sectionId !in hiddenSections
 
 fun ScreenLayoutConfig.orderedSections(screen: LayoutScreen): List<String> =
-    sectionOrder[screen].orEmpty().filter(::isSectionVisible)
+    sectionOrder[screen].orEmpty().filter { isSectionVisible(it) }
