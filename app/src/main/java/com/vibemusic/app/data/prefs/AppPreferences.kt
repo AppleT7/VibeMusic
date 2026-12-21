@@ -468,6 +468,27 @@ enum class AppStylePreset(
         cardCornerRadiusDp = 16,
         meshGradient = true,
         compact = false
+    ),
+    SOUNDCLOUD(
+        label = "SoundCloud",
+        subtitle = "Тёмная тема с оранжевым акцентом",
+        accentHex = 0xFFFF5500,
+        bgHex = 0xFF101010,
+        surfaceHex = 0xFF181818,
+        cardHex = 0xFF242424,
+        textHex = 0xFFFFFFFF,
+        bgPreset = AppBgPreset.SPOTIFY_DARK,
+        fontStyle = AppFontStyle.SANS,
+        playerLayout = PlayerLayoutStyle.CLASSIC,
+        visualizerStyle = VisualizerStyle.WAVE,
+        seekbarStyle = SeekbarStyle.WAVEFORM,
+        navBarStyle = NavBarStyle.TOP_LINE,
+        miniPlayerStyle = MiniPlayerStyle.DEEZER_TOP,
+        playButtonStyle = PlayButtonStyle.ACCENT_CIRCLE,
+        cornerRadiusDp = 12,
+        cardCornerRadiusDp = 16,
+        meshGradient = false,
+        compact = false
     )
 }
 
@@ -1034,6 +1055,55 @@ class AppPreferences(context: Context) {
         _state.value = loadState()
     }
 
+    private fun savedUserThemePresetStore(): SavedUserThemePresetStore =
+        SavedUserThemePresetStore(prefs.getString(KEY_SAVED_USER_THEME_PRESETS, "[]") ?: "[]")
+
+    private fun persistSavedUserThemePresetStore(store: SavedUserThemePresetStore) {
+        prefs.edit().putString(KEY_SAVED_USER_THEME_PRESETS, store.toJson()).apply()
+    }
+
+    fun getSavedUserThemePresets(): List<SavedUserThemePreset> =
+        savedUserThemePresetStore().all()
+
+    fun saveUserThemePreset(name: String): SavedUserThemePreset {
+        val store = savedUserThemePresetStore()
+        val saved = store.save(name, SavedUserThemeSnapshot.from(_state.value))
+        persistSavedUserThemePresetStore(store)
+        return saved
+    }
+
+    fun renameUserThemePreset(id: String, name: String): SavedUserThemePreset? {
+        val store = savedUserThemePresetStore()
+        val renamed = store.rename(id, name) ?: return null
+        persistSavedUserThemePresetStore(store)
+        return renamed
+    }
+
+    fun duplicateUserThemePreset(id: String, name: String? = null): SavedUserThemePreset? {
+        val store = savedUserThemePresetStore()
+        val duplicate = store.duplicate(id, name) ?: return null
+        persistSavedUserThemePresetStore(store)
+        return duplicate
+    }
+
+    fun deleteUserThemePreset(id: String): Boolean {
+        val store = savedUserThemePresetStore()
+        if (!store.delete(id)) return false
+        persistSavedUserThemePresetStore(store)
+        return true
+    }
+
+    fun exportUserThemePresetCode(id: String): String? =
+        savedUserThemePresetStore().exportVm2Code(id)
+
+    fun importUserThemePresetCode(code: String, name: String? = null): Result<SavedUserThemePreset> =
+        runCatching {
+            val store = savedUserThemePresetStore()
+            val imported = store.importVm2Code(code, name)
+            persistSavedUserThemePresetStore(store)
+            imported
+        }
+
     fun setHideAiTracks(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_HIDE_AI_TRACKS, enabled).apply()
         _state.value = _state.value.copy(hideAiTracks = enabled)
@@ -1081,6 +1151,7 @@ class AppPreferences(context: Context) {
             put("cardRadius", s.cardCornerRadiusDp)
             put("compact", s.compactMode)
             put("layout", s.playerLayout.name)
+            put("nowPlayingMode", s.nowPlayingVisualMode.name)
             put("vis", s.visualizerStyle.name)
             put("seekbar", s.seekbarStyle.name)
             put("lyricsPill", s.showPlayerLyricsPill)
@@ -1336,6 +1407,7 @@ class AppPreferences(context: Context) {
         private const val KEY_SEARCH_HISTORY = "search_history"
         private const val KEY_PER_DEVICE_EQ = "per_device_eq"
         private const val KEY_SAVED_GLOBAL_EQ = "saved_global_eq"
+        private const val KEY_SAVED_USER_THEME_PRESETS = "saved_user_theme_presets"
         private const val KEY_SEEKBAR_STYLE = "seekbar_style"
         private const val KEY_SHOW_PLAYER_LYRICS_PILL = "show_player_lyrics_pill"
         private const val KEY_KEEP_SCREEN_ON_LV = "keep_screen_on_lv"
