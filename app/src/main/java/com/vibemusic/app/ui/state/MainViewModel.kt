@@ -2,7 +2,6 @@ package com.vibemusic.app.ui.state
 
 import android.app.Application
 import android.content.ComponentName
-import android.content.Intent
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
@@ -952,6 +951,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun downloadOnlineTrack(item: OnlineTrackResult) {
+        if (item.provider == "youtube" || item.provider == "youtube_music") {
+            _messages.tryEmit("Этот источник не предоставляет разрешённую загрузку. Скачивание доступно только для треков с официальной ссылкой загрузки.")
+            return
+        }
         if (_downloadProgress.value.containsKey(item.videoId)) return
         viewModelScope.launch {
             performDownload(item)
@@ -959,6 +962,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun performDownload(item: OnlineTrackResult) {
+        if (item.provider == "youtube" || item.provider == "youtube_music") {
+            _messages.tryEmit("YouTube не предоставляет разрешённую загрузку этого трека.")
+            return
+        }
         if (_downloadProgress.value.containsKey(item.videoId)) return
         _downloadProgress.value = _downloadProgress.value + (item.videoId to 0.01f)
         val format = prefs.state.value.audioFormat
@@ -1030,23 +1037,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
-                .onFailure {
-                    if (item.provider == "youtube" || item.provider == "youtube_music") {
-                        val watchUrl = item.watchUrl.takeIf { it.startsWith("https://") }
-                            ?: "https://www.youtube.com/watch?v=${Uri.encode(item.videoId)}"
-                        runCatching {
-                            getApplication<android.app.Application>().startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(watchUrl))
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        }.onSuccess {
-                            _messages.tryEmit("Открываю официальный плеер YouTube: ${item.title}")
-                        }.onFailure {
-                            _messages.tryEmit("Не удалось открыть YouTube для «${item.title}».")
+                .onFailure { error ->
+                    val reason = error.localizedMessage?.takeIf { it.isNotBlank() }
+                    _messages.tryEmit(
+                        if (item.provider == "youtube" || item.provider == "youtube_music") {
+                            "Не удалось воспроизвести «${item.title}» внутри VibeMusic: YouTube не предоставил доступный аудиопоток. Внешнее приложение не открывается."
+                        } else {
+                            "Не удалось запустить поток для «${item.title}».${reason?.let { " $it" } ?: " Источник не предоставил доступный аудиопоток."}"
                         }
-                    } else {
-                        _messages.tryEmit("Не удалось запустить поток для «${item.title}». Источник не предоставил доступный аудиопоток.")
-                    }
+                    )
                 }
         }
     }
