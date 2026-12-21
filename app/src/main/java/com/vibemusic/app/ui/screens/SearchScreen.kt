@@ -82,6 +82,7 @@ import com.vibemusic.app.data.local.AiTrackDetector
 import com.vibemusic.app.data.local.TrackEntity
 import com.vibemusic.app.data.prefs.AppPreferences
 import com.vibemusic.app.data.prefs.LayoutHeaderStyle
+import com.vibemusic.app.data.prefs.LayoutCardStyle
 import com.vibemusic.app.data.prefs.LayoutScreen
 import com.vibemusic.app.data.prefs.orderedSections
 import com.vibemusic.app.data.prefs.isSectionVisible
@@ -471,7 +472,13 @@ fun SearchScreen(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         pair.forEach { tile ->
-                                            val shape = RoundedCornerShape(16.dp)
+                                            val shape = RoundedCornerShape(when (layoutConfig.cardStyle) {
+                                        LayoutCardStyle.ORIGINAL -> 8.dp
+                                        LayoutCardStyle.FLAT -> 4.dp
+                                        LayoutCardStyle.ROUNDED -> 16.dp
+                                        LayoutCardStyle.COMPACT -> 8.dp
+                                        LayoutCardStyle.COVER_FIRST -> 18.dp
+                                    })
                                             Box(
                                                 modifier = Modifier
                                                     .weight(1f)
