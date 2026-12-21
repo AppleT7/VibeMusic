@@ -246,6 +246,7 @@
   let eqContext = null;
   let eqSource = null;
   let eqFilters = [];
+  let eqAnalyser = null;
   let eqFailed = false;
   let lastPosUpdate = 0;
   let initDone = false;
@@ -282,14 +283,25 @@
         filter.type = 'peaking'; filter.frequency.value = frequency; filter.Q.value = 1; filter.gain.value = 0;
         previous.connect(filter); previous = filter; return filter;
       });
-      previous.connect(eqContext.destination); applyEqFilters(); return true;
+      eqAnalyser = eqContext.createAnalyser();
+      eqAnalyser.fftSize = 256;
+      eqAnalyser.smoothingTimeConstant = 0.82;
+      previous.connect(eqAnalyser);
+      eqAnalyser.connect(eqContext.destination);
+      applyEqFilters(); return true;
     } catch (_) {
       // If graph construction fails after creating the source node, reconnect it
       // directly so the local file remains audible without EQ.
       try { if (eqSource && eqContext) { eqSource.disconnect(); eqSource.connect(eqContext.destination); } } catch (_) {}
-      eqFailed = true; eqFilters = []; return false;
+      eqFailed = true; eqFilters = []; eqAnalyser = null; return false;
     }
   }
+  VM.getVisualizerSpectrum = () => {
+    if (!eqAnalyser || VM.getAudio() !== localAudioEl || !player.playing) return null;
+    const values = new Uint8Array(eqAnalyser.frequencyBinCount);
+    eqAnalyser.getByteFrequencyData(values);
+    return values;
+  };
   VM.toggleEqualizer = () => { player.eqOpen = !player.eqOpen; emit(); };
   VM.setEqEnabled = async (enabled) => {
     if (enabled && !isLocalAudioUrl(player.current && player.current.streamUrl)) {
@@ -554,7 +566,8 @@
     player.activeTrackId = track.id;
     try {
       if (a === localAudioEl) {
-        if (player.eqEnabled && !ensureLocalEqGraph()) player.eqEnabled = false;
+        const visualizerEnabled = !!(VM.state && VM.state.theme && VM.state.theme.visualizer !== 'OFF');
+        if ((player.eqEnabled || visualizerEnabled) && !ensureLocalEqGraph() && player.eqEnabled) player.eqEnabled = false;
         // Once a MediaElementSource is created, the element remains routed
         // through its AudioContext even with flat EQ gains. Resume that graph
         // on every local playback to avoid silence after background suspension.

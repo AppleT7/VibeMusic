@@ -153,37 +153,37 @@
       label: 'VibeMusic', sub: 'Стекло и неон', accent: 0xFF1ED760,
       bg: 0xFF101214, surface: 0xFF171B1F, card: 0xFF20272D, text: 0xFFFFFFFF,
       accentContrast: '#06130B', fontFamily: 'VIBEMUSIC', radius: 14, cardRadius: 20,
-      playerLayout: 'CLASSIC', visualizer: 'BARS', seekbar: 'NEON',
+      playerLayout: 'CLASSIC', visualizer: 'BARS', visualizerColorMode: 'ACCENT', visualizerCustomColor: '#1ed760', seekbar: 'NEON',
     },
     SPOTIFY: {
       label: 'Spotify', sub: 'Плотный минимализм', accent: 0xFF1DB954,
       bg: 0xFF121212, surface: 0xFF181818, card: 0xFF242424, text: 0xFFFFFFFF,
       accentContrast: '#06130B', fontFamily: 'SPOTIFY', radius: 8, cardRadius: 12,
-      playerLayout: 'MINIMAL', visualizer: 'BARS', seekbar: 'SLIDER',
+      playerLayout: 'MINIMAL', visualizer: 'MIRRORED_BARS', visualizerColorMode: 'ACCENT', visualizerCustomColor: '#1db954', seekbar: 'SLIDER',
     },
     APPLE: {
       label: 'Apple Music', sub: 'Чистый iOS и крупные формы', accent: 0xFFFA243C,
       bg: 0xFF000000, surface: 0xFF111114, card: 0xFF1C1C22, text: 0xFFFFFFFF,
       accentContrast: '#FFFFFF', fontFamily: 'APPLE', radius: 16, cardRadius: 24,
-      playerLayout: 'FULLSCREEN', visualizer: 'RING', seekbar: 'SLIDER',
+      playerLayout: 'FULLSCREEN', visualizer: 'RING', visualizerColorMode: 'GRADIENT', visualizerCustomColor: '#fa243c', seekbar: 'SLIDER',
     },
     YANDEX: {
       label: 'Яндекс Музыка', sub: 'Тёплый графит и янтарь', accent: 0xFFFFCC00,
       bg: 0xFF0E0D0C, surface: 0xFF191613, card: 0xFF25211C, text: 0xFFFFFFFF,
       accentContrast: '#17120A', fontFamily: 'YANDEX', radius: 18, cardRadius: 22,
-      playerLayout: 'CLASSIC', visualizer: 'WAVE', seekbar: 'NEON',
+      playerLayout: 'CLASSIC', visualizer: 'SMOOTH_WAVE', visualizerColorMode: 'CUSTOM', visualizerCustomColor: '#ffcc00', seekbar: 'NEON',
     },
     DEEZER: {
       label: 'Deezer', sub: 'Flow и ультрафиолет', accent: 0xFFA238FF,
       bg: 0xFF0B0712, surface: 0xFF160F22, card: 0xFF241833, text: 0xFFFFFFFF,
       accentContrast: '#FFFFFF', fontFamily: 'DEEZER', radius: 14, cardRadius: 18,
-      playerLayout: 'FULLSCREEN', visualizer: 'RING', seekbar: 'NEON',
+      playerLayout: 'FULLSCREEN', visualizer: 'GLOW_PULSE', visualizerColorMode: 'GRADIENT', visualizerCustomColor: '#a238ff', seekbar: 'NEON',
     },
     SOUNDCLOUD: {
       label: 'SoundCloud', sub: 'Тёмная сцена и waveform', accent: 0xFFFF5500,
       bg: 0xFF0B0B0D, surface: 0xFF151515, card: 0xFF222222, text: 0xFFFFFFFF,
       accentContrast: '#FFFFFF', fontFamily: 'SOUNDCLOUD', radius: 18, cardRadius: 24,
-      playerLayout: 'CLASSIC', visualizer: 'WAVE', seekbar: 'WAVEFORM',
+      playerLayout: 'CLASSIC', visualizer: 'WAVE', visualizerColorMode: 'CUSTOM', visualizerCustomColor: '#ff5500', seekbar: 'WAVEFORM',
     },
   };
 
@@ -197,6 +197,8 @@
       radius: p.radius, cardRadius: p.cardRadius,
       fontScale: 1, buttonScale: 1,
       playerLayout: p.playerLayout, visualizer: p.visualizer, seekbar: p.seekbar,
+      visualizerColorMode: p.visualizerColorMode || 'ACCENT', visualizerCustomColor: p.visualizerCustomColor || '#1ed760',
+      visualizerPalette: ['#1ed760', '#ff5500', '#1db954', '#fa243c', '#ffcc00', '#a238ff', '#ffffff', '#00d1ff', '#ff4fa3', '#7cff6b', '#8b8bff', '#ff9f43'],
       dockActions: ['LYRICS', 'SPEED', 'EQUALIZER', 'OUTPUT', 'SLEEP', 'MORE'],
       hudLayouts: {},
     };

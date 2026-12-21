@@ -40,7 +40,11 @@
     t.fontFamily = VM.THEME_FONTS[t.fontFamily] ? t.fontFamily : base.fontFamily;
     t.accentContrast = /^#[0-9a-f]{6}$/i.test(String(t.accentContrast || '')) ? t.accentContrast : base.accentContrast;
     if (!['CLASSIC', 'FULLSCREEN', 'VINYL', 'MINIMAL', 'CUSTOM_HUD'].includes(t.playerLayout)) t.playerLayout = base.playerLayout;
-    if (!['OFF', 'BARS', 'WAVE', 'RING'].includes(t.visualizer)) t.visualizer = base.visualizer;
+    if (t.visualizer === 'WAVE') t.visualizer = 'SOUNDCLOUD_WAVE'; // Legacy SoundCloud preset value.
+    if (!['OFF', 'BARS', 'MIRRORED_BARS', 'SOUNDCLOUD_WAVE', 'SMOOTH_WAVE', 'RING', 'GLOW_PULSE', 'DOTS'].includes(t.visualizer)) t.visualizer = base.visualizer;
+    if (!['ACCENT', 'COVER', 'GRADIENT', 'WHITE', 'CUSTOM'].includes(t.visualizerColorMode)) t.visualizerColorMode = base.visualizerColorMode || 'ACCENT';
+    if (typeof t.visualizerCustomColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(t.visualizerCustomColor)) t.visualizerCustomColor = base.visualizerCustomColor || '#1ed760';
+    if (!Array.isArray(t.visualizerPalette)) t.visualizerPalette = base.visualizerPalette || [];
     if (!['WAVEFORM', 'SLIDER', 'NEON'].includes(t.seekbar)) t.seekbar = base.seekbar;
     return t;
   }
@@ -363,7 +367,7 @@
 
   function applyPreset(name) {
     if (!VM.PRESETS[name]) return;
-    state.theme = VM.themeFromPreset(name);
+    state.theme = normalizeTheme(VM.themeFromPreset(name));
     applyAndSaveTheme();
     render();
     VM.toast('Оформление: ' + VM.PRESETS[name].label);
@@ -519,6 +523,7 @@
   async function handleAction(action, el) {
     switch (action) {
       case 'nav': navigate(el.dataset.route || 'home'); break;
+      case 'viz-color': state.theme.visualizerCustomColor = el.dataset.vizColor || '#1ed760'; state.theme.visualizerColorMode = 'CUSTOM'; applyAndSaveTheme(); render(); break;
       case 'top-account': if (VM.isLoggedIn()) navigate('more'); else VM.modals.openAuth('login'); break;
       case 'open-auth': VM.modals.openAuth(el.dataset.mode === 'register' ? 'register' : 'login'); break;
       case 'modal-close': VM.modals.close(); break;
@@ -1215,6 +1220,15 @@
           VM.toast(state.localAudioError, true);
           render();
         });
+        return;
+      }
+      if (t.dataset && t.dataset.vizColor) {
+        state.theme.visualizerCustomColor = t.dataset.vizColor;
+        state.theme.visualizerColorMode = 'CUSTOM'; applyAndSaveTheme(); render(); return;
+      }
+      if (t.dataset && t.dataset.vizCustomColor !== undefined) {
+        state.theme.visualizerCustomColor = t.value; state.theme.visualizerColorMode = 'CUSTOM'; applyAndSaveTheme();
+        const label = t.closest('.color-line'); if (label) { const spans = label.querySelectorAll('span'); if (spans.length) spans[spans.length - 1].textContent = t.value.toUpperCase(); }
         return;
       }
       if (t.dataset && t.dataset.themeSelect) {

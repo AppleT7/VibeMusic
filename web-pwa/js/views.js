@@ -574,12 +574,13 @@
     }).join('');
     const vm2 = VM.exportVm2(t);
     const layoutOptions = [['CLASSIC', 'Классический'], ['FULLSCREEN', 'На весь экран'], ['VINYL', 'Винил'], ['MINIMAL', 'Минимализм'], ['CUSTOM_HUD', 'Свой HUD']];
-    const visOptions = [['OFF', 'Выкл'], ['BARS', 'Полосы'], ['WAVE', 'Волна'], ['RING', 'Кольцо']];
+    const visOptions = [['OFF', 'Выкл'], ['BARS', 'Полосы'], ['MIRRORED_BARS', 'Зеркальные полосы'], ['SOUNDCLOUD_WAVE', 'Волна SoundCloud'], ['SMOOTH_WAVE', 'Плавная волна'], ['RING', 'Кольцо'], ['GLOW_PULSE', 'Световой импульс'], ['DOTS', 'Точки']];
+    const visualizerColorOptions = [['ACCENT', 'Акцент темы'], ['COVER', 'Цвет обложки'], ['GRADIENT', 'Градиент'], ['WHITE', 'Белый'], ['CUSTOM', 'Свой цвет']];
     const seekOptions = [['WAVEFORM', 'Волна'], ['SLIDER', 'Классика'], ['NEON', 'Неон']];
     const selectField = (key, label, options) => `<div class="field">
       <label>${label}</label>
       <select class="select" data-theme-select="${key}">
-        ${options.map(([v, l]) => `<option value="${v}" ${t[key] === v ? 'selected' : ''}>${l}</option>`).join('')}
+        ${options.map(([v, l]) => `<option value="${v}" ${(key === 'visualizer' && t[key] === 'WAVE' ? 'SOUNDCLOUD_WAVE' : t[key]) === v ? 'selected' : ''}>${l}</option>`).join('')}
       </select>
     </div>`;
 
@@ -633,7 +634,9 @@
             <h3>Плеер и HUD</h3>
             <div class="stack" style="gap:8px;margin-top:10px">
               ${selectField('playerLayout', 'Раскладка плеера', layoutOptions)}
-              ${selectField('visualizer', 'Визуализатор', visOptions)}
+              ${selectField('visualizer', 'Режим визуализатора', visOptions)}
+              ${selectField('visualizerColorMode', 'Цвет визуализатора', visualizerColorOptions)}
+              <div class="field"><label>Палитра своего цвета</label><div class="vm-viz-palette">${(t.visualizerPalette || []).map((color) => `<button type="button" class="vm-viz-swatch ${color.toLowerCase() === String(t.visualizerCustomColor).toLowerCase() ? 'active' : ''}" data-action="viz-color" data-viz-color="${esc(color)}" style="--swatch:${esc(color)}" aria-label="Выбрать цвет ${esc(color)}"></button>`).join('')}</div><label class="color-line"><input type="color" value="${esc(t.visualizerCustomColor || '#1ed760')}" data-viz-custom-color><span>Пользовательский цвет</span><span class="tiny muted">${esc(t.visualizerCustomColor || '#1ed760')}</span></label></div>
               ${selectField('seekbar', 'Стиль перемотки', seekOptions)}
               <div class="field">
                 <label>HUD-пресет (для CUSTOM_HUD и VM2)</label>
@@ -767,17 +770,9 @@
   };
 
   // ---------- Player ----------
-  function vizHtml(visualizer, playing) {
+  function vizHtml(visualizer, playing, artworkUrl) {
     if (visualizer === 'OFF') return '';
-    if (visualizer === 'RING') return `<div class="viz-ring ${playing ? '' : 'paused'}" aria-hidden="true"><span></span></div>`;
-    const bars = [];
-    const count = 24;
-    for (let i = 0; i < count; i++) {
-      const delay = (-(i * 0.07)).toFixed(2);
-      const dur = (0.65 + ((i * 13) % 7) * 0.09).toFixed(2);
-      bars.push(`<span style="animation-delay:${delay}s;animation-duration:${dur}s;height:${22 + ((i * 29) % 72)}%"></span>`);
-    }
-    return `<div class="viz ${playing ? '' : 'paused'} ${visualizer === 'WAVE' ? 'wave' : ''}" aria-hidden="true">${bars.join('')}</div>`;
+    return `<canvas class="vm-visualizer-canvas ${playing ? 'is-playing' : 'is-paused'}" data-vm-visualizer="${esc(visualizer)}" data-cover-url="${esc(artworkUrl || '')}" aria-label="Аудиовизуализатор" role="img"></canvas>`;
   }
 
   function favoriteIds() {
@@ -829,7 +824,7 @@
       </div>
       <div class="player-stage">
         <div class="player-art-wrap"><div class="player-art">${art}</div></div>
-        ${vizHtml(VM.state.theme.visualizer, p.playing)}
+        ${vizHtml(VM.state.theme.visualizer, p.playing, cur.artworkUrl)}
         <div class="player-title">${esc(cur.title)}</div>
         <div class="player-artist">${esc(cur.artist)}${cur.album ? ' • ' + esc(cur.album) : ''}${cur.source ? ' • ' + esc(cur.source) : ''}</div>
         <div class="player-progress">
@@ -892,7 +887,7 @@
       ? `<img src="${esc(cur.artworkUrl)}" alt="" crossorigin="anonymous">` : icon('music');
     const fav = favoriteIds().includes(cur.id);
     const pieces = [];
-    pieces.push(wrap('VISUALIZER_RING', '<div class="hud-ring" aria-hidden="true"></div>'));
+    pieces.push(t.visualizer === 'OFF' ? '' : wrap('VISUALIZER_RING', `<canvas class="vm-visualizer-canvas hud-visualizer-canvas ${p.playing ? 'is-playing' : 'is-paused'}" data-vm-visualizer="${esc(t.visualizer || 'BARS')}" data-cover-url="${esc(cur.artworkUrl || '')}" aria-label="Аудиовизуализатор" role="img"></canvas>`));
     pieces.push(wrap('ARTWORK', `<div class="player-art hud-art">${art}</div>`));
     pieces.push(wrap('TITLE_ARTIST', `<div class="hud-title-wrap"><div class="player-title">${esc(cur.title)}</div><div class="player-artist">${esc(cur.artist)}</div></div>`));
     pieces.push(wrap('FAVORITE_BTN', `<button class="icon-btn hud-round ${fav ? 'accent' : ''}" type="button" data-action="player-favorite" aria-label="В избранное">${icon('heart')}</button>`));
@@ -908,7 +903,7 @@
     pieces.push(wrap('SPEED_BTN', `<button class="chip active" type="button" data-action="player-speed">${esc(String(p.speed))}×</button>`));
     pieces.push(wrap('TIMER_BTN', `<button class="chip" type="button" data-action="player-timer">${VM.state.sleepMinutes === -1 ? 'До конца' : (VM.state.sleepMinutes ? 'Сон ' + VM.state.sleepMinutes + 'м' : 'Таймер сна')}</button>`));
     pieces.push(wrap('SHARE_BTN', `<button class="icon-btn hud-round" type="button" data-action="player-share" aria-label="Поделиться">${icon('share')}</button>`));
-    return `<div class="player-overlay hud-mode">
+    return `<div class="player-overlay hud-mode ${p.playing ? 'is-playing' : ''}">
       <div class="hud-top">
         <button class="icon-btn" type="button" data-action="close-player" aria-label="Свернуть">${icon('arrowleft')}</button>
         <span class="tiny muted" style="font-weight:800;letter-spacing:.09em;text-transform:uppercase">Свой HUD • ${esc(cur.title)}</span>

@@ -8,7 +8,7 @@
   const THEME_FIELDS = [
     'preset', 'accent', 'bg', 'surface', 'card', 'text', 'radius', 'cardRadius',
     'fontScale', 'buttonScale', 'fontFamily', 'accentContrast', 'playerLayout', 'visualizer',
-    'seekbar', 'dockActions', 'hudLayouts',
+    'seekbar', 'dockActions', 'hudLayouts', 'visualizerColorMode', 'visualizerCustomColor', 'visualizerPalette',
   ];
   function cleanName(value) { return String(value == null ? '' : value).trim().replace(/\s+/g, ' ').slice(0, MAX_NAME_LENGTH); }
   function clone(value) { return JSON.parse(JSON.stringify(value)); }
@@ -19,6 +19,10 @@
     if (!result.preset || typeof result.preset !== 'string') result.preset = 'VIBEMUSIC';
     if (result.hudLayouts && (typeof result.hudLayouts !== 'object' || Array.isArray(result.hudLayouts))) result.hudLayouts = {};
     if (result.dockActions && !Array.isArray(result.dockActions)) result.dockActions = [];
+    if (!['ACCENT', 'COVER', 'GRADIENT', 'WHITE', 'CUSTOM'].includes(result.visualizerColorMode)) result.visualizerColorMode = 'ACCENT';
+    if (typeof result.visualizerCustomColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(result.visualizerCustomColor)) result.visualizerCustomColor = '#1ed760';
+    if (!Array.isArray(result.visualizerPalette)) result.visualizerPalette = ['#1ed760', '#ff5500', '#1db954', '#fa243c', '#ffcc00', '#a238ff', '#ffffff', '#00d1ff', '#ff4fa3', '#7cff6b', '#8b8bff', '#ff9f43'];
+    result.visualizerPalette = result.visualizerPalette.filter((color) => typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)).slice(0, 24);
     return result;
   }
   function list() {

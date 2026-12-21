@@ -825,3 +825,35 @@ input[type="color"] { width: 42px; height: 34px; padding: 0; border: 1px solid v
 .theme-layout-vinyl .player-art { border-radius: 50%; }
 .theme-layout-vinyl.is-playing .player-art img { animation: vinylTurn 18s linear infinite; }
 @keyframes vinylTurn { to { transform: rotate(360deg); } }
+
+
+/* Canvas visualizer studio — animation is driven only while playback is active. */
+.vm-visualizer-canvas {
+  display: block; width: min(100%, 520px); height: 92px; margin: 12px auto 4px;
+  overflow: visible; pointer-events: none; contain: layout paint;
+}
+.player-stage { position: relative; isolation: isolate; }
+.player-stage::before {
+  content: ""; position: absolute; z-index: -1; inset: 3% -8% 10%; pointer-events: none;
+  opacity: 0; background: radial-gradient(ellipse at 50% 42%, color-mix(in srgb, var(--accent) 23%, transparent), transparent 68%);
+  filter: blur(28px); transition: opacity .7s ease;
+}
+.player-overlay.is-playing .player-stage::before { opacity: 1; animation: vmAmbientDrift 9s ease-in-out infinite alternate; }
+.player-overlay:not(.is-playing) .player-stage::before { animation-play-state: paused; opacity: .35; }
+@keyframes vmAmbientDrift { from { transform: translate3d(-2%, -1%, 0) scale(.96); } to { transform: translate3d(2%, 1%, 0) scale(1.05); } }
+.vm-viz-palette { display:flex; flex-wrap:wrap; gap:8px; padding:7px 0; }
+.vm-viz-swatch { width:27px; height:27px; padding:0; border:2px solid transparent; border-radius:50%; background:var(--swatch); cursor:pointer; box-shadow:0 0 0 1px var(--line); }
+.vm-viz-swatch.active { outline:2px solid var(--accent); outline-offset:3px; }
+@media (prefers-reduced-motion: reduce) { .player-overlay.is-playing .player-stage::before { animation:none; } }
+
+.hud-visualizer-canvas { width: min(42vw, 260px); height: min(20vw, 120px); margin:0; }
+
+/* CUSTOM_HUD uses the same moving ambient backdrop as the standard player. */
+.player-overlay.hud-mode { isolation: isolate; }
+.player-overlay.hud-mode::before {
+  content: ""; position: absolute; z-index: -1; inset: 0; pointer-events: none;
+  opacity: 0; background: radial-gradient(ellipse at 50% 32%, color-mix(in srgb, var(--accent) 25%, transparent), transparent 66%);
+  filter: blur(30px); transition: opacity .7s ease;
+}
+.player-overlay.hud-mode.is-playing::before { opacity: 1; animation: vmAmbientDrift 9s ease-in-out infinite alternate; }
+.player-overlay.hud-mode:not(.is-playing)::before { opacity: .25; animation-play-state: paused; }
