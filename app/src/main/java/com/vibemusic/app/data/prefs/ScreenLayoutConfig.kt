@@ -83,8 +83,8 @@ data class ScreenLayoutConfig(
             }.getOrElse { ScreenLayoutConfig() }
         }
 
-        private fun <T : Enum<T>> enumValueOr(value: String, fallback: T): T =
-            fallback.declaringJavaClass.enumConstants.firstOrNull { it.name == value } ?: fallback
+        private inline fun <reified T : Enum<T>> enumValueOr(value: String, fallback: T): T =
+            enumValues<T>().firstOrNull { it.name == value } ?: fallback
 
         private fun encode(value: String): String = Base64.getUrlEncoder().withoutPadding().encodeToString(value.toByteArray(Charsets.UTF_8))
         private fun decode(value: String): String = String(Base64.getUrlDecoder().decode(value), Charsets.UTF_8)
@@ -98,7 +98,7 @@ object ScreenLayoutCatalog {
         LayoutScreen.HOME to listOf("greeting" to "Приветствие", "quick_actions" to "Быстрые действия", "my_wave" to "Моя волна", "recent" to "Недавно слушали", "mixes" to "Подборки", "recommendations" to "Рекомендации", "charts" to "Чарты").map { LayoutSection(it.first, it.second) },
         LayoutScreen.SEARCH to listOf("search_field" to "Строка поиска", "categories" to "Жанры и настроения", "history" to "История", "trending" to "Популярное", "results" to "Результаты").map { LayoutSection(it.first, it.second) },
         LayoutScreen.LIBRARY to listOf("library_header" to "Шапка медиатеки", "filters" to "Фильтры", "all_tracks" to "Все треки", "downloads" to "Загрузки", "local_tracks" to "С устройства", "favorites" to "Избранное", "playlists" to "Плейлисты", "albums" to "Альбомы", "smart" to "Умные подборки", "artists" to "Исполнители", "folders" to "Папки").map { LayoutSection(it.first, it.second) },
-        LayoutScreen.NAVIGATION to listOf("home_tab" to "Главная", "search_tab" to "Поиск", "wave_tab" to "Моя волна", "library_tab" to "Медиатека", "profile_tab" to "Профиль").map { LayoutSection(it.first, it.second) },
+        LayoutScreen.NAVIGATION to listOf("home_tab" to "Главная", "search_tab" to "Поиск", "library_tab" to "Медиатека", "profile_tab" to "Профиль").map { LayoutSection(it.first, it.second) },
         LayoutScreen.MINI_PLAYER to listOf("cover" to "Обложка", "track_info" to "Название и исполнитель", "output" to "Вывод звука", "favorite" to "Избранное", "play_pause" to "Воспроизведение", "next" to "Следующий трек", "progress" to "Полоса прогресса").map { LayoutSection(it.first, it.second) }
     )
 
