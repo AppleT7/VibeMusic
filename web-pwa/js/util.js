@@ -138,13 +138,53 @@
     return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
   };
 
-  // ---------- Themes (5 shell presets, matching Android/Desktop) ----------
+  // ---------- Full-app appearance presets ----------
+  VM.THEME_FONTS = Object.freeze({
+    VIBEMUSIC: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    SPOTIFY: '"Helvetica Neue", Arial, sans-serif',
+    APPLE: '-apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif',
+    YANDEX: '"YS Text", "Helvetica Neue", Arial, sans-serif',
+    DEEZER: 'Roboto, "Helvetica Neue", Arial, sans-serif',
+    SOUNDCLOUD: 'Inter, "Helvetica Neue", Arial, sans-serif',
+  });
+
   VM.PRESETS = {
-    VIBEMUSIC: { label: 'VibeMusic', sub: 'Стекло и неон', accent: 0xFF1ED760, bg: 0xFF121212, surface: 0xFF181818, card: 0xFF212121, text: 0xFFFFFFFF, radius: 12, cardRadius: 16 },
-    YANDEX: { label: 'Яндекс Музыка', sub: 'Волна, янтарь, точка', accent: 0xFFFFCC00, bg: 0xFF0E0D0C, surface: 0xFF171513, card: 0xFF221F1C, text: 0xFFFFFFFF, radius: 18, cardRadius: 22 },
-    APPLE: { label: 'Apple Music', sub: 'Крупный iOS-стиль', accent: 0xFFFA243C, bg: 0xFF000000, surface: 0xFF0D0D0F, card: 0xFF1C1C22, text: 0xFFFFFFFF, radius: 14, cardRadius: 16 },
-    SPOTIFY: { label: 'Spotify', sub: 'Плоский минимал', accent: 0xFF1DB954, bg: 0xFF121212, surface: 0xFF181818, card: 0xFF242424, text: 0xFFFFFFFF, radius: 8, cardRadius: 10 },
-    DEEZER: { label: 'Deezer', sub: 'Flow-кольцо, ультрафиолет', accent: 0xFFA238FF, bg: 0xFF0B0712, surface: 0xFF140D21, card: 0xFF1F1533, text: 0xFFFFFFFF, radius: 14, cardRadius: 16 },
+    VIBEMUSIC: {
+      label: 'VibeMusic', sub: 'Стекло и неон', accent: 0xFF1ED760,
+      bg: 0xFF101214, surface: 0xFF171B1F, card: 0xFF20272D, text: 0xFFFFFFFF,
+      accentContrast: '#06130B', fontFamily: 'VIBEMUSIC', radius: 14, cardRadius: 20,
+      playerLayout: 'CLASSIC', visualizer: 'BARS', seekbar: 'NEON',
+    },
+    SPOTIFY: {
+      label: 'Spotify', sub: 'Плотный минимализм', accent: 0xFF1DB954,
+      bg: 0xFF121212, surface: 0xFF181818, card: 0xFF242424, text: 0xFFFFFFFF,
+      accentContrast: '#06130B', fontFamily: 'SPOTIFY', radius: 8, cardRadius: 12,
+      playerLayout: 'MINIMAL', visualizer: 'BARS', seekbar: 'SLIDER',
+    },
+    APPLE: {
+      label: 'Apple Music', sub: 'Чистый iOS и крупные формы', accent: 0xFFFA243C,
+      bg: 0xFF000000, surface: 0xFF111114, card: 0xFF1C1C22, text: 0xFFFFFFFF,
+      accentContrast: '#FFFFFF', fontFamily: 'APPLE', radius: 16, cardRadius: 24,
+      playerLayout: 'FULLSCREEN', visualizer: 'RING', seekbar: 'SLIDER',
+    },
+    YANDEX: {
+      label: 'Яндекс Музыка', sub: 'Тёплый графит и янтарь', accent: 0xFFFFCC00,
+      bg: 0xFF0E0D0C, surface: 0xFF191613, card: 0xFF25211C, text: 0xFFFFFFFF,
+      accentContrast: '#17120A', fontFamily: 'YANDEX', radius: 18, cardRadius: 22,
+      playerLayout: 'CLASSIC', visualizer: 'WAVE', seekbar: 'NEON',
+    },
+    DEEZER: {
+      label: 'Deezer', sub: 'Flow и ультрафиолет', accent: 0xFFA238FF,
+      bg: 0xFF0B0712, surface: 0xFF160F22, card: 0xFF241833, text: 0xFFFFFFFF,
+      accentContrast: '#FFFFFF', fontFamily: 'DEEZER', radius: 14, cardRadius: 18,
+      playerLayout: 'FULLSCREEN', visualizer: 'RING', seekbar: 'NEON',
+    },
+    SOUNDCLOUD: {
+      label: 'SoundCloud', sub: 'Тёмная сцена и waveform', accent: 0xFFFF5500,
+      bg: 0xFF0B0B0D, surface: 0xFF151515, card: 0xFF222222, text: 0xFFFFFFFF,
+      accentContrast: '#FFFFFF', fontFamily: 'SOUNDCLOUD', radius: 18, cardRadius: 24,
+      playerLayout: 'CLASSIC', visualizer: 'WAVE', seekbar: 'WAVEFORM',
+    },
   };
 
   VM.themeFromPreset = (name) => {
@@ -153,9 +193,10 @@
     return {
       preset,
       accent: p.accent, bg: p.bg, surface: p.surface, card: p.card, text: p.text,
+      accentContrast: p.accentContrast, fontFamily: p.fontFamily,
       radius: p.radius, cardRadius: p.cardRadius,
       fontScale: 1, buttonScale: 1,
-      playerLayout: 'CLASSIC', visualizer: 'BARS', seekbar: 'SLIDER',
+      playerLayout: p.playerLayout, visualizer: p.visualizer, seekbar: p.seekbar,
       dockActions: ['LYRICS', 'SPEED', 'EQUALIZER', 'OUTPUT', 'SLEEP', 'MORE'],
       hudLayouts: {},
     };
@@ -222,6 +263,7 @@
       accent: t.accent, bg: t.bg, surface: t.surface, card: t.card, text: t.text,
       preset: t.preset || 'VIBEMUSIC',
       fontScale: t.fontScale, radius: t.radius, cardRadius: t.cardRadius,
+      fontFamily: t.fontFamily, accentContrast: t.accentContrast,
       layout: t.playerLayout || 'CLASSIC', vis: t.visualizer || 'BARS', seekbar: t.seekbar || 'SLIDER',
       btnScale: t.buttonScale, dockActions: (t.dockActions || []).join(','),
     };
@@ -274,13 +316,15 @@
       surface: num(o.surface, base.surface) >>> 0,
       card: num(o.card, base.card) >>> 0,
       text: num(o.text, base.text) >>> 0,
+      accentContrast: /^#[0-9a-f]{6}$/i.test(String(o.accentContrast || '')) ? String(o.accentContrast) : base.accentContrast,
+      fontFamily: VM.THEME_FONTS[o.fontFamily] ? o.fontFamily : base.fontFamily,
       radius: VM.clamp(Math.round(num(o.radius, base.radius)), 0, 28),
       cardRadius: VM.clamp(Math.round(num(o.cardRadius, base.cardRadius)), 0, 28),
       fontScale: VM.clamp(num(o.fontScale, 1), 0.8, 1.35),
       buttonScale: VM.clamp(num(o.btnScale, 1), 0.75, 1.35),
-      playerLayout: layouts.includes(o.layout) ? o.layout : 'CLASSIC',
-      visualizer: vis.includes(o.vis) ? o.vis : 'BARS',
-      seekbar: seekbars.includes(o.seekbar) ? o.seekbar : 'SLIDER',
+      playerLayout: layouts.includes(o.layout) ? o.layout : base.playerLayout,
+      visualizer: vis.includes(o.vis) ? o.vis : base.visualizer,
+      seekbar: seekbars.includes(o.seekbar) ? o.seekbar : base.seekbar,
       dockActions: dock,
       hudLayouts,
     };
@@ -298,6 +342,11 @@
     r.setProperty('--card-radius', (Number(t.cardRadius) || 0) + 'px');
     r.setProperty('--font-scale', String(t.fontScale || 1));
     r.setProperty('--btn-scale', String(t.buttonScale || 1));
+    const preset = VM.PRESETS[t.preset] ? t.preset : 'VIBEMUSIC';
+    r.setProperty('--font-family', VM.THEME_FONTS[t.fontFamily] || VM.THEME_FONTS[preset]);
+    r.setProperty('--accent-contrast', /^#[0-9a-f]{6}$/i.test(String(t.accentContrast || ''))
+      ? String(t.accentContrast) : VM.PRESETS[preset].accentContrast);
+    document.documentElement.dataset.themePreset = preset;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', VM.argbToCss(t.bg));
   };

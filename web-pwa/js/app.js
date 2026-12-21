@@ -27,17 +27,26 @@
   );
 
   // ---------- State ----------
-  function loadTheme() {
-    const saved = VM.lsGet('vm.theme', null);
+  function normalizeTheme(saved) {
     const base = VM.themeFromPreset(saved && saved.preset ? saved.preset : 'VIBEMUSIC');
-    if (!saved || typeof saved !== 'object') return base;
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return base;
     const t = Object.assign(base, saved);
     t.hudLayouts = (saved.hudLayouts && typeof saved.hudLayouts === 'object' && !Array.isArray(saved.hudLayouts)) ? saved.hudLayouts : {};
+    t.dockActions = Array.isArray(saved.dockActions) ? saved.dockActions.slice() : base.dockActions.slice();
     t.fontScale = VM.clamp(Number(t.fontScale) || 1, 0.8, 1.35);
     t.buttonScale = VM.clamp(Number(t.buttonScale) || 1, 0.75, 1.35);
     t.radius = VM.clamp(Number(t.radius) || 0, 0, 28);
     t.cardRadius = VM.clamp(Number(t.cardRadius) || 0, 0, 28);
+    t.fontFamily = VM.THEME_FONTS[t.fontFamily] ? t.fontFamily : base.fontFamily;
+    t.accentContrast = /^#[0-9a-f]{6}$/i.test(String(t.accentContrast || '')) ? t.accentContrast : base.accentContrast;
+    if (!['CLASSIC', 'FULLSCREEN', 'VINYL', 'MINIMAL', 'CUSTOM_HUD'].includes(t.playerLayout)) t.playerLayout = base.playerLayout;
+    if (!['OFF', 'BARS', 'WAVE', 'RING'].includes(t.visualizer)) t.visualizer = base.visualizer;
+    if (!['WAVEFORM', 'SLIDER', 'NEON'].includes(t.seekbar)) t.seekbar = base.seekbar;
     return t;
+  }
+
+  function loadTheme() {
+    return normalizeTheme(VM.lsGet('vm.theme', null));
   }
 
 
@@ -60,6 +69,7 @@
     community: { items: [], loading: false, loaded: false, error: '' },
     social: freshSocial(),
     modal: null,
+    renamingThemePreset: '',
     installPrompt: null,
     online: navigator.onLine !== false,
     chatTimer: null,
@@ -353,14 +363,10 @@
 
   function applyPreset(name) {
     if (!VM.PRESETS[name]) return;
-    const prevHud = state.theme.hudLayouts || {};
-    const prevLayout = state.theme.playerLayout || 'CLASSIC';
     state.theme = VM.themeFromPreset(name);
-    state.theme.hudLayouts = prevHud;
-    state.theme.playerLayout = prevLayout;
     applyAndSaveTheme();
     render();
-    VM.toast('Оболочка: ' + VM.PRESETS[name].label);
+    VM.toast('Оформление: ' + VM.PRESETS[name].label);
   }
 
   function applyHudPreset(key) {
@@ -748,6 +754,43 @@
 
       // Themes
       case 'preset-apply': applyPreset(el.dataset.preset); break;
+      case 'theme-preset-apply': {
+        const saved = VM.themeStudio.get(el.dataset.id);
+        if (!saved) { VM.toast('Это оформление уже недоступно', true); break; }
+        state.theme = normalizeTheme(saved.theme);
+        applyAndSaveTheme();
+        render();
+        VM.toast('Оформление применено: ' + saved.name);
+        break;
+      }
+      case 'theme-preset-rename':
+        state.renamingThemePreset = el.dataset.id || '';
+        render();
+        break;
+      case 'theme-preset-rename-cancel':
+        state.renamingThemePreset = '';
+        render();
+        break;
+      case 'theme-preset-duplicate': {
+        const result = VM.themeStudio.duplicate(el.dataset.id);
+        if (!result.ok) {
+          const message = result.reason === 'limit' ? 'Достигнут лимит сохранённых оформлений' : 'Не удалось создать копию';
+          VM.toast(message, true);
+        } else VM.toast('Создана копия: ' + result.preset.name);
+        render();
+        break;
+      }
+      case 'theme-preset-delete': {
+        const saved = VM.themeStudio.get(el.dataset.id);
+        if (!saved) { VM.toast('Оформление уже удалено', true); break; }
+        if (!window.confirm('Удалить оформление «' + saved.name + '»?')) break;
+        if (VM.themeStudio.remove(saved.id)) {
+          if (state.renamingThemePreset === saved.id) state.renamingThemePreset = '';
+          render();
+          VM.toast('Оформление удалено');
+        } else VM.toast('Не удалось удалить оформление', true);
+        break;
+      }
       case 'theme-reset':
         state.theme = VM.themeFromPreset('VIBEMUSIC');
         applyAndSaveTheme();
@@ -1028,6 +1071,42 @@
           state.collectionTab = 'playlists';
           render();
           VM.toast('Плейлист создан');
+          return;
+        }
+        if (kind === 'theme-save-preset') {
+          const fd = new FormData(form);
+          const result = VM.themeStudio.save(String(fd.get('name') || ''), state.theme);
+          if (!result.ok) {
+            const messages = {
+              name: 'Введите название оформления',
+              duplicate: 'Оформление с таким названием уже есть',
+              limit: 'Можно сохранить не больше 50 оформлений',
+              storage: 'Не удалось сохранить оформление на этом устройстве',
+            };
+            VM.toast(messages[result.reason] || 'Не удалось сохранить оформление', true);
+            return;
+          }
+          form.reset();
+          render();
+          VM.toast('Оформление сохранено: ' + result.preset.name);
+          return;
+        }
+        if (kind === 'theme-rename-preset') {
+          const fd = new FormData(form);
+          const result = VM.themeStudio.rename(form.dataset.id, String(fd.get('name') || ''));
+          if (!result.ok) {
+            const messages = {
+              name: 'Введите название оформления',
+              duplicate: 'Оформление с таким названием уже есть',
+              missing: 'Оформление больше не найдено',
+              storage: 'Не удалось сохранить изменения',
+            };
+            VM.toast(messages[result.reason] || 'Не удалось переименовать оформление', true);
+            return;
+          }
+          state.renamingThemePreset = '';
+          render();
+          VM.toast('Название изменено');
           return;
         }
         if (kind === 'theme-import') {
