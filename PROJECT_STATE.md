@@ -1,7 +1,7 @@
 # VibeMusic — Project State
 
 Updated: 2026-12-22
-Canonical version: `1.3.0` (`release-version.txt`, releasing `v1.3.0` via `release.yml`)
+Canonical version: `1.3.1` (`release-version.txt`, releasing `v1.3.1` via `release.yml`)
 Repository: `AppleT7/VibeMusic` (`main`)
 
 ## Shipped Highlights (through v1.2.9)
