@@ -1022,7 +1022,7 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                         modifier = Modifier.size(22.dp)
                                     )
                                 }
-                                if (layoutConfig.navigationStyle != LayoutNavigationStyle.ICONS_ONLY && layoutConfig.navigationStyle != LayoutNavigationStyle.RAIL) Text(
+                                if (layoutConfig.navigationStyle != LayoutNavigationStyle.ICONS_ONLY) Text(
                                     text = tab.label,
                                     color = if (selected) SpotifyGreen else SpotifyTextSecondary,
                                     fontSize = 11.sp,
