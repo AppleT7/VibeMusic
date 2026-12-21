@@ -155,6 +155,7 @@ import com.vibemusic.app.ui.theme.SpotifyTextSecondary
 import com.vibemusic.app.ui.theme.VibeMusicTheme
 import com.vibemusic.app.update.AppUpdateInfo
 import com.vibemusic.app.update.AppUpdateManager
+import com.vibemusic.app.update.UpdateCheckResult
 
 enum class BottomTab(val label: String) {
     HOME("Главная"),
@@ -474,6 +475,8 @@ class MainActivity : ComponentActivity() {
 fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
     val context = LocalContext.current
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var isCheckingAppUpdate by remember { mutableStateOf(false) }
+    var appUpdateStatus by remember { mutableStateOf<String?>(null) }
     val uiScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -1181,7 +1184,36 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                 onAudioFormatChange = { vm.setAudioFormat(it) },
                                 onUpdateYtDlp = { vm.updateYtDlp() },
                                 onScanDevice = { vm.scanDeviceMusic() },
-                                onEnrichMetadata = { vm.enrichMetadata() }
+                                onEnrichMetadata = { vm.enrichMetadata() },
+                                appVersion = BuildConfig.VERSION_NAME,
+                                isCheckingAppUpdate = isCheckingAppUpdate,
+                                appUpdateStatus = appUpdateStatus,
+                                availableAppUpdate = availableUpdate,
+                                onCheckAppUpdate = {
+                                    if (!isCheckingAppUpdate) {
+                                        isCheckingAppUpdate = true
+                                        appUpdateStatus = null
+                                        uiScope.launch {
+                                            when (val result = AppUpdateManager.checkForUpdateDetailed(BuildConfig.VERSION_NAME)) {
+                                                is UpdateCheckResult.Available -> {
+                                                    availableUpdate = result.info
+                                                    appUpdateStatus = "Доступна версия ${result.info.version}"
+                                                }
+                                                UpdateCheckResult.UpToDate -> {
+                                                    appUpdateStatus = "Установлена последняя версия (${BuildConfig.VERSION_NAME})"
+                                                }
+                                                is UpdateCheckResult.Error -> {
+                                                    appUpdateStatus = result.message
+                                                }
+                                            }
+                                            isCheckingAppUpdate = false
+                                        }
+                                    }
+                                },
+                                onInstallAppUpdate = { update ->
+                                    (context as? MainActivity)?.downloadAndInstallUpdate(update)
+                                        ?: vm.showMessage("Не удалось запустить установщик обновления.")
+                                }
                             )
                         }
                         target.startsWith("pl_") && activePlaylist != null -> {

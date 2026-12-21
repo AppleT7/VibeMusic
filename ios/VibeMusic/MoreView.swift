@@ -21,7 +21,7 @@ struct MoreView: View {
                     NavigationLink {
                         ThemesView()
                     } label: {
-                        menuRow(icon: "paintpalette.fill", title: "Темы и HUD (VM2)", subtitle: "Пресеты, раскладки плеера, импорт/экспорт")
+                        menuRow(icon: "paintpalette.fill", title: "Темы и оформление", subtitle: "Пресеты, раскладки плеера, импорт и экспорт")
                     }
                     .buttonStyle(.plain)
                     NavigationLink {
@@ -34,7 +34,7 @@ struct MoreView: View {
                     NavigationLink {
                         ThemesView()
                     } label: {
-                        menuRow(icon: "paintpalette.fill", title: "Темы и HUD (VM2)", subtitle: "Пресеты, раскладки плеера, импорт/экспорт")
+                        menuRow(icon: "paintpalette.fill", title: "Темы и оформление", subtitle: "Пресеты, раскладки плеера, импорт и экспорт")
                     }
                     .buttonStyle(.plain)
                 }

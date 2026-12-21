@@ -134,6 +134,8 @@ class AppController {
     var librarySyncBusy by mutableStateOf(false)
     var updateInfo by mutableStateOf<DesktopUpdateInfo?>(null)
     var updateBusy by mutableStateOf(false)
+    var isCheckingUpdates by mutableStateOf(false)
+    var updateCheckMessage by mutableStateOf<String?>(null)
 
     var library by mutableStateOf<List<LocalTrack>>(emptyList())
     private val libraryStore = DesktopLibraryStore()
@@ -256,58 +258,79 @@ class AppController {
         }
     }
 
-    fun checkForUpdates() {
+    fun checkForUpdates(manual: Boolean = false) {
+        if (isCheckingUpdates) return
+        if (manual) {
+            isCheckingUpdates = true
+            updateCheckMessage = null
+        }
         scope.launch {
-            val available = withContext(Dispatchers.IO) {
-                try {
-                    val request = Request.Builder()
-                        .url("https://api.github.com/repos/AppleT7/VibeMusic/releases/latest")
-                        .header("Accept", "application/vnd.github+json")
-                        .header("User-Agent", "VibeMusic-Desktop")
-                        .build()
-                    val root = http.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) return@withContext null
-                        json.parseToJsonElement(response.body?.string().orEmpty()).jsonObject
+            try {
+                var checkFailed = false
+                val available = withContext(Dispatchers.IO) {
+                    try {
+                        val request = Request.Builder()
+                            .url("https://api.github.com/repos/AppleT7/VibeMusic/releases/latest")
+                            .header("Accept", "application/vnd.github+json")
+                            .header("User-Agent", "VibeMusic-Desktop")
+                            .build()
+                        val root = http.newCall(request).execute().use { response ->
+                            if (!response.isSuccessful) {
+                                checkFailed = true
+                                return@withContext null
+                            }
+                            json.parseToJsonElement(response.body?.string().orEmpty()).jsonObject
+                        }
+                        if (root == null) return@withContext null
+                        if (root["draft"]?.jsonPrimitive?.contentOrNull == "true" ||
+                            root["prerelease"]?.jsonPrimitive?.contentOrNull == "true"
+                        ) return@withContext null
+
+                        val version = root["tag_name"]?.jsonPrimitive?.contentOrNull.orEmpty().removePrefix("v")
+                        if (!isNewerVersion(version, AppBuildInfo.version)) return@withContext null
+
+                        val os = System.getProperty("os.name").orEmpty().lowercase()
+                        val appImage = System.getenv("APPIMAGE").orEmpty().isNotBlank()
+                        val expectedAsset = when {
+                            os.contains("win") -> "VibeMusic-$version.msi"
+                            os.contains("linux") && appImage -> "VibeMusic-$version-x86_64.AppImage"
+                            os.contains("linux") -> "vibemusic_${version}_amd64.deb"
+                            else -> return@withContext null
+                        }
+
+                        val assets = root["assets"]?.jsonArray ?: return@withContext null
+                        val asset = assets.firstOrNull { item ->
+                            item.jsonObject["name"]?.jsonPrimitive?.contentOrNull == expectedAsset
+                        }?.jsonObject ?: return@withContext null
+                        val url = asset["browser_download_url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val digest = asset["digest"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val match = Regex("^sha256:([0-9a-fA-F]{64})$").matchEntire(digest)
+                        val sha256 = match?.groupValues?.getOrNull(1)?.lowercase().orEmpty()
+                        if (!url.startsWith("https://") || sha256.length != 64) return@withContext null
+
+                        DesktopUpdateInfo(
+                            version = version,
+                            assetName = expectedAsset,
+                            downloadUrl = url,
+                            sha256 = sha256,
+                            releaseNotes = root["body"]?.jsonPrimitive?.contentOrNull.orEmpty().take(1000)
+                        )
+                    } catch (_: Exception) {
+                        checkFailed = true
+                        null
                     }
-                    if (root == null) return@withContext null
-                    if (root["draft"]?.jsonPrimitive?.contentOrNull == "true" ||
-                        root["prerelease"]?.jsonPrimitive?.contentOrNull == "true"
-                    ) return@withContext null
-
-                    val version = root["tag_name"]?.jsonPrimitive?.contentOrNull.orEmpty().removePrefix("v")
-                    if (!isNewerVersion(version, AppBuildInfo.version)) return@withContext null
-
-                    val os = System.getProperty("os.name").orEmpty().lowercase()
-                    val appImage = System.getenv("APPIMAGE").orEmpty().isNotBlank()
-                    val expectedAsset = when {
-                        os.contains("win") -> "VibeMusic-$version.msi"
-                        os.contains("linux") && appImage -> "VibeMusic-$version-x86_64.AppImage"
-                        os.contains("linux") -> "vibemusic_${version}_amd64.deb"
-                        else -> return@withContext null
-                    }
-
-                    val assets = root["assets"]?.jsonArray ?: return@withContext null
-                    val asset = assets.firstOrNull { item ->
-                        item.jsonObject["name"]?.jsonPrimitive?.contentOrNull == expectedAsset
-                    }?.jsonObject ?: return@withContext null
-                    val url = asset["browser_download_url"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    val digest = asset["digest"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    val match = Regex("^sha256:([0-9a-fA-F]{64})$").matchEntire(digest)
-                    val sha256 = match?.groupValues?.getOrNull(1)?.lowercase().orEmpty()
-                    if (!url.startsWith("https://") || sha256.length != 64) return@withContext null
-
-                    DesktopUpdateInfo(
-                        version = version,
-                        assetName = expectedAsset,
-                        downloadUrl = url,
-                        sha256 = sha256,
-                        releaseNotes = root["body"]?.jsonPrimitive?.contentOrNull.orEmpty().take(1000)
-                    )
-                } catch (_: Exception) {
-                    null
                 }
+                updateInfo = available
+                if (manual) {
+                    updateCheckMessage = when {
+                        available != null -> "Доступна версия ${available.version}"
+                        checkFailed -> "Не удалось проверить обновления"
+                        else -> "Установлена последняя версия (${AppBuildInfo.version})"
+                    }
+                }
+            } finally {
+                if (manual) isCheckingUpdates = false
             }
-            updateInfo = available
         }
     }
 

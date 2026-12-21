@@ -545,6 +545,23 @@
       case 'open-install-help': VM.modals.open({ type: 'install-help' }); break;
       case 'install-from-modal': VM.modals.close(); await handleInstall(); break;
       case 'open-about': VM.modals.open({ type: 'about' }); break;
+      case 'check-app-update': {
+        if (typeof VM.checkForAppUpdate !== 'function') {
+          VM.toast('Проверка обновлений недоступна', true);
+          break;
+        }
+        el.disabled = true;
+        const result = await VM.checkForAppUpdate();
+        el.disabled = false;
+        if (result.status === 'available') {
+          VM.toast('Доступна версия ' + result.latestVersion);
+        } else if (result.status === 'up-to-date') {
+          VM.toast('Установлена последняя версия ' + result.version);
+        } else {
+          VM.toast('Не удалось проверить обновления', true);
+        }
+        break;
+      }
       case 'copy-modal-text': {
         const ok = await VM.copyText(el.dataset.text || '');
         VM.toast(ok ? 'Скопировано в буфер' : 'Не удалось скопировать', !ok);

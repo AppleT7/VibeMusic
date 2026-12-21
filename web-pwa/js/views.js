@@ -758,7 +758,10 @@
       </section>` : ''}
 
       <section class="card" style="text-align:center">
-        <p class="note">VibeMusic PWA v${VM.APP_VERSION} • Поддержка: <button class="link-btn" type="button" data-action="open-telegram">t.me/VAYRO012</button></p>
+        <p class="note">VibeMusic • Версия ${VM.APP_VERSION} • Поддержка: <button class="link-btn" type="button" data-action="open-telegram">t.me/VAYRO012</button></p>
+        <div style="margin-top:10px">
+          <button class="btn small" type="button" data-action="check-app-update">Проверить обновления</button>
+        </div>
       </section>
     </div>`;
   };

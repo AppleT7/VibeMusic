@@ -113,22 +113,36 @@
   }
 
   async function checkPublishedVersion() {
+    const installedVersion = String(VM.APP_VERSION || '').trim();
     try {
       const response = await fetch('./version.json', {
         cache: 'no-store',
         headers: { Accept: 'application/json' },
       });
-      if (!response.ok) return;
+      if (!response.ok) return { status: 'error' };
       const payload = await response.json();
       const latestVersion = typeof payload.version === 'string' ? payload.version.trim() : '';
-      const installedVersion = String(VM.APP_VERSION || '').trim();
       if (isNewerVersion(latestVersion, installedVersion)) {
+        dismissedVersion = '';
         showUpdateNotice(latestVersion);
+        return { status: 'available', latestVersion };
       }
+      return { status: 'up-to-date', version: installedVersion };
     } catch (_) {
       // Offline launches and older deployments without version.json remain usable.
+      return { status: 'error' };
     }
   }
+
+  VM.checkForAppUpdate = async () => {
+    if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistration === 'function') {
+      try {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg && typeof reg.update === 'function') reg.update().catch(() => {});
+      } catch (_) {}
+    }
+    return checkPublishedVersion();
+  };
 
   VM.attachUpdateNotice = (registration) => {
     if (attached || !registration || !('serviceWorker' in navigator)) return;

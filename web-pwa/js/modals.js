@@ -249,10 +249,11 @@
         <div class="kv"><span>Общий чарт</span><span>Загрузка треков авторов</span></div>
         <div class="kv"><span>Аккаунт</span><span>Email + 2FA OTP</span></div>
         <div class="kv"><span>ID профиля</span><span>VM-XXXXXX</span></div>
-        <div class="kv"><span>Темы</span><span>VM2: (совместимы с Android/Desktop/iOS)</span></div>
+        <div class="kv"><span>Темы</span><span>Совместимы между платформами</span></div>
         <div class="kv"><span>Экран блокировки</span><span>Media Session API</span></div>
       </div>
       <div class="row wrap" style="margin-top:12px">
+        <button class="btn small primary" type="button" data-action="check-app-update">${icon('refresh')} Проверить обновления</button>
         <button class="btn small" type="button" data-action="open-telegram">${icon('telegram')} Поддержка @VAYRO012</button>
         <button class="btn small" type="button" data-action="open-install-help">${icon('install')} Как установить</button>
       </div>

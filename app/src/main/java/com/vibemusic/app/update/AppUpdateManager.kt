@@ -19,6 +19,12 @@ data class AppUpdateInfo(
     val releaseNotes: String
 )
 
+sealed class UpdateCheckResult {
+    data class Available(val info: AppUpdateInfo) : UpdateCheckResult()
+    data object UpToDate : UpdateCheckResult()
+    data class Error(val message: String) : UpdateCheckResult()
+}
+
 object AppUpdateManager {
     const val APK_MIME_TYPE = "application/vnd.android.package-archive"
     private const val RELEASE_API = "https://api.github.com/repos/AppleT7/VibeMusic/releases/latest"
@@ -30,7 +36,11 @@ object AppUpdateManager {
         .callTimeout(25, TimeUnit.SECONDS)
         .build()
 
-    suspend fun checkForUpdate(currentVersion: String): AppUpdateInfo? = withContext(Dispatchers.IO) {
+    suspend fun checkForUpdate(currentVersion: String): AppUpdateInfo? {
+        return (checkForUpdateDetailed(currentVersion) as? UpdateCheckResult.Available)?.info
+    }
+
+    suspend fun checkForUpdateDetailed(currentVersion: String): UpdateCheckResult = withContext(Dispatchers.IO) {
         try {
             val request = Request.Builder()
                 .url(RELEASE_API)
@@ -39,16 +49,23 @@ object AppUpdateManager {
                 .build()
 
             val release = http.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext null
+                if (!response.isSuccessful) {
+                    return@withContext UpdateCheckResult.Error("Не удалось проверить обновления (${response.code})")
+                }
                 JSONObject(response.body?.string().orEmpty())
             }
 
-            if (release.optBoolean("draft") || release.optBoolean("prerelease")) return@withContext null
+            if (release.optBoolean("draft") || release.optBoolean("prerelease")) {
+                return@withContext UpdateCheckResult.UpToDate
+            }
 
             val version = release.optString("tag_name").removePrefix("v").trim()
-            if (version.isBlank() || !isNewerVersion(version, currentVersion)) return@withContext null
+            if (version.isBlank() || !isNewerVersion(version, currentVersion)) {
+                return@withContext UpdateCheckResult.UpToDate
+            }
 
-            val assets = release.optJSONArray("assets") ?: return@withContext null
+            val assets = release.optJSONArray("assets")
+                ?: return@withContext UpdateCheckResult.Error("Обновление ещё собирается")
             var apkUrl = ""
             var expectedSha256 = ""
             for (index in 0 until assets.length()) {
@@ -60,16 +77,20 @@ object AppUpdateManager {
                 break
             }
 
-            if (!apkUrl.startsWith("https://") || expectedSha256.length != 64) return@withContext null
+            if (!apkUrl.startsWith("https://") || expectedSha256.length != 64) {
+                return@withContext UpdateCheckResult.Error("Файл обновления пока недоступен")
+            }
 
-            AppUpdateInfo(
-                version = version,
-                apkUrl = apkUrl,
-                sha256 = expectedSha256,
-                releaseNotes = release.optString("body").trim().take(1200)
+            UpdateCheckResult.Available(
+                AppUpdateInfo(
+                    version = version,
+                    apkUrl = apkUrl,
+                    sha256 = expectedSha256,
+                    releaseNotes = release.optString("body").trim().take(1200)
+                )
             )
         } catch (_: Exception) {
-            null
+            UpdateCheckResult.Error("Не удалось проверить обновления")
         }
     }
 

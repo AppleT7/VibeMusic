@@ -56,11 +56,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.vibemusic.app.BuildConfig
 import com.vibemusic.app.data.prefs.AppLinks
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import com.vibemusic.app.data.prefs.SmartShuffleMode
 import com.vibemusic.app.data.prefs.UserPreferencesState
+import com.vibemusic.app.update.AppUpdateInfo
 import com.vibemusic.app.ui.theme.LocalCardCornerRadius
 import com.vibemusic.app.ui.theme.SpotifyCard
 import com.vibemusic.app.ui.theme.SpotifyGreen
@@ -95,7 +97,13 @@ fun SettingsScreen(
     onAudioFormatChange: (String) -> Unit,
     onUpdateYtDlp: () -> Unit,
     onScanDevice: () -> Unit,
-    onEnrichMetadata: () -> Unit
+    onEnrichMetadata: () -> Unit,
+    appVersion: String = BuildConfig.VERSION_NAME,
+    isCheckingAppUpdate: Boolean = false,
+    appUpdateStatus: String? = null,
+    availableAppUpdate: AppUpdateInfo? = null,
+    onCheckAppUpdate: () -> Unit = {},
+    onInstallAppUpdate: (AppUpdateInfo) -> Unit = {}
 ) {
     val cardRadius = LocalCardCornerRadius.current
 
@@ -447,6 +455,58 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(4.dp))
                 Text("Добровольная поддержка разработки VibeMusic", style = MaterialTheme.typography.labelSmall, color = SpotifyTextSecondary)
+            }
+
+            // About & App Updates
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(cardRadius))
+                    .background(SpotifyCard)
+                    .padding(16.dp)
+            ) {
+                Text("О приложении и обновления", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "VibeMusic • Версия $appVersion",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = SpotifyTextPrimary
+                )
+                if (!appUpdateStatus.isNullOrBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = appUpdateStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (availableAppUpdate != null) SpotifyGreen else SpotifyTextSecondary
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                if (availableAppUpdate != null) {
+                    Button(
+                        onClick = { onInstallAppUpdate(availableAppUpdate) },
+                        colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Установить ${availableAppUpdate.version}", fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                OutlinedButton(
+                    onClick = onCheckAppUpdate,
+                    enabled = !isCheckingAppUpdate,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (isCheckingAppUpdate) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = SpotifyGreen, strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Default.Refresh, contentDescription = null, tint = SpotifyTextPrimary, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (isCheckingAppUpdate) "Проверка..." else "Проверить обновления", color = SpotifyTextPrimary)
+                }
             }
         }
     }

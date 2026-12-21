@@ -416,11 +416,48 @@ fun SettingsScreen(c: AppController, pal: VibePalette) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionTitle("Внешний вид и поддержка", pal)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActionButton("Кастомизация и HUD-темы", pal, primary = true) { c.navigate("custom") }
+                    ActionButton("Оформление и темы", pal, primary = true) { c.navigate("custom") }
                     ActionButton("Telegram @VAYRO012", pal) { openUrl(SUPPORT_TELEGRAM_URL) }
                     ActionButton("Поддержать автора", pal) { openUrl(DONATE_URL) }
                 }
-                Text("VibeMusic Desktop ${AppBuildInfo.version} • Windows (.msi/.exe) и Linux (.deb/.AppImage) собираются из одного Compose Multiplatform модуля.", color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp)
+            }
+        }
+
+        GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionTitle("О приложении и обновления", pal)
+                Text(
+                    "VibeMusic Desktop • Версия ${AppBuildInfo.version}",
+                    color = pal.textColor,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                c.updateCheckMessage?.let { msg ->
+                    Text(
+                        msg,
+                        color = if (c.updateInfo != null) pal.accentColor else pal.textColor.copy(alpha = 0.65f),
+                        fontSize = 11.sp
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionButton(
+                        if (c.isCheckingUpdates) "Проверка…" else "Проверить обновления",
+                        pal,
+                        enabled = !c.isCheckingUpdates
+                    ) {
+                        c.checkForUpdates(manual = true)
+                    }
+                    c.updateInfo?.let { update ->
+                        ActionButton(
+                            if (c.updateBusy) "Загрузка…" else "Установить ${update.version}",
+                            pal,
+                            primary = true,
+                            enabled = !c.updateBusy
+                        ) {
+                            c.downloadAndInstallUpdate()
+                        }
+                    }
+                }
             }
         }
     }
