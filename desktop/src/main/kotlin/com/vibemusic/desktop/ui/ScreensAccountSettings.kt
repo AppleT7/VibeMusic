@@ -1034,6 +1034,9 @@ fun CustomizationScreen(c: AppController, pal: VibePalette) {
                         )
                     }
                 }
+                ActionButton("Открыть редактор HUD", pal, primary = pal.playerLayout == PlayerLayoutStyle.CUSTOM_HUD) {
+                    c.showHudEditor = true
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SeekbarStyle.entries.forEach { style ->
                         FilterChip(

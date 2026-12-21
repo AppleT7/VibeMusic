@@ -57,6 +57,7 @@ fun DesktopRoot(controller: AppController) {
         "library" -> "Библиотека"
         "collection" -> "Моя музыка • избранное, плейлисты и история"
         "stats" -> "Статистика прослушиваний"
+        "artist" -> controller.selectedArtist?.ifBlank { "Исполнитель" } ?: "Исполнитель"
         "community" -> "Сообщество"
         "social" -> "Друзья и чат"
         "account" -> "Аккаунт VibeMusic"
@@ -78,6 +79,7 @@ fun DesktopRoot(controller: AppController) {
                         "library" -> LibraryScreen(controller, pal)
                         "collection" -> CollectionScreen(controller, pal)
                         "stats" -> StatsScreen(controller, pal)
+                        "artist" -> ArtistDetailScreen(controller, pal)
                         "community" -> CommunityScreen(controller, pal)
                         "social" -> SocialScreen(controller, pal)
                         "account" -> AccountScreen(controller, pal)
@@ -94,6 +96,9 @@ fun DesktopRoot(controller: AppController) {
 
         if (controller.showAmbientDialog) {
             AmbientMixerDialog(controller, pal) { controller.showAmbientDialog = false }
+        }
+        if (controller.showHudEditor) {
+            DesktopHudEditorOverlay(controller, pal) { controller.showHudEditor = false }
         }
 
         controller.updateInfo?.let { update ->

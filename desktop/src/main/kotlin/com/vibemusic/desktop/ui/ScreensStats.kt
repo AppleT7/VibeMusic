@@ -126,6 +126,7 @@ fun StatsScreen(c: AppController, pal: VibePalette) {
                                 modifier = Modifier.fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(Color.White.copy(alpha = 0.03f))
+                                    .clickable { c.openArtist(stat.artist) }
                                     .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {

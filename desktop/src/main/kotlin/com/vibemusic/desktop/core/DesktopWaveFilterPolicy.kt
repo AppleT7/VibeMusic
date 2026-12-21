@@ -131,7 +131,8 @@ object DesktopWaveFilterPolicy {
         character: DesktopWaveCharacter,
         language: DesktopWaveLanguage,
         batchIndex: Int,
-        random: Random = Random.Default
+        random: Random = Random.Default,
+        seedTracks: List<Pair<String, String>> = emptyList()
     ): List<String> {
         val moodWord = mood.keywords.takeIf { it.isNotEmpty() }?.let {
             it[(batchIndex + random.nextInt(it.size)) % it.size]
@@ -141,11 +142,12 @@ object DesktopWaveFilterPolicy {
             DesktopWaveLanguage.RUSSIAN -> "русская музыка"
             DesktopWaveLanguage.FOREIGN -> "music"
         }
-        val artists = (favorites.map { it.artist } + library.map { it.artist })
+        val seedArtists = seedTracks.map { it.first.trim() }.filter { it.isNotBlank() }
+        val artists = (seedArtists + favorites.map { it.artist } + library.map { it.artist })
             .map(String::trim)
             .filter { it.isNotBlank() && !it.equals("Unknown Artist", true) && !it.equals("Неизвестный исполнитель", true) }
             .distinctBy(String::lowercase)
-            .shuffled(random)
+            .let { list -> if (seedArtists.isNotEmpty()) (seedArtists.distinctBy(String::lowercase) + list.drop(seedArtists.size).shuffled(random)).distinctBy(String::lowercase) else list.shuffled(random) }
         val pool = if (artists.isNotEmpty()) artists.take(8) else when (language) {
             DesktopWaveLanguage.RUSSIAN -> listOf("русский рэп", "инди поп Россия", "фонк", "рок")
             DesktopWaveLanguage.FOREIGN -> listOf("indie pop", "hip hop", "electronic chill", "alternative rock")
@@ -153,6 +155,12 @@ object DesktopWaveFilterPolicy {
         }.shuffled(random).take(4)
 
         val queries = mutableListOf<String>()
+        if (seedTracks.isNotEmpty()) {
+            seedTracks.take(3).forEach { (artist, title) ->
+                val clean = listOf(artist.trim(), normalizeCoreTitle(title)).filter(String::isNotBlank).joinToString(" ")
+                if (clean.isNotBlank()) queries += "$clean mix"
+            }
+        }
         if (moodWord.isNotBlank()) {
             queries += listOf(moodWord, languageHint).filter(String::isNotBlank).joinToString(" ")
             pool.firstOrNull()?.let { queries += "$it $moodWord" }

@@ -40,10 +40,14 @@ fun main() = runBlocking {
         artist = "VibeMusic QA",
         durationMs = 123000L,
         localPath = File(collectionDir, "sample.mp3").absolutePath,
-        source = "Локальная библиотека"
+        source = "Локальная библиотека",
+        membershipId = com.vibemusic.desktop.core.DesktopLibraryIds.newUuid(),
+        eventId = com.vibemusic.desktop.core.DesktopLibraryIds.newUuid(),
+        playedAt = 1_700_000_000_000L,
+        position = 1024L
     )
     val samplePlaylist = DesktopPlaylist(
-        id = "playlist:smoke",
+        id = com.vibemusic.desktop.core.DesktopLibraryIds.newUuid(),
         name = "Smoke Playlist",
         tracks = listOf(sampleTrack)
     )
@@ -142,8 +146,13 @@ fun main() = runBlocking {
     check("artist-impersonation-guard", impersonation.isFailure,
         impersonation.exceptionOrNull()?.message ?: "not blocked")
 
-    // VLC playback + EQ
+    // VLC playback + EQ (wait briefly for async engine initialization)
     val engine = DesktopAudioEngine()
+    var vlcWait = 0
+    while (!engine.isAvailable && vlcWait < 35) {
+        kotlinx.coroutines.delay(150)
+        vlcWait++
+    }
     check("vlc-initialized", engine.isAvailable, "engine=${engine.state.value.engine}")
     if (engine.isAvailable && tracks.isNotEmpty()) {
         val t = tracks.first()

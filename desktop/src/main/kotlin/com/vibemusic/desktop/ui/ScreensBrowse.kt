@@ -259,7 +259,52 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
                                     SectionTitle("Моя волна", pal)
                                     Text("Новые треки с учётом вашей медиатеки, избранного и истории.", color = pal.textColor.copy(alpha = 0.58f), fontSize = 11.sp)
                                 }
-                                ActionButton(if (c.waveLoading) "Подбираем…" else "Слушать волну", pal, primary = true, enabled = !c.waveLoading) { c.startMyWave() }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    var showSeedPicker by remember { mutableStateOf(false) }
+                                    ActionButton("Основы (${c.waveSeedTrackIds.size}/5)", pal) { showSeedPicker = true }
+                                    ActionButton(if (c.waveLoading) "Подбираем…" else "Слушать волну", pal, primary = true, enabled = !c.waveLoading) { c.startMyWave() }
+                                    if (showSeedPicker) {
+                                        val candidates = (c.collection.favorites.map { Triple(it.id, it.title, it.artist) } +
+                                            c.library.map { Triple(it.id, it.title, it.artist) }).distinctBy { it.first }.take(40)
+                                        AlertDialog(
+                                            onDismissRequest = { showSeedPicker = false },
+                                            containerColor = pal.cardColor,
+                                            titleContentColor = pal.textColor,
+                                            textContentColor = pal.textColor,
+                                            title = { Text("Треки-основы волны (${c.waveSeedTrackIds.size}/5)") },
+                                            text = {
+                                                if (candidates.isEmpty()) {
+                                                    Text("Добавьте треки в медиатеку или избранное, чтобы задать основу волны.")
+                                                } else {
+                                                    Column(Modifier.width(460.dp).height(340.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                        candidates.forEach { (id, title, artist) ->
+                                                            val selected = id in c.waveSeedTrackIds
+                                                            Row(
+                                                                Modifier.fillMaxWidth()
+                                                                    .clip(RoundedCornerShape(8.dp))
+                                                                    .background(if (selected) pal.accentColor.copy(alpha = 0.16f) else pal.surfaceColor)
+                                                                    .clickable { c.toggleWaveSeedTrack(id) }
+                                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                                verticalAlignment = Alignment.CenterVertically
+                                                            ) {
+                                                                Column(Modifier.weight(1f)) {
+                                                                    Text(title, color = if (selected) pal.accentColor else pal.textColor, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                                    Text(artist, color = pal.textColor.copy(alpha = 0.6f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                                }
+                                                                Text(if (selected) "✓" else "+", color = pal.accentColor, fontWeight = FontWeight.Black)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            confirmButton = {
+                                                TextButton(onClick = { showSeedPicker = false }) {
+                                                    Text("Готово", color = pal.accentColor, fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
                             }
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 DesktopWaveMood.entries.forEach { mood ->
@@ -572,7 +617,7 @@ private fun ChartRow(entry: ChartEntry, c: AppController, pal: VibePalette) {
 @Composable
 fun SearchScreen(c: AppController, pal: VibePalette) {
     val style = DesktopSearchLibraryStyleMapper.from(pal.preset)
-    var query by remember { mutableStateOf(c.onlineQuery) }
+    var query by remember(c.onlineQuery) { mutableStateOf(c.onlineQuery) }
     var provider by remember { mutableStateOf(SearchProviders.ALL) }
     var useYtDlp by remember { mutableStateOf(false) }
 
@@ -817,6 +862,10 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
     val style = DesktopSearchLibraryStyleMapper.from(pal.preset)
     var filter by remember { mutableStateOf("") }
     var editingTrack by remember { mutableStateOf<com.vibemusic.desktop.core.LocalTrack?>(null) }
+    var infoTrack by remember { mutableStateOf<com.vibemusic.desktop.core.LocalTrack?>(null) }
+    var trimTrack by remember { mutableStateOf<com.vibemusic.desktop.core.LocalTrack?>(null) }
+    var trimStart by remember { mutableStateOf(0f) }
+    var trimEnd by remember { mutableStateOf(30f) }
     var editTitle by remember { mutableStateOf("") }
     var editArtist by remember { mutableStateOf("") }
     var editAlbum by remember { mutableStateOf("") }
@@ -931,11 +980,21 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
                                     fontWeight = FontWeight.Bold, fontSize = 14.sp,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text("${track.artist}${if (track.album.isNotBlank()) " • ${track.album}" else ""}",
-                                    color = pal.textColor.copy(alpha = 0.62f), fontSize = 12.sp,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    color = pal.accentColor.copy(alpha = 0.85f), fontSize = 12.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.clickable { c.openArtist(track.artist) })
                             }
                             if (track.durationMs > 0) Text(formatMs(track.durationMs), color = pal.textColor.copy(alpha = 0.5f), fontSize = 12.sp)
                             Spacer(Modifier.width(8.dp))
+                            ActionButton("Инфо", pal) { infoTrack = track }
+                            Spacer(Modifier.width(6.dp))
+                            ActionButton("Обрезать", pal) {
+                                val totalSec = (track.durationMs / 1000f).coerceAtLeast(10f)
+                                trimStart = 0f
+                                trimEnd = totalSec.coerceAtMost(30f)
+                                trimTrack = track
+                            }
+                            Spacer(Modifier.width(6.dp))
                             ActionButton("Теги", pal) {
                                 editingTrack = track
                                 editTitle = track.title
@@ -1013,6 +1072,66 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
             confirmButton = {
                 TextButton(onClick = { showDuplicates = false }) { Text("Закрыть", color = pal.accentColor) }
             }
+        )
+    }
+
+    infoTrack?.let { target ->
+        val tech = remember(target.path) { c.inspectLocalTrack(target) }
+        AlertDialog(
+            onDismissRequest = { infoTrack = null },
+            containerColor = pal.cardColor,
+            titleContentColor = pal.textColor,
+            textContentColor = pal.textColor,
+            title = { Text("Информация о файле") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${target.artist} — ${target.title}", fontWeight = FontWeight.Bold, color = pal.textColor)
+                    Text("Формат: ${tech.format}", fontSize = 12.sp)
+                    Text("Битрейт: ${if (tech.bitrateKbps > 0) "${tech.bitrateKbps} kbps" else "—"}", fontSize = 12.sp)
+                    Text("Частота: ${if (tech.sampleRateHz > 0) "${tech.sampleRateHz} Hz" else "—"}", fontSize = 12.sp)
+                    Text("Каналы: ${tech.channels}", fontSize = 12.sp)
+                    Text("Размер: ${"%.2f".format(tech.fileSizeBytes / 1048576.0)} МБ", fontSize = 12.sp)
+                    Text("Путь: ${tech.path}", fontSize = 11.sp, color = pal.textColor.copy(alpha = 0.65f))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { infoTrack = null }) { Text("Закрыть", color = pal.accentColor) }
+            }
+        )
+    }
+
+    trimTrack?.let { target ->
+        val totalSec = (target.durationMs / 1000f).coerceAtLeast(10f)
+        AlertDialog(
+            onDismissRequest = { trimTrack = null },
+            containerColor = pal.cardColor,
+            titleContentColor = pal.textColor,
+            textContentColor = pal.textColor,
+            title = { Text("Обрезать трек") },
+            text = {
+                Column(Modifier.width(420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${target.artist} — ${target.title}", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Начало: ${formatMs((trimStart * 1000).toLong())}", fontSize = 12.sp)
+                    androidx.compose.material3.Slider(
+                        value = trimStart.coerceIn(0f, (trimEnd - 1f).coerceAtLeast(0f)),
+                        onValueChange = { trimStart = it.coerceAtMost((trimEnd - 1f).coerceAtLeast(0f)) },
+                        valueRange = 0f..totalSec
+                    )
+                    Text("Конец: ${formatMs((trimEnd * 1000).toLong())}", fontSize = 12.sp)
+                    androidx.compose.material3.Slider(
+                        value = trimEnd.coerceIn((trimStart + 1f).coerceAtMost(totalSec), totalSec),
+                        onValueChange = { trimEnd = it.coerceAtLeast((trimStart + 1f).coerceAtMost(totalSec)) },
+                        valueRange = 0f..totalSec
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    c.trimLocalTrack(target, trimStart, trimEnd)
+                    trimTrack = null
+                }) { Text("Сохранить фрагмент", color = pal.accentColor, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { trimTrack = null }) { Text("Отмена") } }
         )
     }
 }

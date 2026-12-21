@@ -7,6 +7,7 @@ runs each inside an isolated `auto/<slug>` branch, and never touches `main`.
 ## Active Queue (Autopilot-Safe)
 
 - [ ] [desktop-search-resilience-tests] [desktop] Add unit tests covering Desktop ArtworkCache null/failed artwork safety, duplicate track ID list resilience, SoundCloud resolve-to-search fallback, and Yandex chart parsing without touching UI.
+- [ ] [desktop-audio-output-and-quote-card] [desktop] Add Audio Output device selector (VLC `audioOutputDevices`) and Lyrics Quote Card PNG export helper (`javax.imageio`) with pure-Kotlin unit tests.
 
 ## Architecture / Lead Sprints (Antigravity + Team)
 
@@ -57,5 +58,6 @@ runs each inside an isolated `auto/<slug>` branch, and never touches `main`.
 - [x] [android-theme-studio-soundcloud] [app] Full-App Theme Studio & SoundCloud preset + Save/Apply/Share/Rename/Duplicate/Delete custom user presets + clean modern Russian UI. (merged on main `bcb5b1c`)
 - [x] [pwa-full-track-offline-download] [web-pwa] Upgrade 30s iTunes previews to full unencrypted SoundCloud HLS streams, assemble full-track M4A/MP3 Blobs with MSE fallback, and add always-available IndexedDB offline save & file download buttons across Charts, Search, Community, Player, and Files (`7ef0234`).
 - [x] [desktop-android-parity-wave] [desktop] Vibe Wrapped stats with deduplicated Top Artists (`DesktopStats.kt`, `ScreensStats.kt`), Daily Mixes (`DesktopDailyMixGenerator.kt`), procedural Java Sound Ambient Mixer (`DesktopAmbientMixer.kt`), Saved Theme Presets CRUD (`DesktopSavedThemePresets.kt`), upgraded Player + dock constructor (`ScreensPlayer.kt`), always-available downloads, M3U8 import/export, duplicate cleaner, and tag editor (`DesktopAudioTools.kt`) + 2 new Gradle test suites (all 9 passed).
+- [x] [desktop-zero-bug-full-parity] [desktop] HLS/DRM resolver (`DesktopStreamResolver.kt`), `ffmpeg` deadlock fix, full-track chart playback & auto-recovery, `downloadDir` auto-scan, Mute/EQ re-apply fix, interactive HUD Editor (`DesktopHudConfig.kt`, `DesktopHudEditor.kt`), all 5 player layouts, synced karaoke lyrics, `WAVEFORM`/`NEON` seekbar, `ArtistDetailScreen`, My Wave seed tracks, file inspector & audio trimmer, global keyboard shortcuts + `streamAndHudTest` (10/10 Gradle suites + `SMOKE_OK` + 20/20 fast checks).
 - [x] [pwa-theme-studio-soundcloud] [web-pwa] Full-app Theme Studio, SoundCloud preset, and localStorage saved user presets + theme-studio.test.cjs. (merged PR #42)
 - [x] [version-check-ui-all-platforms] [app,desktop,web-pwa,ios] Clear version display ("Версия X.Y.Z") and manual "Проверить обновления" button wired to existing update checks on Android, Desktop, PWA, and cleaned jargon in iOS MoreView. (merged on main `f2c88e1`)

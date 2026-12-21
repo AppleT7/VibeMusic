@@ -2,6 +2,11 @@ package com.vibemusic.desktop
 
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
@@ -34,14 +39,37 @@ fun main() {
     } else {
         "VibeMusic Desktop — музыка и плейлисты"
     }
+    val controller = remember { AppController() }
     Window(
         onCloseRequest = {
             exitApplication()
         },
         title = windowTitle,
-        state = windowState
+        state = windowState,
+        onPreviewKeyEvent = { event ->
+            if (event.type != KeyEventType.KeyDown) return@Window false
+            when {
+                event.key == Key.Escape -> when {
+                    controller.showHudEditor -> { controller.showHudEditor = false; true }
+                    controller.showAmbientDialog -> { controller.showAmbientDialog = false; true }
+                    controller.currentScreen == "player" || controller.currentScreen == "artist" -> { controller.navigate("home"); true }
+                    else -> false
+                }
+                event.isCtrlPressed && event.key == Key.P -> { controller.togglePlay(); true }
+                event.isCtrlPressed && event.key == Key.DirectionRight -> { controller.next(); true }
+                event.isCtrlPressed && event.key == Key.DirectionLeft -> { controller.previous(); true }
+                event.isCtrlPressed && event.key == Key.DirectionUp -> { controller.setVolume(controller.audio.state.value.volume + 5); true }
+                event.isCtrlPressed && event.key == Key.DirectionDown -> { controller.setVolume(controller.audio.state.value.volume - 5); true }
+                event.isCtrlPressed && event.key == Key.M -> { controller.toggleMute(); true }
+                event.isCtrlPressed && event.key == Key.L -> {
+                    if (controller.showLyrics) controller.showLyrics = false else controller.loadLyrics()
+                    true
+                }
+                event.isCtrlPressed && event.key == Key.F -> { controller.navigate("search"); true }
+                else -> false
+            }
+        }
     ) {
-        val controller = remember { AppController() }
         DisposableEffect(Unit) {
             val shutdownHook = Thread { controller.purgeStreamCacheFiles() }
             runCatching { Runtime.getRuntime().addShutdownHook(shutdownHook) }

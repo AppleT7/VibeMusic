@@ -39,6 +39,9 @@ class DesktopAudioEngine {
     private var gains: FloatArray = FloatArray(10)
     private var preamp: Float = 0f
     private var volume: Int = 80
+    private var lastNonZeroVolume: Int = 80
+    @Volatile var muted: Boolean = false
+        private set
     private var rate: Float = 1f
 
     private var trackFinishedListener: (() -> Unit)? = null
@@ -246,6 +249,7 @@ class DesktopAudioEngine {
             )
         }
         runCatching {
+            appliedForUri = null
             p.media().play(mrl)
             p.audio().setVolume(volume)
         }.onFailure { err ->
@@ -290,8 +294,30 @@ class DesktopAudioEngine {
 
     fun setVolume(value: Int) {
         volume = value.coerceIn(0, 100)
+        if (volume > 0) {
+            lastNonZeroVolume = volume
+            muted = false
+        } else {
+            muted = true
+        }
         runCatching { player?.audio()?.setVolume(volume) }
         _state.update { it.copy(volume = volume) }
+    }
+
+    fun toggleMute(): Boolean {
+        return if (muted || volume == 0) {
+            muted = false
+            val restore = lastNonZeroVolume.coerceIn(10, 100)
+            setVolume(restore)
+            false
+        } else {
+            lastNonZeroVolume = volume.coerceIn(10, 100)
+            muted = true
+            volume = 0
+            runCatching { player?.audio()?.setVolume(0) }
+            _state.update { it.copy(volume = 0) }
+            true
+        }
     }
 
     fun setRate(value: Float) {

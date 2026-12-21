@@ -147,3 +147,97 @@ object DesktopTagEditor {
         audioFile.commit()
     }
 }
+
+data class DesktopTrackTechInfo(
+    val format: String,
+    val bitrateKbps: Int,
+    val sampleRateHz: Int,
+    val channels: String,
+    val fileSizeBytes: Long,
+    val path: String
+)
+
+object DesktopTrackInspector {
+    fun inspect(file: File): DesktopTrackTechInfo {
+        if (!file.exists() || !file.isFile) {
+            return DesktopTrackTechInfo(
+                format = file.extension.uppercase().ifBlank { "—" },
+                bitrateKbps = 0,
+                sampleRateHz = 0,
+                channels = "—",
+                fileSizeBytes = 0L,
+                path = file.absolutePath
+            )
+        }
+        return runCatching {
+            val header = AudioFileIO.read(file).audioHeader
+            DesktopTrackTechInfo(
+                format = header.format?.ifBlank { file.extension.uppercase() } ?: file.extension.uppercase(),
+                bitrateKbps = header.bitRateAsNumber.toInt().coerceAtLeast(0),
+                sampleRateHz = header.sampleRateAsNumber.coerceAtLeast(0),
+                channels = header.channels?.ifBlank { "—" } ?: "—",
+                fileSizeBytes = file.length(),
+                path = file.absolutePath
+            )
+        }.getOrElse {
+            DesktopTrackTechInfo(
+                format = file.extension.uppercase().ifBlank { "AUDIO" },
+                bitrateKbps = 0,
+                sampleRateHz = 0,
+                channels = "—",
+                fileSizeBytes = file.length(),
+                path = file.absolutePath
+            )
+        }
+    }
+}
+
+object DesktopAudioTrimmer {
+    fun trim(
+        ffmpeg: File,
+        input: File,
+        startSec: Float,
+        endSec: Float,
+        outputDir: File
+    ): Result<File> = runCatching {
+        require(input.exists() && input.isFile) { "Файл не найден" }
+        require(endSec > startSec + 0.5f) { "Конец фрагмента должен быть позже начала" }
+        outputDir.mkdirs()
+        val safeBase = input.nameWithoutExtension.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(64).ifBlank { "clip" }
+        val output = File(outputDir, "${safeBase}_cut_${startSec.toInt()}-${endSec.toInt()}.mp3")
+        val durationSec = (endSec - startSec).coerceAtLeast(0.5f)
+        val proc = ProcessBuilder(
+            ffmpeg.absolutePath, "-y",
+            "-ss", "%.2f".format(java.util.Locale.US, startSec.coerceAtLeast(0f)),
+            "-i", input.absolutePath,
+            "-t", "%.2f".format(java.util.Locale.US, durationSec),
+            "-vn", "-acodec", "libmp3lame", "-q:a", "2",
+            output.absolutePath
+        ).redirectErrorStream(true).start()
+        val log = StringBuilder()
+        val drain = Thread {
+            runCatching {
+                proc.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                    val chunk = CharArray(4096)
+                    while (true) {
+                        val n = reader.read(chunk)
+                        if (n < 0) break
+                        log.append(chunk, 0, n)
+                        if (log.length > 64_000) log.delete(0, log.length - 64_000)
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        val finished = proc.waitFor(120, java.util.concurrent.TimeUnit.SECONDS)
+        if (!finished) {
+            proc.destroyForcibly()
+            drain.join(1500)
+            error("Превышено время обрезки аудио")
+        }
+        drain.join(2000)
+        check(proc.exitValue() == 0 && output.isFile && output.length() > 1024L) {
+            "Ошибка ffmpeg: ${log.toString().takeLast(240)}"
+        }
+        output
+    }
+}

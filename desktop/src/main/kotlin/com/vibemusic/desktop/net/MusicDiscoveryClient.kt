@@ -67,7 +67,9 @@ class MusicDiscoveryClient {
         withContext(Dispatchers.IO) {
             runCatching {
                 val existingStream = track.streamUrl.orEmpty()
-                if (existingStream.startsWith("https://")) return@runCatching track
+                if (existingStream.startsWith("https://") && !DesktopStreamResolver.isEncryptedStreamUrl(existingStream)) {
+                    return@runCatching track
+                }
                 require(track.provider == "soundcloud" && !track.providerTrackId.isNullOrBlank()) {
                     "Некорректный трек SoundCloud"
                 }
@@ -79,7 +81,9 @@ class MusicDiscoveryClient {
                     }
                     val root = post(config, body)
                     val stream = root.text("streamUrl")
-                    require(stream.startsWith("https://")) { "SoundCloud не вернул доступный поток" }
+                    require(stream.startsWith("https://") && !DesktopStreamResolver.isEncryptedStreamUrl(stream)) {
+                        "SoundCloud не вернул доступный незашифрованный поток"
+                    }
                     track.copy(
                         title = root.text("title").ifBlank { track.title },
                         artist = root.text("artist").ifBlank { track.artist },
@@ -93,16 +97,18 @@ class MusicDiscoveryClient {
                 }
                 if (directResolve.isSuccess) return@runCatching directResolve.getOrThrow()
 
-                // Fallback for older deployed edge functions that return "Неизвестное действие" for resolve.
+                // Fallback for older deployed edge functions or DRM /cbcs/ streams.
                 val found = search(config, "${track.artist} ${track.title}".trim(), "soundcloud").getOrNull().orEmpty()
-                val match = found.firstOrNull {
-                    it.providerTrackId == track.providerTrackId && it.streamUrl.orEmpty().startsWith("https://")
-                } ?: found.firstOrNull {
-                    it.streamUrl.orEmpty().startsWith("https://") &&
-                        it.title.equals(track.title, ignoreCase = true)
-                } ?: found.firstOrNull {
-                    it.streamUrl.orEmpty().startsWith("https://")
+                val usable = found.filter {
+                    val s = it.streamUrl.orEmpty()
+                    s.startsWith("https://") && !DesktopStreamResolver.isEncryptedStreamUrl(s)
                 }
+                val fullTracks = usable.filter { it.durationMs == 0L || it.durationMs > 35_000L }.ifEmpty { usable }
+                val match = fullTracks.firstOrNull {
+                    it.providerTrackId == track.providerTrackId
+                } ?: fullTracks.firstOrNull {
+                    it.title.equals(track.title, ignoreCase = true)
+                } ?: fullTracks.firstOrNull()
                 match ?: throw directResolve.exceptionOrNull() ?: error("SoundCloud не вернул доступный поток")
             }
         }
@@ -179,12 +185,17 @@ internal fun parseDiscoveryTrack(obj: JsonObject, selectedProvider: String): Onl
         rawProvider != null -> SearchProviders.canonicalId(rawProvider)
         else -> null
     }
+    val (cleanTitle, cleanArtist) = if (canonicalProvider == "soundcloud") {
+        DesktopStreamResolver.normalizeSwappedSoundCloudMeta(title, artist)
+    } else {
+        title to artist
+    }
     return OnlineTrack(
         id = obj.text("id")
             .ifBlank { obj.text("providerTrackId") }
-            .ifBlank { "${canonicalProvider ?: "track"}:${title.lowercase()}:${artist.lowercase()}" },
-        title = title,
-        artist = artist,
+            .ifBlank { "${canonicalProvider ?: "track"}:${cleanTitle.lowercase()}:${cleanArtist.lowercase()}" },
+        title = cleanTitle,
+        artist = cleanArtist,
         album = obj.text("album"),
         artworkUrl = obj.text("artworkUrl").ifBlank { null },
         streamUrl = obj.text("streamUrl").ifBlank { null },

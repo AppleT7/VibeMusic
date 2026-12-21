@@ -29,6 +29,7 @@ import com.vibemusic.desktop.core.DesktopSyncMutation
 import com.vibemusic.desktop.core.DesktopSyncTrackSnapshot
 import com.vibemusic.desktop.core.DesktopPlaylist
 import com.vibemusic.desktop.core.DesktopTrackRecord
+import com.vibemusic.desktop.core.DesktopAudioTrimmer
 import com.vibemusic.desktop.core.DesktopDailyMix
 import com.vibemusic.desktop.core.DesktopDailyMixGenerator
 import com.vibemusic.desktop.core.DesktopDuplicateFinder
@@ -37,8 +38,12 @@ import com.vibemusic.desktop.core.DesktopHomeLayoutPresets
 import com.vibemusic.desktop.core.DesktopM3uCodec
 import com.vibemusic.desktop.core.DesktopSavedThemePreset
 import com.vibemusic.desktop.core.DesktopSavedThemePresetStore
+import com.vibemusic.desktop.core.DesktopStatsAggregator
 import com.vibemusic.desktop.core.DesktopTagEditor
+import com.vibemusic.desktop.core.DesktopTrackInspector
+import com.vibemusic.desktop.core.DesktopTrackTechInfo
 import com.vibemusic.desktop.core.DesktopWaveFilterPolicy
+import com.vibemusic.desktop.core.StudioVisualizerPresets
 import com.vibemusic.desktop.core.DesktopWaveMood
 import com.vibemusic.desktop.core.DesktopWaveCharacter
 import com.vibemusic.desktop.core.DesktopWaveLanguage
@@ -56,6 +61,7 @@ import com.vibemusic.desktop.core.VibePalette
 import com.vibemusic.desktop.core.Vm2ThemeCodec
 import com.vibemusic.desktop.core.paletteFor
 import com.vibemusic.desktop.net.ChartsClient
+import com.vibemusic.desktop.net.DesktopStreamResolver
 import com.vibemusic.desktop.net.MusicDiscoveryClient
 import com.vibemusic.desktop.net.DesktopLibrarySyncClient
 import com.vibemusic.desktop.net.EmailDomainValidator
@@ -176,6 +182,9 @@ class AppController {
     var onlineQuery by mutableStateOf("")
     var waveRecommendations by mutableStateOf<List<OnlineTrack>>(emptyList())
     var waveLoading by mutableStateOf(false)
+    var waveSeedTrackIds by mutableStateOf<List<String>>(emptyList())
+    var selectedArtist by mutableStateOf<String?>(null)
+    var showHudEditor by mutableStateOf(false)
     private var waveBatchIndex = 0
     private var waveActive = false
     private var waveSession = 0
@@ -513,7 +522,85 @@ class AppController {
         val p = paletteFor(preset)
         settings = prefs.applyPalette(p)
         updateHomeLayout(DesktopHomeLayoutPresets.forStylePreset(preset))
+        StudioVisualizerPresets.builtIns.firstOrNull {
+            it.name.equals(preset.label, ignoreCase = true)
+        }?.let { applyVisualizerConfig(it.config) }
         notify("Стиль «${preset.label}» применён")
+    }
+
+    fun toggleWaveSeedTrack(trackId: String) {
+        waveSeedTrackIds = if (trackId in waveSeedTrackIds) {
+            waveSeedTrackIds - trackId
+        } else if (waveSeedTrackIds.size < 5) {
+            waveSeedTrackIds + trackId
+        } else {
+            notify("Можно выбрать максимум 5 треков-основ", true)
+            waveSeedTrackIds
+        }
+    }
+
+    fun openArtist(artistName: String) {
+        val primary = DesktopStatsAggregator.splitArtists(artistName).firstOrNull()
+            ?: artistName.trim()
+        if (primary.isBlank()) return
+        selectedArtist = primary
+        navigate("artist")
+    }
+
+    fun toggleMute(): Boolean = audio.toggleMute()
+
+    fun moveQueueItem(from: Int, to: Int) {
+        if (from !in queue.indices || to !in queue.indices || from == to) return
+        val currentItem = queue.getOrNull(queueIndex)
+        val mutable = queue.toMutableList()
+        val moved = mutable.removeAt(from)
+        mutable.add(to, moved)
+        queue = mutable
+        queueIndex = currentItem?.let { cur -> mutable.indexOfFirst { it.id == cur.id } } ?: queueIndex
+    }
+
+    fun clearQueue() {
+        val current = queue.getOrNull(queueIndex)
+        if (current != null && audio.state.value.currentUri != null) {
+            queue = listOf(current)
+            queueIndex = 0
+        } else {
+            queue = emptyList()
+            queueIndex = -1
+        }
+        notify("Очередь очищена")
+    }
+
+    fun saveQueueAsPlaylist(name: String) {
+        if (queue.isEmpty()) {
+            notify("Очередь пуста", true)
+            return
+        }
+        val cleanName = name.trim().ifBlank { "Очередь VibeMusic" }.take(60)
+        val id = createPlaylist(cleanName) ?: return
+        queue.forEach { addTrackToPlaylist(id, it) }
+        notify("Плейлист «$cleanName» создан (${queue.size} треков)")
+    }
+
+    fun inspectLocalTrack(track: LocalTrack): DesktopTrackTechInfo =
+        DesktopTrackInspector.inspect(File(track.path))
+
+    fun trimLocalTrack(track: LocalTrack, startSec: Float, endSec: Float) {
+        scope.launch {
+            busy = true; busyLabel = "Обрезаем аудио…"
+            val res = runCatching {
+                val ffmpeg = ytdlp.findFfmpeg() ?: RuntimeToolInstaller.ensureFfmpeg()
+                val outDir = File(settings.downloadDir.ifBlank { DesktopAppPaths.defaultDownloadDir.absolutePath })
+                DesktopAudioTrimmer.trim(ffmpeg, File(track.path), startSec, endSec, outDir).getOrThrow()
+            }
+            busy = false
+            res.onSuccess { out ->
+                notify("Фрагмент сохранён: ${out.name}")
+                scanLibrary(silent = true)
+            }.onFailure {
+                notify("Не удалось обрезать: ${it.message}", true)
+            }
+        }
     }
 
     fun updateWaveFilters(
@@ -557,13 +644,18 @@ class AppController {
         val mood = enumValueOrDefault(DesktopWaveMood.entries.toTypedArray(), settings.waveMood, DesktopWaveMood.ANY)
         val character = enumValueOrDefault(DesktopWaveCharacter.entries.toTypedArray(), settings.waveCharacter, DesktopWaveCharacter.MIX)
         val language = enumValueOrDefault(DesktopWaveLanguage.entries.toTypedArray(), settings.waveLanguage, DesktopWaveLanguage.ALL)
+        val seedTracks = waveSeedTrackIds.mapNotNull { seedId ->
+            library.firstOrNull { it.id == seedId }?.let { it.artist to it.title }
+                ?: collection.favorites.firstOrNull { it.id == seedId }?.let { it.artist to it.title }
+        }
         val queries = DesktopWaveFilterPolicy.buildQueries(
             library = library,
             favorites = collection.favorites,
             mood = mood,
             character = character,
             language = language,
-            batchIndex = batch
+            batchIndex = batch,
+            seedTracks = seedTracks
         )
         val exclusions = DesktopWaveFilterPolicy.buildIndex(
             library = library,
@@ -948,9 +1040,12 @@ class AppController {
     }
 
     fun scanLibrary(silent: Boolean = false) {
-        val folders = settings.musicFolders
+        val folders = buildList {
+            addAll(settings.musicFolders)
+            settings.downloadDir.takeIf { it.isNotBlank() && File(it).isDirectory }?.let(::add)
+        }.distinctBy { runCatching { File(it).canonicalPath }.getOrDefault(it) }
         if (folders.isEmpty()) {
-            notify("Добавьте папку с музыкой в разделе «Библиотека»", true)
+            if (!silent) notify("Добавьте папку с музыкой в разделе «Библиотека»", true)
             return
         }
         scope.launch {
@@ -1517,9 +1612,9 @@ class AppController {
             title = entry.title, artist = entry.artist,
             artworkUrl = entry.artworkUrl,
             streamUrl = preview,
-            webpageUrl = if (preview == null) "ytsearch1:${entry.artist} ${entry.title}" else entry.webpageUrl,
+            webpageUrl = "ytsearch1:${entry.artist} ${entry.title}",
             source = "Чарт ${entry.region}",
-            durationMs = 30000L,
+            durationMs = 0L,
             provider = entry.provider,
             providerTrackId = entry.providerTrackId
         )
@@ -1747,39 +1842,121 @@ class AppController {
             ffmpeg.absolutePath, "-y", "-i", input.absolutePath,
             "-vn", "-acodec", "libmp3lame", "-q:a", "4", output.absolutePath
         ).redirectErrorStream(true).start()
-        val log = process.inputStream.bufferedReader().use { it.readText() }
-        if (!process.waitFor(120, TimeUnit.SECONDS)) {
+        val log = StringBuilder()
+        val drain = Thread {
+            runCatching {
+                process.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                    val chunk = CharArray(4096)
+                    while (true) {
+                        val n = reader.read(chunk)
+                        if (n < 0) break
+                        log.append(chunk, 0, n)
+                        if (log.length > 64_000) log.delete(0, log.length - 64_000)
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        val finished = process.waitFor(120, TimeUnit.SECONDS)
+        if (!finished) {
             process.destroyForcibly()
+            drain.join(1500)
             error("ffmpeg: превышено время конвертации")
         }
+        drain.join(2500)
         if (process.exitValue() != 0 || !output.exists() || output.length() < 1024L) {
-            error("ffmpeg: ${log.takeLast(220)}")
+            error("ffmpeg: ${log.toString().takeLast(220)}")
         }
         runCatching { deleteStreamCacheFile(input, streamCacheDir) }
         output
     }
 
+    private suspend fun prepareDirectOrHls(url: String): File {
+        val raw = if (DesktopStreamResolver.isHlsPlaylistUrl(url)) {
+            withContext(Dispatchers.IO) {
+                DesktopStreamResolver.downloadHlsToFile(http, url, streamCacheDir, cacheKey(url))
+            }
+        } else {
+            downloadDirectToCache(url)
+        }
+        return if (needsMp3Conversion(raw)) transcodeToMp3(raw) else raw
+    }
+
     private suspend fun prepareAudio(item: PlayItem): File {
         item.localPath?.let { rawPath ->
             val file = File(rawPath)
-            return if (needsMp3Conversion(file)) transcodeToMp3(file) else file
+            if (file.isFile) return if (needsMp3Conversion(file)) transcodeToMp3(file) else file
         }
-        item.streamUrl?.let { url ->
-            val downloaded = downloadDirectToCache(url)
-            return if (needsMp3Conversion(downloaded)) transcodeToMp3(downloaded) else downloaded
+        val previewFallback = item.streamUrl?.takeIf {
+            it.startsWith("http") && DesktopStreamResolver.isPreviewStreamUrl(it)
         }
-        item.webpageUrl?.let { page ->
-            val target = if (page.startsWith("ytsearch")) {
-                val query = page.removePrefix("ytsearch1:")
-                ytdlp.search(query, 1).getOrThrow().firstOrNull()?.webpageUrl
-                    ?: error("Трек не найден в YouTube")
-            } else {
-                page
+        var lastError: Throwable? = null
+
+        // Step A: direct or unencrypted full HLS streamUrl
+        val directFullUrl = item.streamUrl?.takeIf {
+            it.startsWith("http") &&
+                !DesktopStreamResolver.isEncryptedStreamUrl(it) &&
+                !DesktopStreamResolver.isPreviewStreamUrl(it)
+        }
+        if (directFullUrl != null) {
+            val res = runCatching { prepareDirectOrHls(directFullUrl) }
+            if (res.isSuccess) return res.getOrThrow()
+            lastError = res.exceptionOrNull()
+        }
+
+        // Step B: webpageUrl (YouTube / ytsearch1 / SoundCloud page) via yt-dlp + safe MP3 transcode
+        val page = item.webpageUrl?.takeIf {
+            it.startsWith("ytsearch") ||
+                (it.startsWith("http") && !it.contains("music.apple.com", true) && !it.contains("itunes.apple.com", true) && !it.contains("music.yandex.ru/search", true))
+        }
+        if (page != null) {
+            val res = runCatching {
+                val target = if (page.startsWith("ytsearch")) {
+                    val query = page.removePrefix("ytsearch1:")
+                    ytdlp.search(query, 1).getOrThrow().firstOrNull()?.webpageUrl
+                        ?: error("Трек не найден в YouTube")
+                } else page
+                val downloaded = ytdlp.downloadAudio(target, streamCacheDir, "best", "${item.artist} - ${item.title}").getOrThrow()
+                if (needsMp3Conversion(downloaded)) transcodeToMp3(downloaded) else downloaded
             }
-            // Keep the provider audio format: this does not need an MP3 conversion tool.
-            return ytdlp.downloadAudio(target, streamCacheDir, "best", "${item.artist} - ${item.title}").getOrThrow()
+            if (res.isSuccess) return res.getOrThrow()
+            lastError = res.exceptionOrNull()
         }
-        error("Нет источника воспроизведения")
+
+        // Step C: auto-recovery via unencrypted SoundCloud search
+        val cfg = prefs.supabaseConfig()
+        if (cfg.isConfigured && item.title.isNotBlank()) {
+            val scRes = runCatching {
+                val candidates = discovery.search(cfg, "${item.artist} ${item.title}".trim(), "soundcloud").getOrThrow()
+                val usable = candidates.filter {
+                    val u = it.streamUrl.orEmpty()
+                    u.startsWith("https://") && !DesktopStreamResolver.isEncryptedStreamUrl(u)
+                }
+                val best = usable.firstOrNull { it.durationMs == 0L || it.durationMs > 35_000L } ?: usable.firstOrNull()
+                val stream = best?.streamUrl ?: error("SoundCloud поток не найден")
+                prepareDirectOrHls(stream)
+            }
+            if (scRes.isSuccess) return scRes.getOrThrow()
+            lastError = lastError ?: scRes.exceptionOrNull()
+        }
+
+        // Step D: yt-dlp search fallback
+        if (item.title.isNotBlank()) {
+            val ytRes = runCatching {
+                val found = ytdlp.search("${item.artist} ${item.title}".trim(), 1).getOrThrow().firstOrNull()?.webpageUrl
+                    ?: error("Трек не найден")
+                val downloaded = ytdlp.downloadAudio(found, streamCacheDir, "best", "${item.artist} - ${item.title}").getOrThrow()
+                if (needsMp3Conversion(downloaded)) transcodeToMp3(downloaded) else downloaded
+            }
+            if (ytRes.isSuccess) return ytRes.getOrThrow()
+            lastError = lastError ?: ytRes.exceptionOrNull()
+        }
+
+        // Step E: last-resort 30s iTunes preview
+        if (previewFallback != null) {
+            return prepareDirectOrHls(previewFallback)
+        }
+
+        throw lastError ?: IllegalStateException("Нет доступного источника воспроизведения")
     }
 
     private fun updateNowPlaying(item: PlayItem) {

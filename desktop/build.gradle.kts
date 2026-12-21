@@ -319,10 +319,19 @@ tasks.register<JavaExec>("desktopParityToolsTest") {
     mainClass.set("com.vibemusic.desktop.core.DesktopParityToolsTestKt")
 }
 
+tasks.register<JavaExec>("streamAndHudTest") {
+    group = "verification"
+    description = "Проверяет HLS/DRM резолвер, метаданные SoundCloud, HUD-конфиг, семена волны и инспектор треков"
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.vibemusic.desktop.net.DesktopStreamAndHudTestKt")
+}
+
 tasks.named("collectionTest") {
     dependsOn(tasks.named("homeLayoutTest"))
     dependsOn(tasks.named("waveFilterTest"))
     dependsOn(tasks.named("searchLibraryStyleTest"))
     dependsOn(tasks.named("statsAndMixTest"))
     dependsOn(tasks.named("desktopParityToolsTest"))
+    dependsOn(tasks.named("streamAndHudTest"))
 }
