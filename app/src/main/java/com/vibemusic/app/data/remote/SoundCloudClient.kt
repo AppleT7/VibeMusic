@@ -189,6 +189,12 @@ class SoundCloudClient {
                     if (!resp.isSuccessful) return@runCatching null
                     val streamUrl = JSONObject(resp.body?.string().orEmpty()).optString("url")
                     if (streamUrl.isBlank()) return@runCatching null
+                    // Skip DRM-encrypted SoundCloud streams (/cbcs/, /cenc/) that ExoPlayer cannot play
+                    if (streamUrl.contains("/cbcs/", ignoreCase = true) ||
+                        streamUrl.contains("/cenc/", ignoreCase = true)
+                    ) {
+                        return@runCatching null
+                    }
                     // HLS playlists don't need an extra Range probe round-trip
                     if (streamUrl.contains(".m3u8") || streamUrl.contains("/playlist")) {
                         return@runCatching streamUrl

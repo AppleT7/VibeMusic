@@ -7,6 +7,7 @@
     root.VM.createListeningStats = api.createListeningStats;
     root.VM.createAmbientMixer = api.createAmbientMixer;
     root.VM.buildVibeWrapped = api.buildVibeWrapped;
+    root.VM.splitArtists = api.splitArtists;
     root.VM.listeningTools = { wrappedHtml: api.wrappedHtml, ambientHtml: api.ambientHtml };
   }
 })(typeof window !== 'undefined' ? window : globalThis, function listeningToolsFactory() {
@@ -40,6 +41,31 @@
   }
   function eventTrackKey(track) {
     return safeText(track && (track.id || track.providerTrackId || track.title + '|' + track.artist));
+  }
+
+  function splitArtists(raw) {
+    const cleanedRaw = safeText(raw);
+    if (!cleanedRaw) return [];
+    const tokens = cleanedRaw
+      .split(/\s*(?:,|;|×|\+|&|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\s+x\s+|\s+и\s+)\s*/i)
+      .map(function (part) {
+        return safeText(part).replace(/^[\s()[\],;&+]+|[\s()[\],;&+]+$/g, '');
+      })
+      .filter(function (part) {
+        if (!part) return false;
+        const low = part.toLowerCase();
+        return low !== 'unknown' && low !== 'unknown artist' && !low.includes('неизвестный');
+      });
+    const seen = new Set();
+    const out = [];
+    tokens.forEach(function (tok) {
+      const key = tok.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(tok);
+      }
+    });
+    return out;
   }
 
   function buildVibeWrapped(history, stats, periodDays, now) {
@@ -78,7 +104,18 @@
         id: key, title: trackName, artist: artistName,
         artworkUrl: safeText(track.artworkUrl), plays: count,
       });
-      artists.set(artistName, (artists.get(artistName) || 0) + count);
+      const individualArtists = splitArtists(artistName);
+      const list = individualArtists.length ? individualArtists : [artistName];
+      list.forEach(function (solo) {
+        const normKey = solo.toLowerCase();
+        let agg = artists.get(normKey);
+        if (!agg) {
+          agg = { plays: 0, forms: new Map() };
+          artists.set(normKey, agg);
+        }
+        agg.plays += count;
+        agg.forms.set(solo, (agg.forms.get(solo) || 0) + count);
+      });
     }
     // Detailed local listening events cover the full year; collection history
     // supplements the count when it contains more recent plays of the same track.
@@ -93,8 +130,19 @@
       aggregatedPlayCount += count;
       addPlay(group.track, key, count);
     });
-    const topArtists = Array.from(artists.entries())
-      .map(function (entry) { return { name: entry[0], plays: entry[1] }; })
+    const topArtists = Array.from(artists.values())
+      .map(function (agg) {
+        let bestName = '';
+        let bestScore = -1;
+        agg.forms.forEach(function (freq, form) {
+          const hasUpper = form !== form.toLowerCase() ? 0.25 : 0;
+          if (freq + hasUpper > bestScore) {
+            bestScore = freq + hasUpper;
+            bestName = form;
+          }
+        });
+        return { name: bestName, plays: agg.plays };
+      })
       .sort(function (a, b) { return b.plays - a.plays || a.name.localeCompare(b.name); })
       .slice(0, 5);
     const topTracks = Array.from(tracks.values())
@@ -360,6 +408,7 @@
   }
 
   return {
+    splitArtists: splitArtists,
     buildVibeWrapped: buildVibeWrapped,
     createListeningStats: createListeningStats,
     createAmbientMixer: createAmbientMixer,

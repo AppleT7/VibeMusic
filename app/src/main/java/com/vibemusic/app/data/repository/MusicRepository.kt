@@ -596,7 +596,8 @@ class MusicRepository(
         val sinceMs = if (days <= 0) 0L else System.currentTimeMillis() - days.toLong() * 24 * 60 * 60 * 1000L
         val events = statsDao.getEventsSince(sinceMs)
         val totalMs = statsDao.getTotalListenMsSince(sinceMs)
-        val topArtists = statsDao.getTopArtistsSince(sinceMs)
+        val topArtists = com.vibemusic.app.data.local.StatsArtistAggregator.aggregateTopArtists(events, limit = 10)
+            .ifEmpty { statsDao.getTopArtistsSince(sinceMs) }
         val topTracks = statsDao.getTopTracksSince(sinceMs)
 
         val completedCount = events.count { it.completed }

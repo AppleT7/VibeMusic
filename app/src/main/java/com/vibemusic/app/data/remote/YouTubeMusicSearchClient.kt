@@ -572,6 +572,14 @@ class YouTubeMusicSearchClient {
                 "osName" to "Android",
                 "osVersion" to "12L"
             )
+        ),
+        InnertubeClient(
+            name = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+            version = "2.0",
+            userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+            contextExtras = mapOf(
+                "thirdParty" to JSONObject().put("embedUrl", "https://www.youtube.com")
+            )
         )
     )
 
@@ -582,10 +590,15 @@ class YouTubeMusicSearchClient {
             put("hl", "ru")
             put("gl", "US")
             put("userAgent", clientConfig.userAgent)
-            clientConfig.contextExtras.forEach { (key, value) -> put(key, value) }
+            clientConfig.contextExtras.forEach { (key, value) ->
+                if (key != "thirdParty") put(key, value)
+            }
         }
         val bodyJson = JSONObject().apply {
-            put("context", JSONObject().apply { put("client", clientJson) })
+            put("context", JSONObject().apply {
+                put("client", clientJson)
+                clientConfig.contextExtras["thirdParty"]?.let { put("thirdParty", it) }
+            })
             put("videoId", videoId)
             put("contentCheckOk", true)
             put("racyCheckOk", true)
@@ -624,22 +637,56 @@ class YouTubeMusicSearchClient {
 
     private fun queryInnertubeAudioCandidates(videoId: String, clientConfig: InnertubeClient): List<ResolvedVideoStream> {
         val streamingData = fetchInnertubeStreamingData(videoId, clientConfig) ?: return emptyList()
-        val adaptive = streamingData.optJSONArray("adaptiveFormats") ?: return emptyList()
         val scored = mutableListOf<Pair<Int, ResolvedVideoStream>>()
-        for (i in 0 until adaptive.length()) {
-            val fmt = adaptive.optJSONObject(i) ?: continue
-            val mime = fmt.optString("mimeType")
-            val url = fmt.optString("url")
-            val bitrate = fmt.optInt("bitrate", fmt.optInt("averageBitrate", 0))
-            val score = StreamCandidatePolicy.scoreAudioCandidate(mime, url, bitrate) ?: continue
-            scored += score to ResolvedVideoStream(
-                url = url,
-                isHls = false,
-                userAgent = StreamHttpConfig.USER_AGENT,
-                mimeType = mime,
-                bitrate = bitrate,
-                clientName = clientConfig.name
-            )
+        val adaptive = streamingData.optJSONArray("adaptiveFormats")
+        if (adaptive != null) {
+            for (i in 0 until adaptive.length()) {
+                val fmt = adaptive.optJSONObject(i) ?: continue
+                val mime = fmt.optString("mimeType")
+                val url = fmt.optString("url")
+                val bitrate = fmt.optInt("bitrate", fmt.optInt("averageBitrate", 0))
+                val score = StreamCandidatePolicy.scoreAudioCandidate(mime, url, bitrate) ?: continue
+                scored += score to ResolvedVideoStream(
+                    url = url,
+                    isHls = false,
+                    userAgent = clientConfig.userAgent,
+                    mimeType = mime,
+                    bitrate = bitrate,
+                    clientName = clientConfig.name
+                )
+            }
+        }
+        if (scored.isEmpty()) {
+            val muxed = streamingData.optJSONArray("formats")
+            if (muxed != null) {
+                for (i in 0 until muxed.length()) {
+                    val fmt = muxed.optJSONObject(i) ?: continue
+                    val mime = fmt.optString("mimeType")
+                    val url = fmt.optString("url")
+                    val height = fmt.optInt("height", 0)
+                    val score = StreamCandidatePolicy.scoreMuxedVideoCandidate(mime, url, height) ?: continue
+                    scored += score to ResolvedVideoStream(
+                        url = url,
+                        isHls = false,
+                        userAgent = clientConfig.userAgent,
+                        mimeType = mime,
+                        bitrate = fmt.optInt("bitrate", 0),
+                        clientName = clientConfig.name
+                    )
+                }
+            }
+        }
+        if (scored.isEmpty()) {
+            val hlsUrl = streamingData.optString("hlsManifestUrl")
+            if (hlsUrl.startsWith("http")) {
+                scored += 1 to ResolvedVideoStream(
+                    url = hlsUrl,
+                    isHls = true,
+                    userAgent = clientConfig.userAgent,
+                    mimeType = "application/vnd.apple.mpegurl",
+                    clientName = clientConfig.name
+                )
+            }
         }
         return scored.sortedByDescending { it.first }.map { it.second }.distinctBy { it.url }
     }
@@ -666,12 +713,16 @@ class YouTubeMusicSearchClient {
             for (cand in candidates) {
                 if (out.size >= limit) break
                 if (!seen.add(cand.url)) continue
-                if (probeVideoStreamPlayable(cand.url, cand.userAgent)) {
+                val okPrimary = cand.isHls || probeVideoStreamPlayable(cand.url, cand.userAgent)
+                val okFallbackUa = !okPrimary && cand.userAgent != StreamHttpConfig.USER_AGENT &&
+                    probeVideoStreamPlayable(cand.url, StreamHttpConfig.USER_AGENT)
+                if (okPrimary || okFallbackUa) {
+                    val chosen = if (okFallbackUa) cand.copy(userAgent = StreamHttpConfig.USER_AGENT) else cand
                     Log.i(
                         "MusicVideo",
-                        "Audio stream ${cand.clientName} mime=${cand.mimeType} bitrate=${cand.bitrate} for $videoId"
+                        "Audio stream ${chosen.clientName} mime=${chosen.mimeType} bitrate=${chosen.bitrate} for $videoId"
                     )
-                    out += cand
+                    out += chosen
                 } else {
                     Log.w("MusicVideo", "Rejected audio candidate ${cand.clientName} for $videoId")
                 }

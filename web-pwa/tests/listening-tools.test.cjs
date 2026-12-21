@@ -81,3 +81,19 @@ test('ambient mixer stores separate sound levels without needing downloaded audi
   assert.deepEqual(stored.levels, { rain: 0.35, vinyl: 0, fire: 0, wind: 0 });
   assert.equal(await mixer.start(), false);
 });
+
+test('Wrapped splits collaborations so comma-joined artists are never duplicated in topArtists', () => {
+  const now = 1_800_000_000_000;
+  const history = [
+    { id: 't1', title: 'Track 1', artist: '5opka, MellSher', playedAt: now - 1000, durationMs: 180000 },
+    { id: 't2', title: 'Track 2', artist: '5opka', playedAt: now - 2000, durationMs: 180000 },
+    { id: 't3', title: 'Track 3', artist: 'MellSher & 5opka', playedAt: now - 3000, durationMs: 180000 },
+    { id: 't4', title: 'Track 4', artist: 'Кино', playedAt: now - 4000, durationMs: 180000 },
+  ];
+  const wrapped = buildVibeWrapped(history, null, 30, now);
+  assert.deepEqual(wrapped.topArtists, [
+    { name: '5opka', plays: 3 },
+    { name: 'MellSher', plays: 2 },
+    { name: 'Кино', plays: 1 },
+  ]);
+});

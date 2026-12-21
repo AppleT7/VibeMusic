@@ -239,6 +239,8 @@
     }
   } catch (_) {}
   const resolveCache = new Map();
+  let hlsAbortController = null;
+  let activeObjectUrl = '';
   let audioEl = null;
   let localAudioEl = null;
   let activeAudioEl = null;
@@ -344,6 +346,162 @@
   }
   VM.isDirectAudioUrl = audioDirectUrl;
 
+  function isEncryptedHlsUrl(url) {
+    return /\/(cbcs|cenc|fairplay|widevine|playready)\//i.test(String(url || ''));
+  }
+  VM.isEncryptedHlsUrl = isEncryptedHlsUrl;
+
+  function isHlsUrl(url) {
+    return /^https?:\/\//i.test(String(url || '')) && /\.m3u8(\?|$)/i.test(String(url || ''));
+  }
+  VM.isHlsUrl = isHlsUrl;
+
+  function resolvePlaylistUrl(ref, baseUrl) {
+    const trimmed = String(ref || '').trim();
+    if (!trimmed) return '';
+    try { return new URL(trimmed, baseUrl).href; } catch (_) { return trimmed; }
+  }
+
+  function parseHlsPlaylist(text, baseUrl) {
+    const lines = String(text || '').split(/\r?\n/);
+    let initUrl = '';
+    let encrypted = false;
+    const segments = [];
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      if (line.startsWith('#EXT-X-KEY:')) {
+        if (!/METHOD=NONE/i.test(line)) encrypted = true;
+        continue;
+      }
+      if (line.startsWith('#EXT-X-MAP:')) {
+        const uriMatch = line.match(/URI="([^"]+)"/i);
+        if (uriMatch && uriMatch[1]) initUrl = resolvePlaylistUrl(uriMatch[1], baseUrl);
+        continue;
+      }
+      if (line.startsWith('#')) continue;
+      segments.push(resolvePlaylistUrl(line, baseUrl));
+    }
+    return { initUrl, encrypted, segments };
+  }
+  VM.parseHlsPlaylist = parseHlsPlaylist;
+
+  function clearActiveHls() {
+    if (hlsAbortController) {
+      try { hlsAbortController.abort(); } catch (_) {}
+      hlsAbortController = null;
+    }
+    if (activeObjectUrl) {
+      try { URL.revokeObjectURL(activeObjectUrl); } catch (_) {}
+      activeObjectUrl = '';
+    }
+  }
+
+  async function fetchArrayBuffer(url, signal) {
+    const resp = await fetch(url, { signal });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    return resp.arrayBuffer();
+  }
+
+  function waitUpdateEnd(sourceBuffer) {
+    return new Promise((resolve, reject) => {
+      if (!sourceBuffer.updating) { resolve(); return; }
+      const onEnd = () => { cleanup(); resolve(); };
+      const onErr = (e) => { cleanup(); reject(e); };
+      const cleanup = () => {
+        sourceBuffer.removeEventListener('updateend', onEnd);
+        sourceBuffer.removeEventListener('error', onErr);
+      };
+      sourceBuffer.addEventListener('updateend', onEnd);
+      sourceBuffer.addEventListener('error', onErr);
+    });
+  }
+
+  async function attachHlsAudio(el, hlsUrl, signal) {
+    if (typeof el.canPlayType === 'function' && el.canPlayType('application/vnd.apple.mpegurl')) {
+      el.src = hlsUrl;
+      el.load();
+      return;
+    }
+    const resp = await fetch(hlsUrl, { signal });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const playlistText = await resp.text();
+    const parsed = parseHlsPlaylist(playlistText, hlsUrl);
+    if (parsed.encrypted) throw new Error('Защищённый поток недоступен в браузере');
+    if (!parsed.segments.length) throw new Error('Пустой аудиопоток');
+    const isFmp4 = !!parsed.initUrl || /\.m4s(\?|$)|\.mp4(\?|$)/i.test(parsed.segments[0]);
+    const mime = isFmp4 ? 'audio/mp4; codecs="mp4a.40.2"' : 'audio/mpeg';
+
+    if (typeof window.MediaSource !== 'undefined' && window.MediaSource.isTypeSupported(mime)) {
+      const ms = new window.MediaSource();
+      const objUrl = URL.createObjectURL(ms);
+      activeObjectUrl = objUrl;
+      el.src = objUrl;
+      await new Promise((resolve, reject) => {
+        const onAbort = () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+        if (signal && signal.aborted) { onAbort(); return; }
+        if (signal) signal.addEventListener('abort', onAbort, { once: true });
+        ms.addEventListener('sourceopen', async () => {
+          try {
+            if (signal && signal.aborted) { onAbort(); return; }
+            const sb = ms.addSourceBuffer(mime);
+            if (parsed.initUrl) {
+              const initBuf = await fetchArrayBuffer(parsed.initUrl, signal);
+              if (signal && signal.aborted) { onAbort(); return; }
+              await waitUpdateEnd(sb);
+              sb.appendBuffer(initBuf);
+              await waitUpdateEnd(sb);
+            }
+            const firstBuf = await fetchArrayBuffer(parsed.segments[0], signal);
+            if (signal && signal.aborted) { onAbort(); return; }
+            await waitUpdateEnd(sb);
+            sb.appendBuffer(firstBuf);
+            await waitUpdateEnd(sb);
+            if (signal) signal.removeEventListener('abort', onAbort);
+            resolve();
+            // Stream remaining segments in background
+            for (let i = 1; i < parsed.segments.length; i += 1) {
+              if (signal && signal.aborted) return;
+              const segBuf = await fetchArrayBuffer(parsed.segments[i], signal);
+              if (signal && signal.aborted) return;
+              try {
+                await waitUpdateEnd(sb);
+                sb.appendBuffer(segBuf);
+                await waitUpdateEnd(sb);
+              } catch (appendErr) {
+                if (appendErr && appendErr.name === 'QuotaExceededError') break;
+                return;
+              }
+            }
+            if (ms.readyState === 'open') {
+              try { ms.endOfStream(); } catch (_) {}
+            }
+          } catch (err) {
+            if (signal) signal.removeEventListener('abort', onAbort);
+            if (ms.readyState === 'open') {
+              try { ms.endOfStream(); } catch (_) {}
+            }
+            reject(err);
+          }
+        }, { once: true });
+      });
+      return;
+    }
+
+    // Fallback when MSE is unavailable: concatenate segments into one Blob URL.
+    const buffers = [];
+    if (parsed.initUrl) buffers.push(await fetchArrayBuffer(parsed.initUrl, signal));
+    for (const segUrl of parsed.segments) {
+      if (signal && signal.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+      buffers.push(await fetchArrayBuffer(segUrl, signal));
+    }
+    const blob = new Blob(buffers, { type: isFmp4 ? 'audio/mp4' : 'audio/mpeg' });
+    const blobUrl = URL.createObjectURL(blob);
+    activeObjectUrl = blobUrl;
+    el.src = blobUrl;
+    el.load();
+  }
+
   function streamNormTokens(raw) {
     return String(raw || '')
       .toLowerCase()
@@ -359,11 +517,33 @@
     const tArtist = new Set(streamNormTokens(target.artist));
     const cArtist = streamNormTokens(candidate.artist);
     let titleHits = 0;
-    for (const tok of cTitle) if (tTitle.has(tok)) titleHits += 1;
+    let artistInTitleHits = 0;
+    for (const tok of cTitle) {
+      if (tTitle.has(tok)) titleHits += 1;
+      else if (tArtist.has(tok)) artistInTitleHits += 1;
+    }
     let artistHits = 0;
     for (const tok of cArtist) if (tArtist.has(tok)) artistHits += 1;
     if (titleHits === 0) return -1;
-    return titleHits * 10 + artistHits * 7 - Math.abs(cTitle.length - tTitle.size);
+    return titleHits * 10 + artistHits * 7 + artistInTitleHits * 6 - Math.min(4, Math.abs(cTitle.length - tTitle.size));
+  }
+
+  async function findMatchingItunesPreview(track) {
+    const q = [track.artist, track.title].filter(Boolean).join(' ').trim();
+    if (!q || typeof VM.searchItunes !== 'function') return '';
+    try {
+      const list = await VM.searchItunes(q);
+      const ranked = (Array.isArray(list) ? list : [])
+        .map((item) => ({ item, score: scoreStreamMatch(track, item) }))
+        .filter((entry) => entry.score >= 17 && entry.item.streamUrl)
+        .sort((a, b) => b.score - a.score);
+      if (ranked[0]) {
+        track.isPreview = true;
+        if (!track.artworkUrl && ranked[0].item.artworkUrl) track.artworkUrl = ranked[0].item.artworkUrl;
+        return ranked[0].item.streamUrl;
+      }
+    } catch (_) {}
+    return '';
   }
 
   async function findMatchingSoundCloudStream(track) {
@@ -380,22 +560,34 @@
       .map((item) => ({ item, score: scoreStreamMatch(track, item) }))
       .filter((entry) => entry.score >= 10)
       .sort((a, b) => b.score - a.score);
-    for (const entry of ranked.slice(0, 3)) {
-      if (String(entry.item.streamUrl || '').startsWith('https://')) {
+    const progressiveMatch = ranked.find((e) => {
+      const u = String(e.item.streamUrl || '');
+      return u.startsWith('https://') && !isEncryptedHlsUrl(u) && !isHlsUrl(u);
+    });
+    if (progressiveMatch) {
+      if (!track.durationMs && progressiveMatch.item.durationMs) track.durationMs = Number(progressiveMatch.item.durationMs);
+      if (!track.artworkUrl && progressiveMatch.item.artworkUrl) track.artworkUrl = progressiveMatch.item.artworkUrl;
+      return progressiveMatch.item.streamUrl;
+    }
+    for (const entry of ranked.slice(0, 6)) {
+      const candidateUrl = String(entry.item.streamUrl || '');
+      if (candidateUrl.startsWith('https://') && !isEncryptedHlsUrl(candidateUrl)) {
         if (!track.durationMs && entry.item.durationMs) track.durationMs = Number(entry.item.durationMs);
         if (!track.artworkUrl && entry.item.artworkUrl) track.artworkUrl = entry.item.artworkUrl;
-        return entry.item.streamUrl;
+        return candidateUrl;
       }
+      if (candidateUrl && isEncryptedHlsUrl(candidateUrl)) continue;
       try {
         const resolved = await discoveryRequest({
           action: 'resolve',
           provider: 'soundcloud',
           trackId: String(entry.item.providerTrackId),
         });
-        if (resolved && String(resolved.streamUrl || '').startsWith('https://')) {
+        const rUrl = String(resolved && resolved.streamUrl || '');
+        if (rUrl.startsWith('https://') && !isEncryptedHlsUrl(rUrl)) {
           if (!track.durationMs && resolved.durationMs) track.durationMs = Number(resolved.durationMs);
           if (!track.artworkUrl && resolved.artworkUrl) track.artworkUrl = resolved.artworkUrl;
-          return resolved.streamUrl;
+          return rUrl;
         }
       } catch (_) {}
     }
@@ -403,16 +595,20 @@
   }
 
   VM.resolveStream = async (track) => {
-    if (track.streamUrl) return track.streamUrl;
+    if (track.streamUrl && !isEncryptedHlsUrl(track.streamUrl)) return track.streamUrl;
     const key = track.id || (track.title + '|' + track.artist);
-    if (resolveCache.has(key)) { track.streamUrl = resolveCache.get(key); return track.streamUrl; }
+    if (resolveCache.has(key) && !isEncryptedHlsUrl(resolveCache.get(key))) {
+      track.streamUrl = resolveCache.get(key);
+      return track.streamUrl;
+    }
     if (track.provider === 'soundcloud' && track.providerTrackId) {
       try {
         const data = await discoveryRequest({
           action: 'resolve', provider: 'soundcloud', trackId: String(track.providerTrackId),
         });
-        if (data && String(data.streamUrl || '').startsWith('https://')) {
-          track.streamUrl = data.streamUrl;
+        const rUrl = String(data && data.streamUrl || '');
+        if (rUrl.startsWith('https://') && !isEncryptedHlsUrl(rUrl)) {
+          track.streamUrl = rUrl;
           track.title = data.title || track.title;
           track.artist = data.artist || track.artist;
           track.durationMs = Number(data.durationMs || track.durationMs || 0);
@@ -428,12 +624,18 @@
         // Fall through to search-based SoundCloud stream lookup below.
       }
     }
-    // Resolve non-direct tracks (YouTube, chart entries, etc.) inside the built-in player via SoundCloud.
+    // Resolve non-direct tracks (YouTube, chart entries, encrypted /cbcs/) via unencrypted SoundCloud stream.
     const matchedStream = await findMatchingSoundCloudStream(track);
     if (matchedStream) {
       track.streamUrl = matchedStream;
       resolveCache.set(key, matchedStream);
       return matchedStream;
+    }
+    const previewUrl = await findMatchingItunesPreview(track);
+    if (previewUrl) {
+      track.streamUrl = previewUrl;
+      resolveCache.set(key, previewUrl);
+      return previewUrl;
     }
     throw new Error('Для этого трека не найден прямой аудиопоток. Попробуйте другой вариант в поиске.');
   };
@@ -576,17 +778,41 @@
         if (player.current !== track || player.selectionAttempt !== selectionAttempt || VM.getAudio() !== a) return;
         if (eqSource) applyEqFilters();
       }
+      clearActiveHls();
       a.volume = player.volume; a.muted = player.muted; a.playbackRate = player.speed;
       activeAudioTrack = track;
-      a.src = url;
-      a.load();
+      if (isHlsUrl(url)) {
+        hlsAbortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        await attachHlsAudio(a, url, hlsAbortController ? hlsAbortController.signal : undefined);
+      } else {
+        a.src = url;
+        a.load();
+      }
+      if (player.playAttempt !== playAttempt) return;
       player.playing = true;
       updateMediaSession();
       VM.syncNowPlaying(track.title, track.artist);
       emit();
       await a.play();
     } catch (e) {
-      if (player.playAttempt !== playAttempt) return;
+      if (player.playAttempt !== playAttempt || (e && e.name === 'AbortError')) return;
+      // One automatic fallback to strict-matched iTunes preview if HLS/MSE fails to decode.
+      if (isHlsUrl(url) && !(e && e.name === 'NotAllowedError')) {
+        const previewUrl = await findMatchingItunesPreview(track);
+        if (previewUrl && player.playAttempt === playAttempt) {
+          try {
+            clearActiveHls();
+            track.streamUrl = previewUrl;
+            a.src = previewUrl;
+            a.load();
+            player.playing = true;
+            updateMediaSession();
+            emit();
+            await a.play();
+            return;
+          } catch (_) {}
+        }
+      }
       player.playing = false;
       updateMediaSession();
       VM.toast('Не удалось воспроизвести: ' + (e && e.message ? e.message : 'ошибка аудио'), true);

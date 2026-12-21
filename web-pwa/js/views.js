@@ -84,7 +84,8 @@
     const known = new Set(history.map((track) => track.id));
     favorites.forEach((track) => known.add(track.id));
     const recs = chartItems.map((track, index) => ({ track: track, index: index }))
-      .filter((entry) => !known.has(entry.track.id)).slice(0, 10);
+      .filter((entry) => !known.has(entry.track.id) && !/(rudolph|christmas|jingle bell|silent night|santa|snowing|winter wonderland|frosty the snowman|all i want for christmas)/i.test(String(entry.track.title || '')))
+      .slice(0, 10);
     const hour = new Date().getHours();
     const greeting = hour < 12 && hour >= 5 ? 'Доброе утро' : (hour < 18 && hour >= 12 ? 'Добрый день' : (hour < 23 && hour >= 18 ? 'Добрый вечер' : 'Доброй ночи'));
     const wfBars = [34, 62, 48, 86, 54, 72, 40, 92, 66, 50, 78, 44, 64, 88, 52, 38, 70, 56, 82, 46, 60, 36, 74, 58, 90, 42, 68, 50];

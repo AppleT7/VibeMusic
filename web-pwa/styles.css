@@ -1201,20 +1201,22 @@ input[type="color"] { width: 42px; height: 34px; padding: 0; border: 1px solid v
 }
 .home-carousel::-webkit-scrollbar, .home-mix-shelf::-webkit-scrollbar { display: none; }
 .home-shelf-card {
-  flex: 0 0 140px; display: flex; flex-direction: column; gap: 6px; text-align: left;
+  flex: 0 0 140px; width: 140px; min-width: 140px; max-width: 140px; overflow: hidden;
+  display: flex; flex-direction: column; gap: 6px; text-align: left;
   padding: 7px; border-radius: 14px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.06);
 }
-.home-shelf-art { position: relative; width: 100%; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: #1e1e1e; display: grid; place-items: center; }
-.home-shelf-art img { width: 100%; height: 100%; object-fit: cover; }
-.home-shelf-play { position: absolute; right: 6px; bottom: 6px; width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: #050a07; display: grid; place-items: center; opacity: .94; }
+.home-shelf-art { position: relative; width: 100%; height: auto; aspect-ratio: 1 / 1; flex: none; border-radius: 10px; overflow: hidden; background: #1e1e1e; display: grid; place-items: center; }
+.home-shelf-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.home-shelf-play { position: absolute; right: 6px; bottom: 6px; width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: #050a07; display: grid; place-items: center; opacity: .94; z-index: 2; }
 .home-shelf-play svg { width: 16px; height: 16px; }
+.home-shelf-card strong, .home-shelf-card small { display: block; width: 100%; min-width: 0; }
 .home-shelf-card strong { font-size: .82rem; font-weight: 750; }
 .home-shelf-card small { font-size: .72rem; color: var(--muted); }
-.home-carousel--spotify_squares .home-shelf-card { flex-basis: 146px; padding: 0; border: 0; background: transparent; }
+.home-carousel--spotify_squares .home-shelf-card { flex: 0 0 146px; width: 146px; min-width: 146px; max-width: 146px; padding: 0; border: 0; background: transparent; }
 .home-carousel--spotify_squares .home-shelf-art { border-radius: 4px; }
-.home-carousel--apple_showcase .home-shelf-card { flex-basis: 164px; padding: 0; border: 0; background: transparent; }
-.home-carousel--soundcloud_dense .home-shelf-card { flex-basis: 134px; border-radius: 8px; background: #181818; }
-.home-carousel--yandex_bento .home-shelf-card { flex-basis: 144px; border-radius: 20px; }
+.home-carousel--apple_showcase .home-shelf-card { flex: 0 0 164px; width: 164px; min-width: 164px; max-width: 164px; padding: 0; border: 0; background: transparent; }
+.home-carousel--soundcloud_dense .home-shelf-card { flex: 0 0 134px; width: 134px; min-width: 134px; max-width: 134px; border-radius: 8px; background: #181818; }
+.home-carousel--yandex_bento .home-shelf-card { flex: 0 0 144px; width: 144px; min-width: 144px; max-width: 144px; border-radius: 20px; }
 
 .home-mix-shelf .home-mix-card {
   flex: 0 0 158px; display: flex; flex-direction: column; gap: 8px; padding: 9px;

@@ -254,16 +254,41 @@ class TrackDownloader(
                 if (!fast.isNullOrBlank()) return@runCatching fast
             }
 
-            // Fallback: strict original-only SoundCloud search (no wrong-beat remixes or snippets!)
-            val scMatches = searchClient.soundCloud.searchTracks("${track.artist} ${track.title}", limit = 8)
-            val expectedQuery = "${track.artist} - ${track.title}"
-            val authenticSc = scMatches.filter { isAuthenticSoundCloudMatch(it, track) }
-            val scBest = authenticSc
-                .sortedByDescending { searchClient.scoreSearchResult(it, expectedQuery) }
-                .firstOrNull { it.fallbackPreviewUrl.contains("/progressive") }
-                ?: authenticSc.maxByOrNull { searchClient.scoreSearchResult(it, expectedQuery) }
-            if (scBest != null) {
-                val scUrl = searchClient.soundCloud.resolveStreamUrl(scBest.fallbackPreviewUrl)
+            // Fallback: strict original-only SoundCloud search using cleaned title/artist (handles YouTube channel names!)
+            val (cleanTitle, cleanArtist) = TrackMetadataCleaner.cleanTitleAndArtist(track.title, track.artist)
+            val cleanedTrack = track.copy(title = cleanTitle.ifBlank { track.title }, artist = cleanArtist.ifBlank { track.artist })
+            val primaryCleanArtist = cleanedTrack.artist.substringBefore(",").trim()
+            val scQueries = buildList {
+                add("${cleanedTrack.artist} ${cleanedTrack.title}".trim())
+                if (primaryCleanArtist.isNotBlank() && primaryCleanArtist != cleanedTrack.artist) {
+                    add("$primaryCleanArtist ${cleanedTrack.title}".trim())
+                }
+                val translit = searchClient.transliterateRuToEn("$primaryCleanArtist ${cleanedTrack.title}".trim())
+                if (translit.isNotBlank() && translit != "$primaryCleanArtist ${cleanedTrack.title}".trim().lowercase()) {
+                    add(translit)
+                }
+                add("${track.artist} ${track.title}".trim())
+            }.distinct().filter { it.isNotBlank() }
+
+            val expectedQuery = "${cleanedTrack.artist} - ${cleanedTrack.title}"
+            val authenticPool = mutableListOf<OnlineTrackResult>()
+            for (q in scQueries) {
+                val found = runCatching { searchClient.soundCloud.searchTracks(q, limit = 8) }.getOrDefault(emptyList())
+                val matched = found.filter { cand ->
+                    isAuthenticSoundCloudMatch(cand, cleanedTrack) || isAuthenticSoundCloudMatch(cand, track)
+                }
+                authenticPool.addAll(matched)
+                if (authenticPool.size >= 3) break
+            }
+            val orderedSc = authenticPool
+                .distinctBy { it.videoId }
+                .sortedWith(
+                    compareByDescending<OnlineTrackResult> { it.fallbackPreviewUrl.contains("/progressive") }
+                        .thenByDescending { searchClient.scoreSearchResult(it, expectedQuery) }
+                )
+                .take(3)
+            for (scCand in orderedSc) {
+                val scUrl = searchClient.soundCloud.resolveStreamUrl(scCand.fallbackPreviewUrl)
                 if (!scUrl.isNullOrBlank()) return@runCatching scUrl
             }
 
@@ -455,7 +480,7 @@ class TrackDownloader(
         val outputTemplate = File(musicDir, "${safeName}_${videoId}.%(ext)s").absolutePath
         val request = YoutubeDLRequest(ytdlSource).apply {
             addOption("--no-playlist")
-            addOption("--extractor-args", "youtube:player_client=ios_producer,android_vr,ios,web")
+            addOption("--extractor-args", "youtube:player_client=ios_producer,android_vr,tv_embedded,ios,web")
             addOption("-f", "bestaudio[ext=m4a]/bestaudio")
             addOption("-x")
             addOption("--audio-format", targetExt)
@@ -493,7 +518,7 @@ class TrackDownloader(
         ensureInitialized()
         val request = YoutubeDLRequest(targetUrl).apply {
             addOption("-f", "bestaudio[ext=m4a]/bestaudio")
-            addOption("--extractor-args", "youtube:player_client=ios_producer,android_vr,ios,web")
+            addOption("--extractor-args", "youtube:player_client=ios_producer,android_vr,tv_embedded,ios,web")
             addOption("--no-playlist")
             addOption("--socket-timeout", "15")
             addOption("--retries", "2")

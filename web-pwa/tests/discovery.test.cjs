@@ -46,11 +46,12 @@ test('PWA exposes external source links and only displays permitted download act
 test('PWA shell cache changes when discovery client code changes', () => {
   const match = serviceWorker.match(/const VERSION = '([^']+)'/);
   assert.ok(match);
-  assert.equal(match[1], 'vibemusic-pwa-v1.3.24');
+  assert.equal(match[1], 'vibemusic-pwa-v1.3.25');
 });
 
 function loadMusicModule(api) {
   const context = {
+    URL,
     window: {
       VM: {
         clamp: (value, min, max) => Math.min(Math.max(value, min), max),
@@ -143,4 +144,65 @@ test('PWA play actions stay inside the built-in player instead of redirecting to
   assert.ok(playSearchBlock, 'play-search handler should exist');
   assert.doesNotMatch(playSearchBlock[0], /VM\.openLink/);
   assert.match(music, /findMatchingSoundCloudStream/);
+});
+
+test('PWA detects encrypted /cbcs/ HLS streams and parses fMP4 playlists', () => {
+  const VM = loadMusicModule(async () => ({}));
+  assert.equal(VM.isEncryptedHlsUrl('https://playback.media-streaming.soundcloud.cloud/cbcs/abc/playlist.m3u8'), true);
+  assert.equal(VM.isEncryptedHlsUrl('https://playback.media-streaming.soundcloud.cloud/abc/playlist.m3u8'), false);
+  assert.equal(VM.isHlsUrl('https://playback.media-streaming.soundcloud.cloud/abc/playlist.m3u8?expires=1'), true);
+  assert.equal(VM.isHlsUrl('https://example.com/song.mp3'), false);
+
+  const parsed = VM.parseHlsPlaylist([
+    '#EXTM3U',
+    '#EXT-X-VERSION:7',
+    '#EXT-X-MAP:URI="init.mp4?tok=1"',
+    '#EXTINF:10.0,',
+    'data000.m4s?tok=1',
+    '#EXTINF:10.0,',
+    'https://cdn.example.com/data001.m4s?tok=2',
+  ].join('\n'), 'https://cdn.example.com/track/playlist.m3u8');
+  assert.equal(parsed.encrypted, false);
+  assert.equal(parsed.initUrl, 'https://cdn.example.com/track/init.mp4?tok=1');
+  assert.deepEqual(Array.from(parsed.segments), [
+    'https://cdn.example.com/track/data000.m4s?tok=1',
+    'https://cdn.example.com/data001.m4s?tok=2',
+  ]);
+
+  const encrypted = VM.parseHlsPlaylist('#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI="key"\nseg.m4s', 'https://cdn.example.com/a.m3u8');
+  assert.equal(encrypted.encrypted, true);
+});
+
+test('resolveStream skips DRM /cbcs/ SoundCloud stream and picks unencrypted match', async () => {
+  const VM = loadMusicModule(async (_path, options) => {
+    if (options.body.action === 'resolve') throw new Error('Неизвестное действие');
+    return {
+      results: [
+        {
+          provider: 'soundcloud',
+          providerTrackId: '1',
+          title: 'Алмазы',
+          artist: '5opka',
+          streamUrl: 'https://playback.media-streaming.soundcloud.cloud/cbcs/drm/playlist.m3u8',
+        },
+        {
+          provider: 'soundcloud',
+          providerTrackId: '2',
+          title: 'Алмазы - 5opka',
+          artist: 'whiterr33',
+          streamUrl: 'https://playback.media-streaming.soundcloud.cloud/clear/playlist.m3u8',
+        },
+      ],
+    };
+  });
+  const track = {
+    id: 'sc:1',
+    title: 'Алмазы',
+    artist: '5opka',
+    provider: 'soundcloud',
+    providerTrackId: '1',
+    streamUrl: 'https://playback.media-streaming.soundcloud.cloud/cbcs/drm/playlist.m3u8',
+  };
+  const resolved = await VM.resolveStream(track);
+  assert.equal(resolved, 'https://playback.media-streaming.soundcloud.cloud/clear/playlist.m3u8');
 });
