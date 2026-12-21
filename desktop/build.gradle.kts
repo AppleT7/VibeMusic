@@ -254,6 +254,16 @@ tasks.register<JavaExec>("searchLyricsTest") {
     mainClass.set("com.vibemusic.desktop.net.DesktopSearchLyricsTestKt")
 }
 
+// Deterministic offline tests for Desktop stream-cache cleanup and audio routing policy.
+tasks.register<JavaExec>("audioCleanupTest") {
+    group = "verification"
+    description = "Tests Desktop stream-cache cleanup and MP3/container transcode routing decisions"
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.vibemusic.desktop.audio.DesktopAudioCleanupRoutingTestKt")
+}
+
 tasks.named("collectionTest") {
     dependsOn(tasks.named("searchLyricsTest"))
+    dependsOn(tasks.named("audioCleanupTest"))
 }
