@@ -581,8 +581,7 @@ fun LibraryScreen(
                         items(smartPlaylists, key = { it.first }) { (name, list) ->
                             LibraryStyleCard(
                                 onClick = { selectedSmartTitle = name },
-                                style = screenStyle,
-                                
+                                style = screenStyle
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -625,8 +624,7 @@ fun LibraryScreen(
                             val cover = tracks.firstOrNull { !it.artworkUri.isNullOrBlank() }?.artworkUri
                             LibraryStyleCard(
                                 onClick = { onOpenArtist(artist) },
-                                style = screenStyle,
-                                
+                                style = screenStyle
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -664,8 +662,7 @@ fun LibraryScreen(
                         items(folderGroups, key = { it.key }) { (folder, tracks) ->
                             LibraryStyleCard(
                                 onClick = { selectedFolder = folder },
-                                style = screenStyle,
-                                
+                                style = screenStyle
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -900,7 +897,6 @@ fun LibraryScreen(
         }
     }
 }
-
 
 @Composable
 private fun LibraryFilterSelector(
