@@ -6,14 +6,11 @@ runs each inside an isolated `auto/<slug>` branch, and never touches `main`.
 
 ## Active Queue (Autopilot-Safe)
 
-- [ ] [desktop-search-resilience-tests] [desktop] Add unit tests in desktop/ covering MusicDiscoveryClient unique IDs/deduplication, SoundCloud resolve fallback ("Неизвестное действие"), and direct Yandex chart parsing.
-- [ ] [pwa-visualizer-studio-8modes] [web-pwa] Port Android's 8-mode Custom Audio Visualizer Studio (OFF, BARS, MIRRORED_BARS, SOUNDCLOUD_WAVE, SMOOTH_WAVE, RING, GLOW_PULSE, DOTS), custom primary/secondary color picker, symmetrical platform presets (VibeMusic, SoundCloud, Spotify, Yandex, Apple, Deezer), and saved named visualizer presets to Web/PWA with Node unit tests.
-- [ ] [desktop-visualizer-studio-8modes] [desktop] Port Android's 8-mode Custom Audio Visualizer Studio, symmetrical platform presets (VibeMusic, SoundCloud, Spotify, Yandex, Apple, Deezer), custom color picker, and saved named presets to Desktop.
+<!-- Add next autopilot-safe tasks here -->
 
 ## Architecture / Lead Sprints (Antigravity + Team)
 
-- [ ] [android-all-tabs-layout-builder-1to1] [app] Full-App 1-to-1 All-Tabs Layout Builder: declarative ScreenLayoutConfig for Home, Search, Library, Navigation Bar, and Mini-Player with movable/custom action buttons and true 1-to-1 Spotify, SoundCloud, Yandex Music, Apple Music, Deezer, and VibeMusic presets.
-- [ ] [cross-platform-parity-android-reference] [desktop,web-pwa,ios] Continue porting Android's upgraded HUD Editor 2.0, 8-mode Visualizer Studio, and 1-to-1 platform shells across Desktop, Web/PWA, and iOS.
+- [ ] [cross-platform-parity-android-reference] [desktop,web-pwa,ios] Port Android's Studio Visualizer 2.0 effects (placement, height, neon glow, reflection, peak caps, auto-gain, rainbow) and All-Tabs Layout Studio parity across Desktop, Web/PWA, and iOS.
 
 ## Lead / ChatGPT / Manual Queue
 
@@ -24,6 +21,11 @@ runs each inside an isolated `auto/<slug>` branch, and never touches `main`.
 - [ ] [ios-device-qa] [ios] Validate compiled IPA on a real iPhone (sideload or TestFlight).
 
 ## Done
+
+- [x] [desktop-visualizer-studio-1to1] [desktop] Ported 8-mode Visualizer Studio and symmetrical platform presets (`StudioVisualizer.kt`, `StudioVisualizerConfigTest.kt`, `ScreensPlayer.kt`). (merged PR #43)
+- [x] [android-all-tabs-layout-1to1] [app] Declarative All-Tabs Layout Studio (`ScreenLayoutConfig.kt`, `ScreenLayoutStudioSection.kt`, `ScreenLayoutConfigTest.kt`) wired into Home, Search, Library, Navigation, Mini-Player. (merged PR #44)
+- [x] [pwa-visualizer-studio-1to1] [web-pwa] 8-mode Canvas Visualizer Studio (`visualizer-studio.js`, `visualizer-studio.test.cjs`). (merged PR #45)
+- [x] [android-visualizer-studio-2] [app] Studio-Grade Visualizer 2.0 (`vs2` codec): 4 placements, height 36..220dp, auto-gain, falling peak caps, neon glow, mirror reflection, center-out symmetry, bar gap, animated rainbow spectrum, fullscreen preview modal, `"Клуб / Фон"` preset. (verified on main)
 
 - [x] [phase3a-android-vis-hud-wave] [app] Symmetrical platform visualizer presets + custom color picker + live rendering across all player layouts; fullscreen HUD Editor 2.0 + custom action button / volume slider builder (`HudCustomButtons.kt`); infinite My Wave with strict library exclusion, persistent history, and up to 5 seed tracks (`WaveFilterPolicy.kt`); Yandex charts fix for all regions. (verified on main)
 - [x] [phase3a-desktop-search-crash-fix] [desktop] Fixed `ArtworkCache` ConcurrentHashMap NPE crash on failed/missing covers, `itemsIndexed` keys, `CoroutineExceptionHandler`, UTF-8/JSON yt-dlp hardening, uncaught error logger, SoundCloud resolve fallback, and direct Yandex chart fetch. (verified on main)
