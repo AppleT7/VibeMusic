@@ -727,18 +727,29 @@ class TrackDownloader(
                                     resp.code, resp.header("Content-Range"), range, probe
                                 )
                             ) error("Range not supported or mismatched")
-                            val bytes = resp.body?.bytes() ?: error("Empty range body")
-                            val expected = (range.endInclusive - range.start + 1L).toInt()
-                            if (bytes.size != expected) error("Short range: ${bytes.size} / $expected")
-                            val buffer = java.nio.ByteBuffer.wrap(bytes)
-                            var position = range.start
-                            while (buffer.hasRemaining()) {
-                                val written = channel.write(buffer, position)
-                                if (written <= 0) error("Unable to write range chunk")
-                                position += written
+                            val body = resp.body ?: error("Empty range body")
+                            val expected = range.endInclusive - range.start + 1L
+                            var received = 0L
+                            body.byteStream().use { input ->
+                                val bytes = ByteArray(16 * 1024)
+                                while (true) {
+                                    val count = input.read(bytes)
+                                    if (count < 0) break
+                                    if (count == 0) continue
+                                    received += count
+                                    if (received > expected) error("Range body exceeded requested length")
+                                    val buffer = java.nio.ByteBuffer.wrap(bytes, 0, count)
+                                    var position = range.start + received - count
+                                    while (buffer.hasRemaining()) {
+                                        val written = channel.write(buffer, position)
+                                        if (written <= 0) error("Unable to write range chunk")
+                                        position += written
+                                    }
+                                    val done = completedBytes.addAndGet(count.toLong())
+                                    onProgress((done.toFloat() / probe.toFloat()).coerceIn(0f, 1f))
+                                }
                             }
-                            val done = completedBytes.addAndGet(bytes.size.toLong())
-                            onProgress((done.toFloat() / probe.toFloat()).coerceIn(0f, 1f))
+                            if (received != expected) error("Short range: $received / $expected bytes")
                         }
                     }
                 }.awaitAll()

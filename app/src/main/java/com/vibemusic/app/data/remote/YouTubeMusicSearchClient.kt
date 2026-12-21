@@ -651,9 +651,11 @@ class YouTubeMusicSearchClient {
     ): List<ResolvedVideoStream> = withContext(Dispatchers.IO) {
         val limit = maxStreams.coerceAtLeast(1)
         if (!forceRefresh) {
-            resolvedAudioCache.get(videoId)?.takeIf { it.isNotEmpty() }?.let {
-                return@withContext it.take(limit)
-            }
+            val cached = resolvedAudioCache.get(videoId).orEmpty()
+            if (cached.size >= limit) return@withContext cached.take(limit)
+            // A one-stream prefetch/playback hit is not enough for callers that requested
+            // multiple fallbacks. Refresh rather than silently returning an undersized list.
+            if (cached.isNotEmpty()) resolvedAudioCache.remove(videoId)
         } else {
             resolvedAudioCache.remove(videoId)
         }
