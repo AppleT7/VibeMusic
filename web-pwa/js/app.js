@@ -1477,11 +1477,11 @@
     VM.localMedia.loadAll().then((tracks) => {
       state.localAudioFiles = tracks;
       state.localAudioLoading = false;
-      if (state.route === 'collection') render();
+      if (state.route === 'collection' || state.route === 'home') render();
     }).catch((error) => {
       state.localAudioLoading = false;
       state.localAudioError = error.message || 'Не удалось загрузить локальную медиатеку.';
-      if (state.route === 'collection') render();
+      if (state.route === 'collection' || state.route === 'home') render();
     });
 
     // Direct link #/player with empty queue falls back to home.

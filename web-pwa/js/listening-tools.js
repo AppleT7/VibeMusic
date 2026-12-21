@@ -7,6 +7,7 @@
     root.VM.createListeningStats = api.createListeningStats;
     root.VM.createAmbientMixer = api.createAmbientMixer;
     root.VM.buildVibeWrapped = api.buildVibeWrapped;
+    root.VM.listeningTools = { wrappedHtml: api.wrappedHtml, ambientHtml: api.ambientHtml };
   }
 })(typeof window !== 'undefined' ? window : globalThis, function listeningToolsFactory() {
   'use strict';

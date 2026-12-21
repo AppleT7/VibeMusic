@@ -450,6 +450,17 @@
       if (!key || key === '|') return false;
       state.disliked = Array.from(new Set(state.disliked.concat([key]))).slice(-500);
       persist();
+      const queue = player && Array.isArray(player.queue) ? player.queue : [];
+      let index = Number(player && player.index);
+      if (!Number.isInteger(index) || queue[index] !== track) {
+        index = queue.findIndex(function (item) {
+          return trackIdentity(item) === trackIdentity(track) || canonicalKey(item && item.artist, item && item.title) === key;
+        });
+      }
+      if (index >= 0) {
+        queue.splice(index, 1);
+        player.index = index - 1;
+      }
       if (typeof io.next === 'function') io.next();
       return true;
     }

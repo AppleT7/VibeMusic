@@ -189,3 +189,39 @@ test('foreign-language filter and remembered dislikes exclude matching results',
   await second.start();
   assert.ok(player.queue.every((item) => canonicalKey(item.artist, item.title) !== canonicalKey('Fresh Artist', 'Fresh Song')));
 });
+
+
+test('disliking the current wave track removes it from the active queue', async () => {
+  const player = { queue: [], index: -1, current: null };
+  let id = 0;
+  let nextCalls = 0;
+  const engine = createWaveEngine({
+    load: () => null, save: () => {},
+    getLibrary: () => [], getHistory: () => [],
+    search: async () => ({
+      results: Array.from({ length: 3 }, () => {
+        id += 1;
+        return track('dislike-' + id, 'Song ' + id, 'Artist ' + id);
+      }),
+    }),
+    getPlayer: () => player,
+    playQueue: (items, index) => {
+      player.queue = items.slice(); player.index = index; player.current = items[index];
+    },
+    next: () => {
+      nextCalls += 1;
+      if (player.queue.length) {
+        player.index = (player.index + 1) % player.queue.length;
+        player.current = player.queue[player.index];
+      }
+    },
+    random: () => 0,
+  });
+  await engine.start();
+  const disliked = player.current;
+  const originalCount = player.queue.length;
+  assert.equal(engine.dislikeCurrent(), true);
+  assert.equal(nextCalls, 1);
+  assert.equal(player.queue.length, originalCount - 1);
+  assert.notEqual(player.current && player.current.id, disliked.id);
+});
