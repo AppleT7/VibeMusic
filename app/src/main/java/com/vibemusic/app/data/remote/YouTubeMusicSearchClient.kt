@@ -644,10 +644,18 @@ class YouTubeMusicSearchClient {
         return scored.sortedByDescending { it.first }.map { it.second }.distinctBy { it.url }
     }
 
-    suspend fun resolvePlayableAudioStreams(videoId: String, maxStreams: Int = 1): List<ResolvedVideoStream> = withContext(Dispatchers.IO) {
+    suspend fun resolvePlayableAudioStreams(
+        videoId: String,
+        maxStreams: Int = 1,
+        forceRefresh: Boolean = false
+    ): List<ResolvedVideoStream> = withContext(Dispatchers.IO) {
         val limit = maxStreams.coerceAtLeast(1)
-        resolvedAudioCache.get(videoId)?.takeIf { it.isNotEmpty() }?.let {
-            return@withContext it.take(limit)
+        if (!forceRefresh) {
+            resolvedAudioCache.get(videoId)?.takeIf { it.isNotEmpty() }?.let {
+                return@withContext it.take(limit)
+            }
+        } else {
+            resolvedAudioCache.remove(videoId)
         }
         val out = mutableListOf<ResolvedVideoStream>()
         val seen = mutableSetOf<String>()
@@ -688,6 +696,11 @@ class YouTubeMusicSearchClient {
         if (resolvedAudioCache.get(videoId).isNullOrEmpty()) {
             resolvePlayableAudioStreams(videoId, maxStreams = 1)
         }
+    }
+
+    /** Discard a URL after a failed transfer so the next attempt obtains a fresh signed URL. */
+    fun invalidateResolvedAudioStream(videoId: String) {
+        resolvedAudioCache.remove(videoId)
     }
 
     suspend fun resolveVideoStreamFast(videoId: String): ResolvedVideoStream? = withContext(Dispatchers.IO) {

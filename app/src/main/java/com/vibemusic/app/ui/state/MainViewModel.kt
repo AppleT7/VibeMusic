@@ -106,6 +106,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 viewModelScope.launch { repository.touchLastPlayed(track.id) }
             }
             loadWaveformFor(track)
+            prefetchNextQueuedStream()
             viewModelScope.launch { socialRepository.updateNowPlayingIfEnabled(track) }
         },
         onGenuinePlayQualified = { track ->
@@ -1185,6 +1186,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private var discoveryPlayJob: Job? = null
+    private var queuePrefetchJob: Job? = null
+
+    /**
+     * Resolve the next remote YouTube queue item on every track transition. Discovery queues
+     * additionally prefetch before enqueueing because their items are appended progressively.
+     */
+    private fun prefetchNextQueuedStream() {
+        val state = playerController.uiState.value
+        val nextTrack = state.queue.getOrNull(state.currentIndex + 1) ?: return
+        val remoteId = nextTrack.remoteId?.takeIf { Regex("^[A-Za-z0-9_-]{11}$").matches(it) } ?: return
+        queuePrefetchJob?.cancel()
+        queuePrefetchJob = viewModelScope.launch {
+            repository.prefetchStreamUrl(remoteId)
+        }
+    }
 
     private suspend fun resolveOnlineItemToTrackEntity(item: OnlineTrackResult): TrackEntity? {
         val local = allTracks.value.firstOrNull {

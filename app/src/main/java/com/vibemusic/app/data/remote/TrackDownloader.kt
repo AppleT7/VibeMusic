@@ -117,17 +117,26 @@ class TrackDownloader(
 
             // 2. Fast direct YouTube Innertube stream (IOS_PRODUCER -> direct m4a, no Python/yt-dlp boot!)
             if (downloadedFile == null && !track.videoId.startsWith("sc_")) {
-                val streams = resolveYouTubeStreamsForTrack(track, maxStreams = 2)
-                for (stream in streams) {
-                    val fallbackFile = File(musicDir, "${safeName}_${track.videoId}.m4a")
-                    runCatching {
-                        downloadStreamDirect(stream.url, fallbackFile, stream.userAgent, onProgress)
+                val fallbackFile = File(musicDir, "${safeName}_${track.videoId}.m4a")
+
+                suspend fun tryDirectStreams(streams: List<ResolvedVideoStream>) {
+                    for (stream in streams) {
+                        runCatching {
+                            downloadStreamDirect(stream.url, fallbackFile, stream.userAgent, onProgress)
+                        }
+                        if (fallbackFile.exists() && fallbackFile.length() > 0) {
+                            downloadedFile = fallbackFile
+                            return
+                        }
+                        runCatching { fallbackFile.delete() }
                     }
-                    if (fallbackFile.exists() && fallbackFile.length() > 0) {
-                        downloadedFile = fallbackFile
-                        break
-                    }
-                    runCatching { fallbackFile.delete() }
+                }
+
+                tryDirectStreams(resolveYouTubeStreamsForTrack(track, maxStreams = 2))
+                // Signed googlevideo URLs can become invalid before their cache TTL. On a
+                // failed transfer, discard the cached candidate and resolve once more.
+                if (downloadedFile == null && isYouTubeVideoId(track.videoId)) {
+                    tryDirectStreams(resolveYouTubeStreamsForTrack(track, maxStreams = 2, forceRefresh = true))
                 }
             }
 
@@ -272,11 +281,12 @@ class TrackDownloader(
 
     private suspend fun resolveYouTubeStreamsForTrack(
         track: OnlineTrackResult,
-        maxStreams: Int
+        maxStreams: Int,
+        forceRefresh: Boolean = false
     ): List<ResolvedVideoStream> {
         if (track.videoId.startsWith("sc_")) return emptyList()
         if (isYouTubeVideoId(track.videoId)) {
-            val primary = searchClient.resolvePlayableAudioStreams(track.videoId, maxStreams)
+            val primary = searchClient.resolvePlayableAudioStreams(track.videoId, maxStreams, forceRefresh)
             if (primary.isNotEmpty()) return primary
             val query = "${track.artist} - ${track.title}".trim()
             if (query.isNotBlank()) {
@@ -284,7 +294,7 @@ class TrackDownloader(
                     .filter { isYouTubeVideoId(it.videoId) && it.videoId != track.videoId }
                     .take(2)
                 for (alt in alternates) {
-                    val resolved = searchClient.resolvePlayableAudioStreams(alt.videoId, 1)
+                    val resolved = searchClient.resolvePlayableAudioStreams(alt.videoId, 1, forceRefresh)
                     if (resolved.isNotEmpty()) return resolved
                 }
             }
@@ -297,7 +307,7 @@ class TrackDownloader(
                 .filter { isYouTubeVideoId(it.videoId) }
                 .take(2)
             for (cand in matches) {
-                val resolved = searchClient.resolvePlayableAudioStreams(cand.videoId, maxStreams)
+                val resolved = searchClient.resolvePlayableAudioStreams(cand.videoId, maxStreams, forceRefresh)
                 if (resolved.isNotEmpty()) return resolved
             }
         }

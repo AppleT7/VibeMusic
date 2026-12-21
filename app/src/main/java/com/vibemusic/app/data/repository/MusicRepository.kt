@@ -454,7 +454,11 @@ class MusicRepository(
         downloader.resolveStreamUrl(item)
 
     suspend fun prefetchStreamUrl(item: OnlineTrackResult) {
-        searchClient.prefetchAudioStream(item.videoId)
+        prefetchStreamUrl(item.videoId)
+    }
+
+    suspend fun prefetchStreamUrl(videoId: String) {
+        searchClient.prefetchAudioStream(videoId)
     }
 
     suspend fun fetchAggregatedCharts(
