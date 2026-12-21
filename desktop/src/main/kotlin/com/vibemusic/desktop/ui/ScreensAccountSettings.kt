@@ -51,6 +51,10 @@ import com.vibemusic.desktop.core.AppBuildInfo
 import com.vibemusic.desktop.core.PlayerLayoutStyle
 import com.vibemusic.desktop.core.SeekbarStyle
 import com.vibemusic.desktop.core.ShellPreset
+import com.vibemusic.desktop.core.StudioVisualizerColorMode
+import com.vibemusic.desktop.core.StudioVisualizerMode
+import com.vibemusic.desktop.core.StudioVisualizerPreset
+import com.vibemusic.desktop.core.StudioVisualizerPresets
 import com.vibemusic.desktop.core.VibePalette
 import com.vibemusic.desktop.core.VisualizerStyle
 import com.vibemusic.desktop.core.paletteFor
@@ -505,6 +509,172 @@ fun SettingsScreen(c: AppController, pal: VibePalette) {
     }
 }
 
+
+@Composable
+private fun VisualizerStudioSection(c: AppController, pal: VibePalette) {
+    val config = c.visualizerConfig
+    val userPresets = c.visualizerPresets
+    var showSaveDialog by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<StudioVisualizerPreset?>(null) }
+    var selectedGradientColor by remember { mutableStateOf(false) }
+    val swatches = listOf(
+        0xFF1ED760L, 0xFFFF5500L, 0xFFFFCC00L, 0xFFFA243CL,
+        0xFFA238FFL, 0xFF38BDF8L, 0xFFEC4899L, 0xFFFFFFFFL,
+        0xFFF97316L, 0xFF22C55EL, 0xFF6366F1L, 0xFFF43F5EL
+    )
+
+    GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle("Студия визуализатора", pal)
+                ActionButton("Сохранить пресет", pal, onClick = { showSaveDialog = true })
+            }
+            Box(
+                Modifier.fillMaxWidth().height(112.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF0D0F14))
+                    .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(14.dp))
+                    .padding(12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (config.mode == StudioVisualizerMode.OFF.name) {
+                    Text("Визуализатор выключен", color = pal.textColor.copy(alpha = 0.55f), fontSize = 12.sp)
+                } else {
+                    StudioVisualizerCanvas(config, pal, isPlaying = true, modifier = Modifier.fillMaxSize(), coverSource = c.audio.state.value.currentArtwork)
+                }
+            }
+
+            Text("Встроенные и мои пресеты", color = pal.textColor.copy(alpha = 0.68f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (StudioVisualizerPresets.builtIns + userPresets).forEach { preset ->
+                    FilterChip(
+                        selected = preset.config.normalized() == config.normalized(),
+                        onClick = { c.applyVisualizerConfig(preset.config) },
+                        label = { Text(preset.name, fontSize = 12.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = pal.accentColor,
+                            selectedLabelColor = Color.Black
+                        )
+                    )
+                }
+            }
+            if (userPresets.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    userPresets.forEach { preset ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(pal.cardColor).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(10.dp).clip(CircleShape).background(Color(preset.config.primaryHex)))
+                            Spacer(Modifier.width(8.dp))
+                            Text(preset.name, color = pal.textColor, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            TextButton(onClick = { renameTarget = preset }) { Text("Переименовать", color = pal.accentColor, fontSize = 11.sp) }
+                            TextButton(onClick = { c.deleteVisualizerPreset(preset.id) }) { Text("Удалить", color = Color(0xFFFF7777), fontSize = 11.sp) }
+                        }
+                    }
+                }
+            }
+
+            Text("Режим отображения", color = pal.textColor.copy(alpha = 0.68f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                StudioVisualizerMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = config.mode == mode.name,
+                        onClick = { c.applyVisualizerConfig(config.copy(mode = mode.name)) },
+                        label = { Text(mode.name.replace('_', ' '), fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
+                    )
+                }
+            }
+
+            Text("Цветовая схема", color = pal.textColor.copy(alpha = 0.68f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                StudioVisualizerColorMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = config.colorMode == mode.name,
+                        onClick = {
+                            selectedGradientColor = false
+                            c.applyVisualizerConfig(config.copy(colorMode = mode.name))
+                        },
+                        label = { Text(when (mode) {
+                            StudioVisualizerColorMode.ACCENT -> "Акцент"
+                            StudioVisualizerColorMode.COVER -> "Обложка"
+                            StudioVisualizerColorMode.GRADIENT -> "Градиент"
+                            StudioVisualizerColorMode.WHITE -> "Белый"
+                            StudioVisualizerColorMode.CUSTOM -> "Свой цвет"
+                        }, fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
+                    )
+                }
+            }
+
+            if (config.colorMode == StudioVisualizerColorMode.CUSTOM.name || config.colorMode == StudioVisualizerColorMode.GRADIENT.name) {
+                if (config.colorMode == StudioVisualizerColorMode.GRADIENT.name) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = !selectedGradientColor, onClick = { selectedGradientColor = false }, label = { Text("Первый цвет", fontSize = 11.sp) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black))
+                        FilterChip(selected = selectedGradientColor, onClick = { selectedGradientColor = true }, label = { Text("Второй цвет", fontSize = 11.sp) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black))
+                    }
+                }
+                val editingSecondary = config.colorMode == StudioVisualizerColorMode.GRADIENT.name && selectedGradientColor
+                val hex = if (editingSecondary) config.secondaryHex else config.primaryHex
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    swatches.forEach { swatch ->
+                        Box(
+                            Modifier.size(28.dp).clip(CircleShape).background(Color(swatch))
+                                .border(if ((hex and 0xFFFFFFL) == (swatch and 0xFFFFFFL)) 2.dp else 1.dp, if ((hex and 0xFFFFFFL) == (swatch and 0xFFFFFFL)) Color.White else Color.White.copy(alpha = 0.2f), CircleShape)
+                                .clickable {
+                                    c.applyVisualizerConfig(if (editingSecondary) config.copy(secondaryHex = swatch) else config.copy(primaryHex = swatch))
+                                }
+                        )
+                    }
+                }
+                val red = ((hex shr 16) and 0xFF).toInt()
+                val green = ((hex shr 8) and 0xFF).toInt()
+                val blue = (hex and 0xFF).toInt()
+                fun changeRgb(r: Int = red, g: Int = green, b: Int = blue) {
+                    val value = 0xFF000000L or (r.coerceIn(0, 255).toLong() shl 16) or
+                        (g.coerceIn(0, 255).toLong() shl 8) or b.coerceIn(0, 255).toLong()
+                    c.applyVisualizerConfig(if (editingSecondary) config.copy(secondaryHex = value) else config.copy(primaryHex = value))
+                }
+                SliderRow("Красный: $red", pal) { Slider(value = red.toFloat(), onValueChange = { changeRgb(r = it.toInt()) }, valueRange = 0f..255f, colors = SliderDefaults.colors(thumbColor = Color(0xFFFF5A5F), activeTrackColor = Color(0xFFFF5A5F))) }
+                SliderRow("Зелёный: $green", pal) { Slider(value = green.toFloat(), onValueChange = { changeRgb(g = it.toInt()) }, valueRange = 0f..255f, colors = SliderDefaults.colors(thumbColor = Color(0xFF22C55E), activeTrackColor = Color(0xFF22C55E))) }
+                SliderRow("Синий: $blue", pal) { Slider(value = blue.toFloat(), onValueChange = { changeRgb(b = it.toInt()) }, valueRange = 0f..255f, colors = SliderDefaults.colors(thumbColor = Color(0xFF38BDF8), activeTrackColor = Color(0xFF38BDF8))) }
+            }
+
+            VisualizerSettingSlider("Количество элементов: ${config.barCount}", config.barCount.toFloat(), 12f..64f, pal) { c.applyVisualizerConfig(config.copy(barCount = it.toInt())) }
+            VisualizerSettingSlider("Чувствительность", config.sensitivity, 0.4f..2.5f, pal) { c.applyVisualizerConfig(config.copy(sensitivity = it)) }
+            VisualizerSettingSlider("Сглаживание", config.smoothing, 0f..0.92f, pal) { c.applyVisualizerConfig(config.copy(smoothing = it)) }
+            VisualizerSettingSlider("Толщина", config.thicknessDp, 1.5f..8f, pal) { c.applyVisualizerConfig(config.copy(thicknessDp = it)) }
+            VisualizerSettingSlider("Скругление", config.cornerRadiusDp, 0f..10f, pal) { c.applyVisualizerConfig(config.copy(cornerRadiusDp = it)) }
+            VisualizerSettingSlider("Прозрачность", config.opacity, 0.18f..1f, pal) { c.applyVisualizerConfig(config.copy(opacity = it)) }
+            VisualizerSettingSlider("Усиление баса", config.bassBoost, 0f..2f, pal) { c.applyVisualizerConfig(config.copy(bassBoost = it)) }
+        }
+    }
+
+    if (showSaveDialog) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showSaveDialog = false },
+            title = { Text("Сохранить пресет визуализатора") },
+            text = { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Название") }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = { c.saveVisualizerPreset(name); showSaveDialog = false }) { Text("Сохранить", color = pal.accentColor) }
+            },
+            dismissButton = { TextButton(onClick = { showSaveDialog = false }) { Text("Отмена", color = pal.textColor.copy(alpha = 0.7f)) } }
+        )
+    }
+
+    renameTarget?.let { target ->
+        var name by remember(target.id) { mutableStateOf(target.name) }
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Переименовать пресет") },
+            text = { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Название") }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = { c.renameVisualizerPreset(target.id, name); renameTarget = null }) { Text("Сохранить", color = pal.accentColor) }
+            },
+            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Отмена", color = pal.textColor.copy(alpha = 0.7f)) } }
+        )
+    }
+}
+
 private fun parseHexColor(raw: String): Long? {
     val hex = raw.trim().removePrefix("#")
     return runCatching {
@@ -665,22 +835,12 @@ fun CustomizationScreen(c: AppController, pal: VibePalette) {
         // Player modes
         GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionTitle("Экран плеера, визуализатор и полоса перемотки", pal)
+                SectionTitle("Экран плеера и полоса перемотки", pal)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PlayerLayoutStyle.entries.forEach { style ->
                         FilterChip(
                             selected = pal.playerLayout == style,
                             onClick = { c.applyPalette(pal.copy(playerLayout = style)) },
-                            label = { Text(style.label) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
-                        )
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    VisualizerStyle.entries.forEach { style ->
-                        FilterChip(
-                            selected = pal.visualizer == style,
-                            onClick = { c.applyPalette(pal.copy(visualizer = style)) },
                             label = { Text(style.label) },
                             colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
                         )
@@ -698,6 +858,10 @@ fun CustomizationScreen(c: AppController, pal: VibePalette) {
                 }
             }
         }
+
+
+        // Declarative Desktop visualizer studio, shared by the large preview and mini-player.
+        VisualizerStudioSection(c, pal)
 
         // Equalizer
         GlassCard(pal, Modifier.fillMaxWidth(), pal.cardRadius.dp) {
@@ -782,6 +946,24 @@ fun CustomizationScreen(c: AppController, pal: VibePalette) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VisualizerSettingSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    pal: VibePalette,
+    onValueChange: (Float) -> Unit
+) {
+    SliderRow(label, pal) {
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(thumbColor = pal.accentColor, activeTrackColor = pal.accentColor)
+        )
     }
 }
 

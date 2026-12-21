@@ -254,6 +254,15 @@ tasks.register<JavaExec>("searchLyricsTest") {
     mainClass.set("com.vibemusic.desktop.net.DesktopSearchLyricsTestKt")
 }
 
+// Offline tests for Desktop visualizer modes, colors, normalization and preset persistence.
+tasks.register<JavaExec>("visualizerStudioTest") {
+    group = "verification"
+    description = "Tests Desktop visualizer configuration and named preset persistence"
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.vibemusic.desktop.core.StudioVisualizerConfigTestKt")
+}
+
 // Deterministic offline tests for Desktop stream-cache cleanup and audio routing policy.
 tasks.register<JavaExec>("audioCleanupTest") {
     group = "verification"
@@ -266,4 +275,5 @@ tasks.register<JavaExec>("audioCleanupTest") {
 tasks.named("collectionTest") {
     dependsOn(tasks.named("searchLyricsTest"))
     dependsOn(tasks.named("audioCleanupTest"))
+    dependsOn(tasks.named("visualizerStudioTest"))
 }
