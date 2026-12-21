@@ -46,7 +46,7 @@ test('PWA exposes external source links and only displays permitted download act
 test('PWA shell cache changes when discovery client code changes', () => {
   const match = serviceWorker.match(/const VERSION = '([^']+)'/);
   assert.ok(match);
-  assert.equal(match[1], 'vibemusic-pwa-v1.3.25');
+  assert.equal(match[1], 'vibemusic-pwa-v1.3.26');
 });
 
 function loadMusicModule(api) {
@@ -205,4 +205,87 @@ test('resolveStream skips DRM /cbcs/ SoundCloud stream and picks unencrypted mat
   };
   const resolved = await VM.resolveStream(track);
   assert.equal(resolved, 'https://playback.media-streaming.soundcloud.cloud/clear/playlist.m3u8');
+});
+
+test('resolveStream upgrades a 30s iTunes preview to full SoundCloud HLS stream', async () => {
+  const VM = loadMusicModule(async (_path, options) => {
+    if (options.body.action === 'search') {
+      return {
+        results: [
+          {
+            provider: 'soundcloud',
+            providerTrackId: '99',
+            title: 'Blinding Lights',
+            artist: 'The Weeknd',
+            durationMs: 200000,
+            streamUrl: 'https://playback.media-streaming.soundcloud.cloud/full/playlist.m3u8',
+          },
+        ],
+      };
+    }
+    return {};
+  });
+  const track = {
+    id: 'itunes:123',
+    title: 'Blinding Lights',
+    artist: 'The Weeknd',
+    provider: 'itunes',
+    providerTrackId: '123',
+    isPreview: true,
+    durationMs: 30000,
+    streamUrl: 'https://audio-ssl.itunes.apple.com/itunes-assets/preview.m4a',
+  };
+  const resolved = await VM.resolveStream(track);
+  assert.equal(resolved, 'https://playback.media-streaming.soundcloud.cloud/full/playlist.m3u8');
+  assert.equal(track.isPreview, false);
+  assert.equal(track.durationMs, 200000);
+});
+
+test('fetchHlsAudioBlob combines init and segments into a full Blob', async () => {
+  const fetched = [];
+  const context = {
+    URL,
+    Blob,
+    fetch: async (u) => {
+      fetched.push(String(u));
+      if (String(u).endsWith('playlist.m3u8')) {
+        return {
+          ok: true,
+          text: async () => [
+            '#EXTM3U',
+            '#EXT-X-MAP:URI="init.mp4"',
+            '#EXTINF:10.0,',
+            'seg0.m4s',
+            '#EXTINF:10.0,',
+            'seg1.m4s',
+          ].join('\n'),
+        };
+      }
+      const data = new Uint8Array([1, 2, 3, 4]);
+      return { ok: true, arrayBuffer: async () => data.buffer };
+    },
+    window: {
+      VM: {
+        clamp: (v, a, b) => Math.min(Math.max(v, a), b),
+        isConfigured: () => true,
+        api: async () => ({}),
+      },
+    },
+  };
+  vm.runInNewContext(music, context, { filename: 'music.js' });
+  const result = await context.window.VM.fetchHlsAudioBlob('https://cdn.example.com/t/playlist.m3u8');
+  assert.equal(result.ext, 'm4a');
+  assert.equal(result.blob.size, 12);
+  assert.equal(fetched.length, 4);
+});
+
+test('PWA wires offline save and file download actions on tracks and player', () => {
+  assert.match(views, /save-offline-search/);
+  assert.match(views, /save-offline-chart/);
+  assert.match(views, /player-save-offline/);
+  assert.match(views, /player-download-file/);
+  assert.match(app, /case 'save-offline-search'/);
+  assert.match(app, /case 'player-save-offline'/);
+  assert.match(app, /case 'player-download-file'/);
+  assert.match(app, /case 'export-local-file'/);
 });

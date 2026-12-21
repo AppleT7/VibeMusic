@@ -87,6 +87,7 @@
             <div class="track-sub">${track.durationMs ? VM.fmtDuration(track.durationMs) : 'Файл хранится на этом устройстве'}</div>
           </div>
           <div class="track-actions">
+            <button class="icon-btn" type="button" data-action="export-local-file" data-local-file-id="${esc(track.localFileId || '')}" aria-label="Скачать файл">↓</button>
             <button class="icon-btn" type="button" data-action="local-audio-remove" data-local-file-id="${esc(track.localFileId || '')}" aria-label="Удалить файл">${icon('trash')}</button>
             <button class="play-mini" type="button" data-action="local-audio-play" data-index="${index}" aria-label="Слушать">${icon('play')}</button>
           </div>

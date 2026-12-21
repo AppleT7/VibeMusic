@@ -351,6 +351,11 @@
   }
   VM.isEncryptedHlsUrl = isEncryptedHlsUrl;
 
+  function isPreviewStreamUrl(url) {
+    return /audio-ssl\.itunes\.apple\.com|\/preview\//i.test(String(url || ''));
+  }
+  VM.isPreviewStreamUrl = isPreviewStreamUrl;
+
   function isHlsUrl(url) {
     return /^https?:\/\//i.test(String(url || '')) && /\.m3u8(\?|$)/i.test(String(url || ''));
   }
@@ -417,8 +422,62 @@
     });
   }
 
+  async function fetchHlsAudioBlob(hlsUrl, signal, onProgress) {
+    const resp = await fetch(hlsUrl, { signal });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const playlistText = await resp.text();
+    const parsed = parseHlsPlaylist(playlistText, hlsUrl);
+    if (parsed.encrypted) throw new Error('Защищённый поток недоступен в браузере');
+    if (!parsed.segments.length) throw new Error('Пустой аудиопоток');
+    const isFmp4 = !!parsed.initUrl || /\.m4s(\?|$)|\.mp4(\?|$)/i.test(parsed.segments[0]);
+    const mime = isFmp4 ? 'audio/mp4' : 'audio/mpeg';
+    const ext = isFmp4 ? 'm4a' : 'mp3';
+    const total = (parsed.initUrl ? 1 : 0) + parsed.segments.length;
+    let done = 0;
+    const buffers = [];
+    if (parsed.initUrl) {
+      buffers.push(await fetchArrayBuffer(parsed.initUrl, signal));
+      done += 1;
+      if (typeof onProgress === 'function') onProgress(done, total);
+    }
+    const segBuffers = new Array(parsed.segments.length);
+    const batchSize = 4;
+    for (let i = 0; i < parsed.segments.length; i += batchSize) {
+      if (signal && signal.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+      const end = Math.min(parsed.segments.length, i + batchSize);
+      const batch = [];
+      for (let j = i; j < end; j += 1) {
+        const idx = j;
+        batch.push(fetchArrayBuffer(parsed.segments[idx], signal).then((buf) => {
+          segBuffers[idx] = buf;
+          done += 1;
+          if (typeof onProgress === 'function') onProgress(done, total);
+        }));
+      }
+      await Promise.all(batch);
+    }
+    for (const buf of segBuffers) buffers.push(buf);
+    const blob = new Blob(buffers, { type: mime });
+    return { blob, mime, ext };
+  }
+  VM.fetchHlsAudioBlob = fetchHlsAudioBlob;
+
+  async function attachHlsBlob(el, hlsUrl, signal) {
+    const assembled = await fetchHlsAudioBlob(hlsUrl, signal);
+    if (signal && signal.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+    const blobUrl = URL.createObjectURL(assembled.blob);
+    activeObjectUrl = blobUrl;
+    el.src = blobUrl;
+    el.load();
+  }
+
   async function attachHlsAudio(el, hlsUrl, signal) {
-    if (typeof el.canPlayType === 'function' && el.canPlayType('application/vnd.apple.mpegurl')) {
+    // Only use native HLS on platforms without MediaSource (e.g. iOS Safari).
+    // Android Chrome / Samsung Internet report canPlayType('application/vnd.apple.mpegurl') === 'maybe'
+    // which can silently fail or truncate streams.
+    if (typeof window.MediaSource === 'undefined' &&
+        typeof el.canPlayType === 'function' &&
+        el.canPlayType('application/vnd.apple.mpegurl')) {
       el.src = hlsUrl;
       el.load();
       return;
@@ -433,73 +492,71 @@
     const mime = isFmp4 ? 'audio/mp4; codecs="mp4a.40.2"' : 'audio/mpeg';
 
     if (typeof window.MediaSource !== 'undefined' && window.MediaSource.isTypeSupported(mime)) {
-      const ms = new window.MediaSource();
-      const objUrl = URL.createObjectURL(ms);
-      activeObjectUrl = objUrl;
-      el.src = objUrl;
-      await new Promise((resolve, reject) => {
-        const onAbort = () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
-        if (signal && signal.aborted) { onAbort(); return; }
-        if (signal) signal.addEventListener('abort', onAbort, { once: true });
-        ms.addEventListener('sourceopen', async () => {
-          try {
-            if (signal && signal.aborted) { onAbort(); return; }
-            const sb = ms.addSourceBuffer(mime);
-            if (parsed.initUrl) {
-              const initBuf = await fetchArrayBuffer(parsed.initUrl, signal);
+      try {
+        const ms = new window.MediaSource();
+        const objUrl = URL.createObjectURL(ms);
+        activeObjectUrl = objUrl;
+        el.src = objUrl;
+        await new Promise((resolve, reject) => {
+          const onAbort = () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+          if (signal && signal.aborted) { onAbort(); return; }
+          if (signal) signal.addEventListener('abort', onAbort, { once: true });
+          ms.addEventListener('sourceopen', async () => {
+            try {
+              if (signal && signal.aborted) { onAbort(); return; }
+              const sb = ms.addSourceBuffer(mime);
+              if (parsed.initUrl) {
+                const initBuf = await fetchArrayBuffer(parsed.initUrl, signal);
+                if (signal && signal.aborted) { onAbort(); return; }
+                await waitUpdateEnd(sb);
+                sb.appendBuffer(initBuf);
+                await waitUpdateEnd(sb);
+              }
+              const firstBuf = await fetchArrayBuffer(parsed.segments[0], signal);
               if (signal && signal.aborted) { onAbort(); return; }
               await waitUpdateEnd(sb);
-              sb.appendBuffer(initBuf);
+              sb.appendBuffer(firstBuf);
               await waitUpdateEnd(sb);
-            }
-            const firstBuf = await fetchArrayBuffer(parsed.segments[0], signal);
-            if (signal && signal.aborted) { onAbort(); return; }
-            await waitUpdateEnd(sb);
-            sb.appendBuffer(firstBuf);
-            await waitUpdateEnd(sb);
-            if (signal) signal.removeEventListener('abort', onAbort);
-            resolve();
-            // Stream remaining segments in background
-            for (let i = 1; i < parsed.segments.length; i += 1) {
-              if (signal && signal.aborted) return;
-              const segBuf = await fetchArrayBuffer(parsed.segments[i], signal);
-              if (signal && signal.aborted) return;
-              try {
-                await waitUpdateEnd(sb);
-                sb.appendBuffer(segBuf);
-                await waitUpdateEnd(sb);
-              } catch (appendErr) {
-                if (appendErr && appendErr.name === 'QuotaExceededError') break;
-                return;
+              if (signal) signal.removeEventListener('abort', onAbort);
+              resolve();
+              // Stream remaining segments in background
+              for (let i = 1; i < parsed.segments.length; i += 1) {
+                if (signal && signal.aborted) return;
+                const segBuf = await fetchArrayBuffer(parsed.segments[i], signal);
+                if (signal && signal.aborted) return;
+                try {
+                  await waitUpdateEnd(sb);
+                  sb.appendBuffer(segBuf);
+                  await waitUpdateEnd(sb);
+                } catch (appendErr) {
+                  if (appendErr && appendErr.name === 'QuotaExceededError') break;
+                  return;
+                }
               }
+              if (ms.readyState === 'open') {
+                try { ms.endOfStream(); } catch (_) {}
+              }
+            } catch (err) {
+              if (signal) signal.removeEventListener('abort', onAbort);
+              if (ms.readyState === 'open') {
+                try { ms.endOfStream(); } catch (_) {}
+              }
+              reject(err);
             }
-            if (ms.readyState === 'open') {
-              try { ms.endOfStream(); } catch (_) {}
-            }
-          } catch (err) {
-            if (signal) signal.removeEventListener('abort', onAbort);
-            if (ms.readyState === 'open') {
-              try { ms.endOfStream(); } catch (_) {}
-            }
-            reject(err);
-          }
-        }, { once: true });
-      });
-      return;
+          }, { once: true });
+        });
+        return;
+      } catch (mseErr) {
+        if (mseErr && mseErr.name === 'AbortError') throw mseErr;
+        if (activeObjectUrl) {
+          try { URL.revokeObjectURL(activeObjectUrl); } catch (_) {}
+          activeObjectUrl = '';
+        }
+      }
     }
 
-    // Fallback when MSE is unavailable: concatenate segments into one Blob URL.
-    const buffers = [];
-    if (parsed.initUrl) buffers.push(await fetchArrayBuffer(parsed.initUrl, signal));
-    for (const segUrl of parsed.segments) {
-      if (signal && signal.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
-      buffers.push(await fetchArrayBuffer(segUrl, signal));
-    }
-    const blob = new Blob(buffers, { type: isFmp4 ? 'audio/mp4' : 'audio/mpeg' });
-    const blobUrl = URL.createObjectURL(blob);
-    activeObjectUrl = blobUrl;
-    el.src = blobUrl;
-    el.load();
+    // Fallback when MSE is unavailable or fails: concatenate segments into one full-track Blob URL.
+    await attachHlsBlob(el, hlsUrl, signal);
   }
 
   function streamNormTokens(raw) {
@@ -546,33 +603,49 @@
     return '';
   }
 
-  async function findMatchingSoundCloudStream(track) {
-    const query = [track.artist, track.title].filter(Boolean).join(' ').trim();
-    if (!query) return '';
+  function cleanLookupPart(raw) {
+    return String(raw || '')
+      .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+      .replace(/\s+\b(?:feat\.?|ft\.?|featuring)\b.*$/i, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  async function searchSoundCloudCandidates(query) {
     const data = await discoveryRequest({
       action: 'search',
       query,
       provider: 'soundcloud',
     });
-    const list = Array.isArray(data && data.results) ? data.results : [];
+    return Array.isArray(data && data.results) ? data.results : [];
+  }
+
+  async function pickSoundCloudStreamFromList(track, list) {
     const ranked = list
-      .filter((item) => item && item.provider === 'soundcloud' && item.providerTrackId)
+      .filter((item) => {
+        if (!item || item.provider !== 'soundcloud' || !item.providerTrackId) return false;
+        const dur = Number(item.durationMs || 0);
+        if (dur > 0 && dur <= 35000) return false;
+        return true;
+      })
       .map((item) => ({ item, score: scoreStreamMatch(track, item) }))
       .filter((entry) => entry.score >= 10)
       .sort((a, b) => b.score - a.score);
     const progressiveMatch = ranked.find((e) => {
       const u = String(e.item.streamUrl || '');
-      return u.startsWith('https://') && !isEncryptedHlsUrl(u) && !isHlsUrl(u);
+      return u.startsWith('https://') && !isEncryptedHlsUrl(u) && !isHlsUrl(u) && !isPreviewStreamUrl(u);
     });
     if (progressiveMatch) {
-      if (!track.durationMs && progressiveMatch.item.durationMs) track.durationMs = Number(progressiveMatch.item.durationMs);
+      track.isPreview = false;
+      if (progressiveMatch.item.durationMs) track.durationMs = Number(progressiveMatch.item.durationMs);
       if (!track.artworkUrl && progressiveMatch.item.artworkUrl) track.artworkUrl = progressiveMatch.item.artworkUrl;
       return progressiveMatch.item.streamUrl;
     }
     for (const entry of ranked.slice(0, 6)) {
       const candidateUrl = String(entry.item.streamUrl || '');
-      if (candidateUrl.startsWith('https://') && !isEncryptedHlsUrl(candidateUrl)) {
-        if (!track.durationMs && entry.item.durationMs) track.durationMs = Number(entry.item.durationMs);
+      if (candidateUrl.startsWith('https://') && !isEncryptedHlsUrl(candidateUrl) && !isPreviewStreamUrl(candidateUrl)) {
+        track.isPreview = false;
+        if (entry.item.durationMs) track.durationMs = Number(entry.item.durationMs);
         if (!track.artworkUrl && entry.item.artworkUrl) track.artworkUrl = entry.item.artworkUrl;
         return candidateUrl;
       }
@@ -584,8 +657,9 @@
           trackId: String(entry.item.providerTrackId),
         });
         const rUrl = String(resolved && resolved.streamUrl || '');
-        if (rUrl.startsWith('https://') && !isEncryptedHlsUrl(rUrl)) {
-          if (!track.durationMs && resolved.durationMs) track.durationMs = Number(resolved.durationMs);
+        if (rUrl.startsWith('https://') && !isEncryptedHlsUrl(rUrl) && !isPreviewStreamUrl(rUrl)) {
+          track.isPreview = false;
+          if (resolved.durationMs) track.durationMs = Number(resolved.durationMs);
           if (!track.artworkUrl && resolved.artworkUrl) track.artworkUrl = resolved.artworkUrl;
           return rUrl;
         }
@@ -594,12 +668,39 @@
     return '';
   }
 
+  async function findMatchingSoundCloudStream(track) {
+    const primaryQuery = [track.artist, track.title].filter(Boolean).join(' ').trim();
+    if (!primaryQuery) return '';
+    try {
+      const primaryList = await searchSoundCloudCandidates(primaryQuery);
+      const match = await pickSoundCloudStreamFromList(track, primaryList);
+      if (match) return match;
+    } catch (_) {}
+    const cleanArtist = cleanLookupPart(track.artist).split(/\s*(?:,|&|\s+[xXхХ×]\s+)\s*/)[0] || '';
+    const cleanTitle = cleanLookupPart(track.title);
+    const secondaryQuery = [cleanArtist, cleanTitle].filter(Boolean).join(' ').trim();
+    if (secondaryQuery && secondaryQuery.toLowerCase() !== primaryQuery.toLowerCase()) {
+      try {
+        const secondaryList = await searchSoundCloudCandidates(secondaryQuery);
+        const match = await pickSoundCloudStreamFromList(track, secondaryList);
+        if (match) return match;
+      } catch (_) {}
+    }
+    return '';
+  }
+
   VM.resolveStream = async (track) => {
-    if (track.streamUrl && !isEncryptedHlsUrl(track.streamUrl)) return track.streamUrl;
-    const key = track.id || (track.title + '|' + track.artist);
-    if (resolveCache.has(key) && !isEncryptedHlsUrl(resolveCache.get(key))) {
-      track.streamUrl = resolveCache.get(key);
+    const existingPreview = (track.streamUrl && (track.isPreview || isPreviewStreamUrl(track.streamUrl)))
+      ? track.streamUrl : '';
+    if (track.streamUrl && !track.isPreview && !isPreviewStreamUrl(track.streamUrl) && !isEncryptedHlsUrl(track.streamUrl)) {
       return track.streamUrl;
+    }
+    const key = track.id || (track.title + '|' + track.artist);
+    const cached = resolveCache.get(key);
+    if (cached && !isEncryptedHlsUrl(cached) && !isPreviewStreamUrl(cached)) {
+      track.streamUrl = cached;
+      track.isPreview = false;
+      return cached;
     }
     if (track.provider === 'soundcloud' && track.providerTrackId) {
       try {
@@ -607,8 +708,9 @@
           action: 'resolve', provider: 'soundcloud', trackId: String(track.providerTrackId),
         });
         const rUrl = String(data && data.streamUrl || '');
-        if (rUrl.startsWith('https://') && !isEncryptedHlsUrl(rUrl)) {
+        if (rUrl.startsWith('https://') && !isEncryptedHlsUrl(rUrl) && !isPreviewStreamUrl(rUrl)) {
           track.streamUrl = rUrl;
+          track.isPreview = false;
           track.title = data.title || track.title;
           track.artist = data.artist || track.artist;
           track.durationMs = Number(data.durationMs || track.durationMs || 0);
@@ -624,20 +726,80 @@
         // Fall through to search-based SoundCloud stream lookup below.
       }
     }
-    // Resolve non-direct tracks (YouTube, chart entries, encrypted /cbcs/) via unencrypted SoundCloud stream.
+    // Always try to upgrade non-direct tracks, previews (iTunes), YouTube, chart entries,
+    // and encrypted /cbcs/ streams to a full unencrypted SoundCloud stream.
     const matchedStream = await findMatchingSoundCloudStream(track);
     if (matchedStream) {
       track.streamUrl = matchedStream;
+      track.isPreview = false;
       resolveCache.set(key, matchedStream);
       return matchedStream;
+    }
+    if (existingPreview) {
+      track.isPreview = true;
+      return existingPreview;
     }
     const previewUrl = await findMatchingItunesPreview(track);
     if (previewUrl) {
       track.streamUrl = previewUrl;
+      track.isPreview = true;
       resolveCache.set(key, previewUrl);
       return previewUrl;
     }
     throw new Error('Для этого трека не найден прямой аудиопоток. Попробуйте другой вариант в поиске.');
+  };
+
+  function sanitizeFilename(name) {
+    return String(name || 'track')
+      .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 90) || 'track';
+  }
+
+  VM.downloadTrackBlob = async (track, onProgress) => {
+    if (!track) throw new Error('Трек не выбран');
+    const baseName = sanitizeFilename([track.artist, track.title].filter(Boolean).join(' - '));
+    const currentUrl = String(track.streamUrl || '');
+    if (currentUrl.startsWith('blob:')) {
+      const resp = await fetch(currentUrl);
+      if (!resp.ok) throw new Error('Не удалось прочитать локальный файл');
+      const blob = await resp.blob();
+      const ext = /mpeg|mp3/i.test(blob.type) ? 'mp3' : 'm4a';
+      return { blob, ext, filename: baseName + '.' + ext, durationMs: Number(track.durationMs || 0) };
+    }
+    const resolvedUrl = await VM.resolveStream(track);
+    if (isHlsUrl(resolvedUrl)) {
+      const assembled = await fetchHlsAudioBlob(resolvedUrl, undefined, onProgress);
+      return {
+        blob: assembled.blob,
+        ext: assembled.ext,
+        filename: baseName + '.' + assembled.ext,
+        durationMs: Number(track.durationMs || 0),
+      };
+    }
+    const resp = await fetch(resolvedUrl);
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const blob = await resp.blob();
+    const ct = String(blob.type || (resp.headers && resp.headers.get && resp.headers.get('content-type')) || '');
+    const ext = /mpeg|mp3/i.test(ct) || /\.mp3(\?|$)/i.test(resolvedUrl) ? 'mp3' : 'm4a';
+    return {
+      blob,
+      ext,
+      filename: baseName + '.' + ext,
+      durationMs: Number(track.durationMs || 0),
+    };
+  };
+
+  VM.triggerBrowserDownload = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename || 'track.m4a';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => { try { URL.revokeObjectURL(url); } catch (_) {} }, 1500);
   };
 
   VM.normalizeCommunityTrack = (t) => {
@@ -796,8 +958,20 @@
       await a.play();
     } catch (e) {
       if (player.playAttempt !== playAttempt || (e && e.name === 'AbortError')) return;
-      // One automatic fallback to strict-matched iTunes preview if HLS/MSE fails to decode.
+      // First retry HLS by assembling full-track Blob URL before falling back to 30s iTunes preview.
       if (isHlsUrl(url) && !(e && e.name === 'NotAllowedError')) {
+        try {
+          clearActiveHls();
+          hlsAbortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          await attachHlsBlob(a, url, hlsAbortController ? hlsAbortController.signal : undefined);
+          if (player.playAttempt === playAttempt) {
+            player.playing = true;
+            updateMediaSession();
+            emit();
+            await a.play();
+            return;
+          }
+        } catch (_) {}
         const previewUrl = await findMatchingItunesPreview(track);
         if (previewUrl && player.playAttempt === playAttempt) {
           try {

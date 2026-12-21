@@ -76,13 +76,14 @@
     return {
       id: 'local-file:' + record.id,
       localFileId: record.id,
+      sourceTrackId: record.sourceTrackId || '',
       title: record.title || meta.title,
       artist: record.artist || meta.artist,
-      album: '',
-      artworkUrl: '',
+      album: record.album || '',
+      artworkUrl: record.artworkUrl || '',
       streamUrl: url,
       durationMs: Number(record.durationMs) || 0,
-      source: 'Файл на устройстве',
+      source: record.sourceTrackId ? 'Офлайн · VibeMusic' : 'Файл на устройстве',
       webpageUrl: '',
       isPreview: false,
       provider: '',
@@ -146,5 +147,52 @@
     return true;
   }
 
-  VM.localMedia = { loadAll, importFiles, removeFile };
+  async function saveBlobTrack(track, blob, ext = 'm4a') {
+    if (!track || !(blob instanceof Blob) || !blob.size) {
+      throw new Error('Пустой аудиофайл');
+    }
+    if (blob.size > MAX_FILE_BYTES) {
+      throw new Error('Файл превышает 100 МБ');
+    }
+    const existingRecords = await runTransaction('readonly', (store) => store.getAll());
+    const sourceTrackId = String(track.id || '').trim();
+    const existing = sourceTrackId
+      ? (Array.isArray(existingRecords) ? existingRecords : []).find((r) => r && r.sourceTrackId === sourceTrackId)
+      : null;
+    const id = existing ? existing.id : makeId();
+    const safeExt = String(ext || 'm4a').toLowerCase().replace(/[^a-z0-9]/g, '') || 'm4a';
+    const rawName = [track.artist, track.title].filter(Boolean).join(' - ') || 'track';
+    const name = rawName.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').trim().slice(0, 90) + '.' + safeExt;
+    const record = {
+      id,
+      name,
+      title: String(track.title || 'Без названия'),
+      artist: String(track.artist || 'Неизвестный исполнитель'),
+      album: String(track.album || ''),
+      artworkUrl: String(track.artworkUrl || ''),
+      sourceTrackId,
+      type: blob.type || ('audio/' + safeExt),
+      size: Number(blob.size),
+      durationMs: Number(track.durationMs || 0),
+      createdAt: Date.now(),
+      blob,
+    };
+    const oldUrl = objectUrls.get(id);
+    if (oldUrl) {
+      try { URL.revokeObjectURL(oldUrl); } catch (_) {}
+      objectUrls.delete(id);
+    }
+    await runTransaction('readwrite', (store) => store.put(record));
+    return toTrack(record);
+  }
+
+  async function getBlobById(id) {
+    const key = String(id || '').replace(/^local-file:/, '');
+    if (!key) return null;
+    const record = await runTransaction('readonly', (store) => store.get(key));
+    if (!record || !(record.blob instanceof Blob)) return null;
+    return { blob: record.blob, name: record.name || 'track.m4a', title: record.title || '', artist: record.artist || '' };
+  }
+
+  VM.localMedia = { loadAll, importFiles, removeFile, saveBlobTrack, getBlobById };
 })();

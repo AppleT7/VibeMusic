@@ -18,7 +18,7 @@ test('PWA local audio is stored as blobs in IndexedDB and restored as object URL
   assert.match(localMedia, /blob: file/);
   assert.match(localMedia, /URL\.createObjectURL\(record\.blob\)/);
   assert.match(localMedia, /async function loadAll\(\)/);
-  assert.match(localMedia, /VM\.localMedia = \{ loadAll, importFiles, removeFile \}/);
+  assert.match(localMedia, /VM\.localMedia = \{ loadAll, importFiles, removeFile, saveBlobTrack, getBlobById \}/);
 });
 
 test('local audio storage does not call cloud APIs or upload audio bytes', () => {
@@ -58,7 +58,7 @@ test('PWA loads local media module before the player and caches it offline', () 
   const localScript = html.indexOf('./js/local-media.js');
   const playerScript = html.indexOf('./js/music.js');
   assert.ok(localScript > 0 && playerScript > localScript);
-  assert.match(serviceWorker, /vibemusic-pwa-v1\.3\.25/);
+  assert.match(serviceWorker, /vibemusic-pwa-v1\.3\.26/);
   assert.match(serviceWorker, /'\.\/js\/local-media\.js'/);
 });
 test('local audio IDs survive favorites and playlist snapshots without blob URLs', () => {

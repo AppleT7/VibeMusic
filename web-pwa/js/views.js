@@ -30,6 +30,12 @@
     return isCurrent(trackId) && VM.player.playing;
   }
 
+  function isSavedOffline(trackId) {
+    if (!trackId) return false;
+    const list = (VM.state && Array.isArray(VM.state.localAudioFiles)) ? VM.state.localAudioFiles : [];
+    return list.some((f) => f && f.sourceTrackId === trackId);
+  }
+
   function trackRow(t, opts) {
     const cur = isCurrent(t.id);
     const playing = isPlayingCurrent(t.id);
@@ -41,6 +47,10 @@
       : '';
     const downloadBtn = opts.downloadAction && t.canDownload === true && t.downloadUrl
       ? `<button class="icon-btn" type="button" data-action="${opts.downloadAction}" ${opts.downloadAttrs || ''} aria-label="Скачать">↓</button>`
+      : '';
+    const savedOffline = opts.offlineAction && isSavedOffline(t.id);
+    const offlineBtn = opts.offlineAction && !(opts.downloadAction && t.canDownload === true && t.downloadUrl)
+      ? `<button class="icon-btn ${savedOffline ? 'accent' : ''}" type="button" data-action="${opts.offlineAction}" ${opts.offlineAttrs || ''} aria-label="${savedOffline ? 'Сохранено офлайн' : 'Сохранить офлайн'}">${savedOffline ? '✓' : '↓'}</button>`
       : '';
     return `<div class="track-row ${cur ? 'playing' : ''}">
       ${opts.rank != null ? `<div class="track-rank">${opts.rank}</div>` : ''}
@@ -54,6 +64,7 @@
         ${shareBtn}
         ${sourceBtn}
         ${downloadBtn}
+        ${offlineBtn}
         <button class="play-mini" type="button" data-action="${opts.playAction}" ${opts.playAttrs || ''} aria-label="${cur && playing ? 'Пауза' : 'Слушать'}">
           ${cur && playing ? icon('pause') : icon('play')}
         </button>
@@ -300,6 +311,7 @@
       rank: t.rank || (i + 1), playAction: 'play-chart', playAttrs: `data-index="${i}"`,
       shareAction: 'share-chart', shareAttrs: `data-index="${i}"`,
       sourceAction: 'open-chart-source', sourceAttrs: `data-index="${i}"`,
+      offlineAction: 'save-offline-chart', offlineAttrs: `data-index="${i}"`,
       sub: t.source + (t.sourceCount > 1 ? ' • ' + t.sourceCount + ' источника' : '') + (t.isPreview ? ' • превью 30 сек' : ''),
     })).join('');
     return `
@@ -346,6 +358,7 @@
       shareAction: 'share-search', shareAttrs: `data-index="${i}"`,
       sourceAction: 'open-search-source', sourceAttrs: `data-index="${i}"`,
       downloadAction: 'download-search', downloadAttrs: `data-index="${i}"`,
+      offlineAction: 'save-offline-search', offlineAttrs: `data-index="${i}"`,
       sub: t.source + (t.album ? ' • ' + t.album : '') + (t.isPreview ? ' • превью' : ''),
     })).join('');
     const issues = (s.providers || []).filter((p) => p.error);
@@ -419,6 +432,7 @@
         ${t.description ? `<p class="note" style="color:color-mix(in srgb, var(--text) 82%, transparent)">${esc(t.description)}</p>` : ''}
         <div class="row wrap" style="gap:6px">
           ${t.socialLink ? `<button class="btn small" type="button" data-action="open-link" data-url="${esc(t.socialLink)}">${icon('link')} Соцсеть автора</button>` : ''}
+          <button class="btn small" type="button" data-action="save-offline-community" data-id="${esc(t.id)}">${isSavedOffline(trackId) ? '✓ Офлайн' : '↓ Офлайн'}</button>
           <button class="btn small" type="button" data-action="share-community" data-id="${esc(t.id)}">${icon('share')} Поделиться</button>
           ${logged && !mine ? `<button class="btn small danger" type="button" data-action="report-community" data-id="${esc(t.id)}">${icon('info')} Пожаловаться</button>` : ''}
           <span class="tiny muted" style="margin-left:auto">▶ ${esc(t.plays)} • ♥ ${esc(t.likes)}</span>
@@ -1028,6 +1042,8 @@
           <div class="volume-wrap">${icon('volume')}<input type="range" min="0" max="1" step="0.01" value="${p.volume}" data-player-volume aria-label="Громкость"></div>
           <div class="row wrap" style="gap:6px">
             <button class="btn small" type="button" data-action="player-favorite">${icon('heart')} ${fav ? 'В избранном' : 'В избранное'}</button>
+            <button class="btn small ${isSavedOffline(cur.id) ? 'primary' : ''}" type="button" data-action="player-save-offline">${isSavedOffline(cur.id) ? '✓ Офлайн' : '↓ Сохранить офлайн'}</button>
+            <button class="btn small" type="button" data-action="player-download-file">↓ Скачать файл</button>
             <button class="btn small" type="button" data-action="player-speed">${esc(String(p.speed))}×</button>
             <button class="btn small" type="button" data-action="player-timer">${VM.state.sleepMinutes === -1 ? 'До конца' : (VM.state.sleepMinutes ? 'Сон ' + VM.state.sleepMinutes + 'м' : 'Таймер сна')}</button>
             <button class="btn small" type="button" data-action="player-lyrics">${p.lyricsOpen ? 'Скрыть текст' : 'Текст песни'}</button>
@@ -1044,7 +1060,7 @@
           ${p.lyricsError ? `<p class="note error-text">${esc(p.lyricsError)}</p>` : ''}
           ${p.lyricsText ? `<pre class="lyrics-text">${esc(p.lyricsText)}</pre>` : ''}
         </section>` : ''}
-        <p class="note" style="text-align:center;margin-top:12px">${cur.isPreview ? 'Демо-превью 30 секунд из iTunes. Полные треки — в «Общем чарте VibeMusic».' : 'Полный трек из общего чарта VibeMusic'} • В очереди: ${p.queue.length} • Media Session активен</p>
+        <p class="note" style="text-align:center;margin-top:12px">${cur.isPreview ? 'Превью 30 сек' : 'Полный трек'} • В очереди: ${p.queue.length}</p>
       </div>
     </div>`;
   }
@@ -1092,8 +1108,11 @@
     return `<div class="player-overlay hud-mode ${p.playing ? 'is-playing' : ''}">
       <div class="hud-top">
         <button class="icon-btn" type="button" data-action="close-player" aria-label="Свернуть">${icon('arrowleft')}</button>
-        <span class="tiny muted" style="font-weight:800;letter-spacing:.09em;text-transform:uppercase">Своя компоновка • ${esc(cur.title)}</span>
-        <span class="badge">Своя компоновка</span>
+        <span class="tiny muted" style="font-weight:800;letter-spacing:.09em;text-transform:uppercase">${esc(cur.title)}</span>
+        <div class="row" style="gap:6px">
+          <button class="icon-btn" type="button" data-action="player-save-offline" aria-label="Сохранить офлайн">${isSavedOffline(cur.id) ? '✓' : '↓'}</button>
+          <button class="icon-btn" type="button" data-action="player-download-file" aria-label="Скачать файл">⤓</button>
+        </div>
       </div>
       <div class="hud-layer">${pieces.join('')}</div>
       ${p.eqOpen ? equalizerPanel(p) : ''}

@@ -525,6 +525,34 @@
     render();
   }
 
+  const activeOfflineSaves = new Set();
+  async function saveTrackToOffline(track, alsoDownloadFile = false) {
+    if (!track) { VM.toast('Трек не выбран', true); return; }
+    const key = track.id || (track.title + '|' + track.artist);
+    if (activeOfflineSaves.has(key)) {
+      VM.toast('Трек уже сохраняется…');
+      return;
+    }
+    activeOfflineSaves.add(key);
+    VM.toast(alsoDownloadFile ? 'Подготавливаем файл…' : 'Сохраняем полный трек офлайн…');
+    try {
+      const res = await VM.downloadTrackBlob(track);
+      await VM.localMedia.saveBlobTrack(track, res.blob, res.ext);
+      state.localAudioFiles = await VM.localMedia.loadAll();
+      if (alsoDownloadFile && typeof VM.triggerBrowserDownload === 'function') {
+        VM.triggerBrowserDownload(res.blob, res.filename);
+        VM.toast('Скачано и сохранено офлайн: ' + (track.title || 'трек'));
+      } else {
+        VM.toast('Сохранено офлайн: ' + (track.title || 'трек'));
+      }
+      render();
+    } catch (err) {
+      VM.toast('Не удалось сохранить: ' + (err && err.message ? err.message : 'ошибка загрузки'), true);
+    } finally {
+      activeOfflineSaves.delete(key);
+    }
+  }
+
   function cycleSleepTimer() {
     // Tap cycle: off → 15 → 30 → 60 → stop at end of current track → off.
     const seq = [0, 15, 30, 60, -1];
@@ -722,6 +750,36 @@
           break;
         }
         VM.openLink(item.downloadUrl);
+        break;
+      }
+      case 'save-offline-search': {
+        const item = state.search.items[parseInt(el.dataset.index || '0', 10)];
+        await saveTrackToOffline(item, false);
+        break;
+      }
+      case 'save-offline-chart': {
+        const item = state.charts.items[parseInt(el.dataset.index || '0', 10)];
+        await saveTrackToOffline(item, false);
+        break;
+      }
+      case 'save-offline-community': {
+        const found = findCommunity(el.dataset.id);
+        if (found) await saveTrackToOffline(VM.normalizeCommunityTrack(found), false);
+        break;
+      }
+      case 'player-save-offline':
+        await saveTrackToOffline(VM.player.current, false);
+        break;
+      case 'player-download-file':
+        await saveTrackToOffline(VM.player.current, true);
+        break;
+      case 'export-local-file': {
+        const fileId = el.dataset.localFileId || '';
+        const item = fileId && VM.localMedia && VM.localMedia.getBlobById
+          ? await VM.localMedia.getBlobById(fileId) : null;
+        if (!item) { VM.toast('Файл не найден', true); break; }
+        VM.triggerBrowserDownload(item.blob, item.name);
+        VM.toast('Файл скачан: ' + item.name);
         break;
       }
       case 'open-chart-source': {
