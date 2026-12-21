@@ -81,6 +81,9 @@ import androidx.compose.ui.unit.sp
 import com.vibemusic.app.data.local.AiTrackDetector
 import com.vibemusic.app.data.local.TrackEntity
 import com.vibemusic.app.data.prefs.AppPreferences
+import com.vibemusic.app.data.prefs.LayoutHeaderStyle
+import com.vibemusic.app.data.prefs.isSectionVisible
+import com.vibemusic.app.data.prefs.rememberScreenLayoutConfig
 import com.vibemusic.app.data.remote.DiscoveryCategory
 import com.vibemusic.app.data.remote.OnlineTrackResult
 import com.vibemusic.app.ui.components.AiTrackBadge
@@ -158,6 +161,7 @@ fun SearchScreen(
     var searchOnlineMode by remember { mutableStateOf(true) }
     var localQuery by remember { mutableStateOf("") }
     val keyboard = LocalSoftwareKeyboardController.current
+    val layoutConfig = rememberScreenLayoutConfig()
 
     val voiceLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -176,9 +180,14 @@ fun SearchScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             Text(
                 text = "Поиск",
-                style = MaterialTheme.typography.displaySmall,
+                style = when (layoutConfig.headerStyle) {
+                    LayoutHeaderStyle.LARGE -> MaterialTheme.typography.displaySmall
+                    LayoutHeaderStyle.COMPACT -> MaterialTheme.typography.titleLarge
+                    LayoutHeaderStyle.CENTERED -> MaterialTheme.typography.headlineSmall
+                    LayoutHeaderStyle.MINIMAL -> MaterialTheme.typography.titleMedium
+                },
                 color = SpotifyTextPrimary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = if (layoutConfig.density == com.vibemusic.app.data.prefs.LayoutDensity.COMPACT) 8.dp else 14.dp)
             )
 
             VibePillSelector(
@@ -409,7 +418,7 @@ fun SearchScreen(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 165.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        if (searchHistory.isNotEmpty()) {
+                        if (layoutConfig.isSectionVisible("history") && searchHistory.isNotEmpty()) {
                             item {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -448,7 +457,7 @@ fun SearchScreen(
                             }
                         }
 
-                        item {
+                        if (layoutConfig.isSectionVisible("trending")) item {
                             Text(
                                 text = "Обзор по жанрам и настроению",
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
@@ -456,7 +465,7 @@ fun SearchScreen(
                             )
                         }
 
-                        items(DISCOVERY_TILES.chunked(2)) { pair ->
+                        if (layoutConfig.isSectionVisible("categories")) items(DISCOVERY_TILES.chunked(2)) { pair ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -505,7 +514,7 @@ fun SearchScreen(
                         val visibleOnline = if (hideAiTracks) {
                             onlineResults.filterNot { AiTrackDetector.isAiTrack(it.title, it.artist, it.album) }
                         } else onlineResults
-                        items(visibleOnline, key = { it.videoId }) { item ->
+                        if (layoutConfig.isSectionVisible("results")) items(visibleOnline, key = { it.videoId }) { item ->
                             val isDownloaded = downloadedRemoteIds.contains(item.videoId)
                             val progress = downloadProgress[item.videoId]
 
@@ -539,7 +548,7 @@ fun SearchScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 165.dp)
                 ) {
-                    itemsIndexed(filtered, key = { _, t -> t.id }) { index, track ->
+                    if (layoutConfig.isSectionVisible("results")) itemsIndexed(filtered, key = { _, t -> t.id }) { index, track ->
                         TrackRow(
                             track = track,
                             isPlaying = track.uri == currentPlayingUri && isPlaybackPlaying,
