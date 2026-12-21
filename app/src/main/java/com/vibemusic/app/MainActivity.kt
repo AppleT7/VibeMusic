@@ -492,6 +492,7 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
     val sleepTimerState by vm.sleepTimerState.collectAsState()
     val equalizerState by vm.equalizerState.collectAsState()
     val prefsState by vm.preferencesState.collectAsState()
+    val homeLayoutConfig by vm.homeLayoutConfig.collectAsState()
     val isOnline by vm.isOnline.collectAsState()
     val isScanning by vm.isScanning.collectAsState()
     val onlineQuery by vm.onlineQuery.collectAsState()
@@ -1034,6 +1035,9 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                 onShowPlayerLyricsPillChange = { vm.setShowPlayerLyricsPill(it) },
                                 onKeepScreenOnChange = { vm.setKeepScreenOnLyricsVideo(it) },
                                 onHomeSectionVisibleChange = { sec, vis -> vm.setHomeSectionVisible(sec, vis) },
+                                homeLayout = homeLayoutConfig,
+                                onHomeLayoutChange = { vm.setHomeLayoutConfig(it) },
+                                onResetHomeLayout = { vm.resetHomeLayoutToPreset() },
                                 onMeshGradientChange = { vm.setMeshGradientBg(it) },
                                 onMaterialYouChange = { vm.setMaterialYouDynamic(it) },
                                 onHapticsChange = { vm.setHapticsEnabled(it) },
@@ -1412,6 +1416,7 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                         else -> {
                             HomeScreen(
                                 prefs = prefsState,
+                                homeLayout = homeLayoutConfig,
                                 isOnline = isOnline,
                                 allTracks = allTracks,
                                 recentTracks = recentTracks,

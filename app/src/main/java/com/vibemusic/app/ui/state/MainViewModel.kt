@@ -28,6 +28,9 @@ import com.vibemusic.app.data.prefs.AppBgPreset
 import com.vibemusic.app.data.prefs.AppFontStyle
 import com.vibemusic.app.data.prefs.AppPreferences
 import com.vibemusic.app.data.prefs.AppStylePreset
+import com.vibemusic.app.data.prefs.HomeLayoutConfig
+import com.vibemusic.app.data.prefs.HomeLayoutStore
+import com.vibemusic.app.data.prefs.HomeSectionId
 import com.vibemusic.app.data.prefs.HudElementLayout
 import com.vibemusic.app.data.prefs.LauncherIconStyle
 import com.vibemusic.app.data.prefs.LogoShape
@@ -493,6 +496,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         VisualizerStudioStore.ensureLoaded(getApplication(), prefs.state.value.visualizerStyle)
+        HomeLayoutStore.ensureLoaded(getApplication(), prefs.state.value.stylePreset)
         viewModelScope.launch {
             VisualizerStudioStore.config.collect {
                 bindVisualizer(playerController.uiState.value)
@@ -1501,7 +1505,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setSeekbarStyle(style: SeekbarStyle) = prefs.setSeekbarStyle(style)
     fun setShowPlayerLyricsPill(enabled: Boolean) = prefs.setShowPlayerLyricsPill(enabled)
     fun setKeepScreenOnLyricsVideo(enabled: Boolean) = prefs.setKeepScreenOnLyricsVideo(enabled)
-    fun setHomeSectionVisible(section: String, visible: Boolean) = prefs.setHomeSectionVisible(section, visible)
+    val homeLayoutConfig: StateFlow<HomeLayoutConfig> = HomeLayoutStore.config
+
+    fun setHomeSectionVisible(section: String, visible: Boolean) {
+        prefs.setHomeSectionVisible(section, visible)
+        val sectionId = HomeSectionId.entries.firstOrNull { it.legacyKey == section }
+        if (sectionId != null) {
+            HomeLayoutStore.update(getApplication(), HomeLayoutStore.config.value.withSectionVisible(sectionId, visible))
+        }
+    }
+
+    fun setHomeLayoutConfig(config: HomeLayoutConfig) {
+        val norm = config.normalized()
+        HomeLayoutStore.update(getApplication(), norm)
+        HomeSectionId.entries.forEach { id ->
+            id.legacyKey?.let { key ->
+                prefs.setHomeSectionVisible(key, norm.isVisible(id))
+            }
+        }
+    }
+
+    fun resetHomeLayoutToPreset() {
+        val preset = prefs.state.value.stylePreset
+        HomeLayoutStore.applyPreset(getApplication(), preset)
+        listOf("wave", "mixes", "recent", "charts").forEach { key ->
+            prefs.setHomeSectionVisible(key, true)
+        }
+        _messages.tryEmit("Раскладка сброшена к стилю «${preset.label}»")
+    }
     fun setMeshGradientBg(enabled: Boolean) = prefs.setMeshGradientBg(enabled)
     fun setMaterialYouDynamic(enabled: Boolean) = prefs.setMaterialYouDynamic(enabled)
     fun setHapticsEnabled(enabled: Boolean) = prefs.setHapticsEnabled(enabled)
@@ -1525,12 +1556,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun applyStylePreset(preset: AppStylePreset) {
         prefs.applyStylePreset(preset)
-        if (preset == AppStylePreset.SOUNDCLOUD) {
-            val scVis = com.vibemusic.app.ui.components.VisualizerStudioPresets.builtIns
-                .firstOrNull { it.id == "bi_soundcloud" }?.config
-            if (scVis != null) {
-                com.vibemusic.app.ui.components.VisualizerStudioStore.updateConfig(getApplication(), scVis)
-            }
+        HomeLayoutStore.applyPreset(getApplication(), preset)
+        listOf("wave", "mixes", "recent", "charts").forEach { key ->
+            prefs.setHomeSectionVisible(key, true)
+        }
+        val visId = when (preset) {
+            AppStylePreset.VIBEMUSIC -> "bi_vibemusic"
+            AppStylePreset.SPOTIFY -> "bi_spotify"
+            AppStylePreset.SOUNDCLOUD -> "bi_soundcloud"
+            AppStylePreset.YANDEX -> "bi_yandex"
+            AppStylePreset.APPLE -> "bi_apple"
+            AppStylePreset.DEEZER -> "bi_deezer"
+        }
+        val matchedVis = com.vibemusic.app.ui.components.VisualizerStudioPresets.builtIns
+            .firstOrNull { it.id == visId }?.config
+        if (matchedVis != null) {
+            com.vibemusic.app.ui.components.VisualizerStudioStore.updateConfig(getApplication(), matchedVis)
         }
         _messages.tryEmit("Применена стилистика «${preset.label}»")
     }
@@ -1542,6 +1583,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun saveUserThemePreset(name: String) {
         runCatching { prefs.saveUserThemePreset(name) }
             .onSuccess {
+                HomeLayoutStore.saveForUserPreset(getApplication(), it.id, HomeLayoutStore.config.value)
                 _savedUserThemePresets.value = prefs.getSavedUserThemePresets()
                 _messages.tryEmit("Пресет «${it.name}» сохранён")
             }
@@ -1550,6 +1592,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun applyUserThemePreset(preset: com.vibemusic.app.data.prefs.SavedUserThemePreset) {
         prefs.applySavedUserThemeSnapshot(preset.snapshot)
+        val savedHome = HomeLayoutStore.loadForUserPreset(getApplication(), preset.id)
+        if (savedHome != null) {
+            setHomeLayoutConfig(savedHome)
+        } else {
+            val base = com.vibemusic.app.data.prefs.HomeLayoutPresets.forStylePreset(preset.snapshot.stylePreset)
+                .withSectionVisible(HomeSectionId.WAVE, preset.snapshot.homeShowWave)
+                .withSectionVisible(HomeSectionId.MIXES, preset.snapshot.homeShowMixes)
+                .withSectionVisible(HomeSectionId.RECENT, preset.snapshot.homeShowRecent)
+                .withSectionVisible(HomeSectionId.CHARTS, preset.snapshot.homeShowCharts)
+            HomeLayoutStore.update(getApplication(), base)
+        }
         _messages.tryEmit("Применён пресет «${preset.name}»")
     }
 
@@ -1563,13 +1616,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun duplicateUserThemePreset(id: String) {
         runCatching { prefs.duplicateUserThemePreset(id) }
-            .onSuccess {
+            .onSuccess { dup ->
+                if (dup != null) {
+                    val srcLayout = HomeLayoutStore.loadForUserPreset(getApplication(), id)
+                        ?: HomeLayoutStore.config.value
+                    HomeLayoutStore.saveForUserPreset(getApplication(), dup.id, srcLayout)
+                }
                 _savedUserThemePresets.value = prefs.getSavedUserThemePresets()
             }
     }
 
     fun deleteUserThemePreset(id: String) {
         if (prefs.deleteUserThemePreset(id)) {
+            HomeLayoutStore.deleteForUserPreset(getApplication(), id)
             _savedUserThemePresets.value = prefs.getSavedUserThemePresets()
         }
     }
@@ -1966,7 +2025,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .onFailure { _messages.tryEmit("Ошибка экспорта плейлиста") }
         }
     }
-    fun resetTheme() = prefs.resetTheme()
+    fun resetTheme() {
+        prefs.resetTheme()
+        HomeLayoutStore.applyPreset(getApplication(), AppStylePreset.VIBEMUSIC)
+    }
 
     fun importCustomLogo(uri: Uri) {
         viewModelScope.launch {

@@ -89,7 +89,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -108,6 +110,13 @@ import com.vibemusic.app.data.local.TrackEntity
 import com.vibemusic.app.data.local.TrackMetadataCleaner
 import com.vibemusic.app.data.prefs.AppPreferences
 import com.vibemusic.app.data.prefs.AppStylePreset
+import com.vibemusic.app.data.prefs.HomeCardsStyle
+import com.vibemusic.app.data.prefs.HomeHeaderStyle
+import com.vibemusic.app.data.prefs.HomeLayoutConfig
+import com.vibemusic.app.data.prefs.HomeLayoutPresets
+import com.vibemusic.app.data.prefs.HomeSectionId
+import com.vibemusic.app.data.prefs.HomeShortcutsStyle
+import com.vibemusic.app.data.prefs.HomeWaveStyle
 import com.vibemusic.app.data.prefs.LogoShape
 import com.vibemusic.app.data.prefs.UserPreferencesState
 import com.vibemusic.app.data.prefs.WaveCharacter
@@ -166,6 +175,7 @@ private enum class ChartCategoryFilter(val label: String) {
 @Composable
 fun HomeScreen(
     prefs: UserPreferencesState,
+    homeLayout: HomeLayoutConfig = HomeLayoutPresets.forStylePreset(prefs.stylePreset),
     isOnline: Boolean,
     allTracks: List<TrackEntity>,
     recentTracks: List<TrackEntity>,
@@ -300,6 +310,11 @@ fun HomeScreen(
                 (prefs.hideAiTracks && AiTrackDetector.isAiTrack(item.title, item.artist, item.album))
         }
     }
+    val normalizedHomeLayout = remember(homeLayout) { homeLayout.normalized() }
+    var showWaveCustomize by remember { mutableStateOf(false) }
+    var showWaveStats by remember { mutableStateOf(false) }
+    var spotifyFilterTab by remember { mutableIntStateOf(0) }
+    var scFilterTab by remember { mutableIntStateOf(0) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         VibeAmbientBackdrop(accentColor = ambientAccent)
@@ -308,680 +323,296 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 165.dp)
         ) {
-            // Header (adapts per AppStylePreset)
-            item {
-                val isApple = prefs.stylePreset == AppStylePreset.APPLE
-                val isSpotify = prefs.stylePreset == AppStylePreset.SPOTIFY
-                val isSoundCloud = prefs.stylePreset == AppStylePreset.SOUNDCLOUD
-                Column {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = if (isApple) 18.dp else 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            // Header driven by HomeLayoutConfig.headerStyle
+            item(key = "home_header") {
+                val logoShape = when (prefs.customLogoShape) {
+                    LogoShape.CIRCLE -> CircleShape
+                    LogoShape.ROUNDED -> RoundedCornerShape(12.dp)
+                    LogoShape.SQUARE -> RoundedCornerShape(0.dp)
+                }
+                when (normalizedHomeLayout.headerStyle) {
+                    HomeHeaderStyle.SPOTIFY_PILLS -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             if (!prefs.customLogoUri.isNullOrBlank()) {
-                                val logoShape = when (prefs.customLogoShape) {
-                                    LogoShape.CIRCLE -> CircleShape
-                                    LogoShape.ROUNDED -> RoundedCornerShape(12.dp)
-                                    LogoShape.SQUARE -> RoundedCornerShape(0.dp)
-                                }
                                 Box(
                                     modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(logoShape)
-                                        .border(prefs.customLogoBorderWidthDp.dp, SpotifyGreen, logoShape)
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .border(1.5.dp, SpotifyGreen, CircleShape)
+                                        .clickable(onClick = onOpenSettings)
                                 ) {
                                     AsyncImage(
                                         model = prefs.customLogoUri,
-                                        contentDescription = "Логотип",
+                                        contentDescription = "Профиль",
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
-                                Spacer(Modifier.width(12.dp))
+                            } else {
+                                VibeCircleGlassButton(onClick = onOpenSettings, size = 34.dp, tint = SpotifyGreen.copy(alpha = 0.2f)) {
+                                    Text("V", color = SpotifyGreen, fontWeight = FontWeight.Black, fontSize = 15.sp)
+                                }
                             }
-                            Column {
-                                Text(
-                                    text = if (isApple) "Слушать сейчас" else greeting,
-                                    style = if (isApple) {
-                                        MaterialTheme.typography.displayMedium.copy(fontSize = 24.sp, fontWeight = FontWeight.Black)
-                                    } else {
-                                        MaterialTheme.typography.displaySmall
-                                    },
-                                    color = SpotifyTextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(Modifier.height(3.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                listOf("Все", "Музыка", "Волна", "Офлайн").forEachIndexed { idx, lbl ->
+                                    val active = spotifyFilterTab == idx
                                     Box(
                                         modifier = Modifier
-                                            .size(7.dp)
-                                            .clip(CircleShape)
-                                            .background(if (isOnline) SpotifyGreen else SpotifyTextSecondary)
-                                    )
-                                    Text(
-                                        text = if (isOnline) "Онлайн • ${allTracks.size} треков" else "Офлайн • ${allTracks.size} треков",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (isOnline) SpotifyGreen else SpotifyTextSecondary
-                                    )
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .background(if (active) SpotifyGreen else Color(0xFF282828))
+                                            .clickable {
+                                                spotifyFilterTab = idx
+                                                when (idx) {
+                                                    2 -> onPlayMyWave()
+                                                    3 -> onOpenDownloaded()
+                                                }
+                                            }
+                                            .padding(horizontal = 13.dp, vertical = 7.dp)
+                                    ) {
+                                        Text(
+                                            text = lbl,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = if (active) Color.Black else SpotifyTextPrimary,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
                                 }
                             }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            VibeCircleGlassButton(onClick = onOpenStats) {
-                                Icon(Icons.Default.BarChart, contentDescription = "Статистика", tint = SpotifyGreen, modifier = Modifier.size(20.dp))
-                            }
-                            VibeCircleGlassButton(onClick = onOpenSettings) {
-                                Icon(Icons.Default.Settings, contentDescription = "Настройки", tint = SpotifyTextPrimary, modifier = Modifier.size(20.dp))
+                            VibeCircleGlassButton(onClick = onOpenStats, size = 34.dp) {
+                                Icon(Icons.Default.BarChart, contentDescription = "Статистика", tint = SpotifyGreen, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
-
-                    if (isSoundCloud) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .padding(bottom = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                    HomeHeaderStyle.APPLE_EDITORIAL -> {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Слушать сейчас",
+                                    style = MaterialTheme.typography.displayMedium.copy(fontSize = 28.sp, fontWeight = FontWeight.Black),
+                                    color = SpotifyTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    VibeCircleGlassButton(onClick = onOpenStats, size = 36.dp) {
+                                        Icon(Icons.Default.BarChart, contentDescription = "Статистика", tint = SpotifyGreen, modifier = Modifier.size(18.dp))
+                                    }
+                                    VibeCircleGlassButton(onClick = onOpenSettings, size = 36.dp) {
+                                        Icon(Icons.Default.Settings, contentDescription = "Настройки", tint = SpotifyTextPrimary, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFFFF5500))
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .padding(bottom = 12.dp)
+                                    .height(0.6.dp)
+                                    .background(Color.White.copy(alpha = 0.16f))
+                            )
+                        }
+                    }
+                    HomeHeaderStyle.SOUNDCLOUD_TABS -> {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Лента", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Главная",
+                                        style = MaterialTheme.typography.displaySmall.copy(fontSize = 26.sp, fontWeight = FontWeight.Black),
+                                        color = SpotifyTextPrimary
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isOnline) Color(0xFFFF5500) else SpotifyTextSecondary)
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    VibeCircleGlassButton(onClick = onOpenStats, size = 36.dp) {
+                                        Icon(Icons.Default.BarChart, contentDescription = "Статистика", tint = Color(0xFFFF5500), modifier = Modifier.size(18.dp))
+                                    }
+                                    VibeCircleGlassButton(onClick = onOpenSettings, size = 36.dp) {
+                                        Icon(Icons.Default.Settings, contentDescription = "Настройки", tint = SpotifyTextPrimary, modifier = Modifier.size(18.dp))
+                                    }
+                                }
                             }
-                            listOf("Волна" to onPlayMyWave, "Любимые" to onOpenFavorites, "Офлайн" to onOpenDownloaded).forEach { (lbl, action) ->
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0xFF222222))
-                                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(6.dp))
-                                        .clickable { action() }
-                                        .padding(horizontal = 12.dp, vertical = 5.dp)
-                                ) {
-                                    Text(lbl, color = SpotifyTextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp)
+                                    .padding(bottom = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf("Лента", "В тренде", "Волна", "Офлайн").forEachIndexed { idx, lbl ->
+                                    val active = scFilterTab == idx
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (active) Color(0xFFFF5500) else Color(0xFF1F1F1F))
+                                            .border(1.dp, if (active) Color(0xFFFF5500) else Color.White.copy(alpha = 0.08f), RoundedCornerShape(6.dp))
+                                            .clickable {
+                                                scFilterTab = idx
+                                                when (idx) {
+                                                    2 -> onPlayMyWave()
+                                                    3 -> onOpenDownloaded()
+                                                }
+                                            }
+                                            .padding(horizontal = 13.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = lbl,
+                                            color = if (active) Color.White else SpotifyTextPrimary,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-
-                    if (isApple) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .padding(bottom = 10.dp)
-                                .height(0.6.dp)
-                                .background(Color.White.copy(alpha = 0.14f))
-                        )
-                    }
-
-                    if (isSpotify) {
-                        var spotifyTab by remember { mutableIntStateOf(0) }
+                    HomeHeaderStyle.YANDEX_MINIMAL, HomeHeaderStyle.MINIMAL -> {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .padding(bottom = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            listOf("Все", "Моя волна", "Любимые", "Офлайн").forEachIndexed { idx, lbl ->
-                                val active = spotifyTab == idx
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(if (active) SpotifyGreen else Color(0xFF282828))
-                                        .clickable {
-                                            spotifyTab = idx
-                                            when (idx) {
-                                                1 -> onPlayMyWave()
-                                                2 -> onOpenFavorites()
-                                                3 -> onOpenDownloaded()
-                                            }
-                                        }
-                                        .padding(horizontal = 14.dp, vertical = 7.dp)
-                                ) {
-                                    Text(
-                                        text = lbl,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = if (active) Color.Black else SpotifyTextPrimary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Spotify Signature 2x3 Compact Grid above Wave/Mixes
-            if (prefs.stylePreset == AppStylePreset.SPOTIFY && allTracks.isNotEmpty()) {
-                item {
-                    val spotifyGridTracks = remember(recentTracks, allTracks) {
-                        (recentTracks + allTracks).distinctBy { it.id }.take(6)
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .padding(bottom = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        spotifyGridTracks.chunked(2).forEach { pair ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                pair.forEach { tr ->
-                                    val isCurrent = tr.uri == currentPlayingUri && currentPlayingUri != null
-                                    Row(
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!prefs.customLogoUri.isNullOrBlank()) {
+                                    Box(
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .height(54.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(if (isCurrent) SpotifyGreen.copy(alpha = 0.22f) else Color(0xFF282828))
-                                            .clickable { onPlayTracks(spotifyGridTracks, spotifyGridTracks.indexOf(tr)) },
-                                        verticalAlignment = Alignment.CenterVertically
+                                            .size(32.dp)
+                                            .clip(logoShape)
+                                            .border(prefs.customLogoBorderWidthDp.dp, SpotifyGreen, logoShape)
                                     ) {
-                                        ArtworkImage(
-                                            artworkUri = tr.artworkUri,
-                                            contentDescription = tr.title,
-                                            size = 54.dp,
-                                            cornerRadius = 0.dp
+                                        AsyncImage(
+                                            model = prefs.customLogoUri,
+                                            contentDescription = "Логотип",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
                                         )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = tr.title,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
-                                            color = if (isCurrent) SpotifyGreen else SpotifyTextPrimary,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        if (isCurrent) {
-                                            PlayingEqualizerIndicator(isPlaying = isPlaybackPlaying, color = SpotifyGreen)
-                                            Spacer(Modifier.width(6.dp))
-                                        }
                                     }
                                 }
-                                if (pair.size == 1) {
-                                    Spacer(Modifier.weight(1f))
+                                Text(
+                                    text = "Главная",
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = SpotifyTextPrimary
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isOnline) SpotifyGreen else SpotifyTextSecondary)
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                VibeCircleGlassButton(onClick = onOpenStats, size = 34.dp) {
+                                    Icon(Icons.Default.BarChart, contentDescription = "Статистика", tint = SpotifyGreen, modifier = Modifier.size(18.dp))
+                                }
+                                VibeCircleGlassButton(onClick = onOpenSettings, size = 34.dp) {
+                                    Icon(Icons.Default.Settings, contentDescription = "Настройки", tint = SpotifyTextPrimary, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
                     }
-                }
-            }
-
-            // "Моя волна" Hero Stage (adapts to YANDEX centerpiece / DEEZER Flow / SPOTIFY compact / APPLE / VIBEMUSIC)
-            if (prefs.homeShowWave) {
-            item {
-                var showWaveCustomize by remember { mutableStateOf(false) }
-                var showWaveStats by remember { mutableStateOf(false) }
-                val auroraTransition = rememberInfiniteTransition(label = "aurora")
-                val rawDrift by auroraTransition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 1f,
-                    animationSpec = infiniteRepeatable(tween(7500, easing = LinearEasing), RepeatMode.Reverse),
-                    label = "drift"
-                )
-                val drift = if (currentPlayingUri != null && !isPlaybackPlaying) 0.5f else rawDrift
-
-                val isYandexShell = prefs.stylePreset == AppStylePreset.YANDEX
-                val isDeezerShell = prefs.stylePreset == AppStylePreset.DEEZER
-                val isSoundCloudShell = prefs.stylePreset == AppStylePreset.SOUNDCLOUD
-                val heroShape = RoundedCornerShape(if (isSoundCloudShell) 10.dp else if (isYandexShell) 28.dp else 24.dp)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .shadow(18.dp, heroShape)
-                        .clip(heroShape)
-                        .background(
-                            when {
-                                isSoundCloudShell -> Color(0xFF19120D)
-                                isYandexShell -> Color(0xFF1A140B)
-                                isDeezerShell -> Color(0xFF160B24)
-                                else -> Color(0xFF101916)
-                            }
-                        )
-                        .border(1.dp, Color.White.copy(alpha = 0.14f), heroShape)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onPlayMyWave)
-                    ) {
-                        Canvas(modifier = Modifier.matchParentSize()) {
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    listOf(SpotifyGreen.copy(alpha = if (isYandexShell) 0.65f else 0.55f), Color.Transparent),
-                                    center = Offset(size.width * (0.18f + 0.28f * drift), size.height * 0.35f),
-                                    radius = size.width * 0.68f
-                                ),
-                                radius = size.width * 0.68f,
-                                center = Offset(size.width * (0.18f + 0.28f * drift), size.height * 0.35f)
-                            )
-                            val secondOrbColor = when {
-                                isYandexShell -> Color(0xFFFF6D00)
-                                isDeezerShell -> Color(0xFFEC4899)
-                                else -> Color(0xFF0EA5E9)
-                            }
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    listOf(secondOrbColor.copy(alpha = 0.42f), Color.Transparent),
-                                    center = Offset(size.width * (0.85f - 0.25f * drift), size.height * 0.8f),
-                                    radius = size.width * 0.55f
-                                ),
-                                radius = size.width * 0.55f,
-                                center = Offset(size.width * (0.85f - 0.25f * drift), size.height * 0.8f)
-                            )
-                        }
-
-                        if (isYandexShell) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 22.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = "МОЯ ВОЛНА • ЯНДЕКС-СТИЛЬ",
-                                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold),
-                                    color = SpotifyGreen
-                                )
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = "Моя волна",
-                                    style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Black),
-                                    color = Color.White
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = if (waveSeedTracks.isNotEmpty()) {
-                                        "По трекам: " + waveSeedTracks.joinToString(", ") { it.title }
-                                    } else {
-                                        "${prefs.waveMood.label} • ${prefs.waveCharacter.label} • ${prefs.waveLanguage.label}"
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White.copy(alpha = 0.8f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(Modifier.height(16.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .size(68.dp)
-                                        .vibePressScale()
-                                        .clip(CircleShape)
-                                        .background(SpotifyGreen),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.PlayArrow,
-                                        contentDescription = "Запустить волну",
-                                        tint = Color.Black,
-                                        modifier = Modifier.size(38.dp)
-                                    )
-                                }
-                                Spacer(Modifier.height(14.dp))
-                                Row(
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    VibeCircleGlassButton(onClick = { showWaveStats = true }, size = 36.dp, tint = Color.Black.copy(alpha = 0.4f)) {
-                                        Icon(Icons.Default.Insights, contentDescription = "Статистика волны", tint = SpotifyGreen, modifier = Modifier.size(18.dp))
-                                    }
-                                    VibeCircleGlassButton(onClick = { showWaveCustomize = !showWaveCustomize }, size = 36.dp, tint = Color.Black.copy(alpha = 0.4f)) {
-                                        Icon(Icons.Default.Tune, contentDescription = "Настроить волну", tint = Color.White, modifier = Modifier.size(18.dp))
-                                    }
-                                    listOf(WaveMood.ENERGETIC, WaveMood.CALM, WaveMood.GYM).forEach { m ->
-                                        val active = prefs.waveMood == m
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(16.dp))
-                                                .background(if (active) SpotifyGreen else Color.Black.copy(alpha = 0.38f))
-                                                .clickable { onSelectWaveFilters(m, prefs.waveCharacter, prefs.waveLanguage) }
-                                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                        ) {
-                                            Text(m.label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (active) Color.Black else Color.White, maxLines = 1, softWrap = false)
-                                        }
-                                    }
-                                }
-                            }
-                        } else if (isDeezerShell) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 18.dp, vertical = 20.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(72.dp)
-                                        .clip(CircleShape)
-                                        .background(Brush.radialGradient(listOf(SpotifyGreen, Color(0xFFEC4899).copy(alpha = 0.7f))))
-                                        .border(3.dp, Color.White.copy(alpha = 0.35f), CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = "Запустить Flow", tint = Color.White, modifier = Modifier.size(36.dp))
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("FLOW • ПЕРСОНАЛЬНЫЙ МИКС", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp, fontWeight = FontWeight.ExtraBold), color = SpotifyGreen)
-                                    Text("Моя волна", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black), color = Color.White)
-                                    Text("${prefs.waveMood.label} • ${prefs.waveCharacter.label}", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.78f))
-                                }
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    VibeCircleGlassButton(onClick = { showWaveStats = true }, size = 34.dp, tint = Color.Black.copy(alpha = 0.35f)) {
-                                        Icon(Icons.Default.Insights, contentDescription = "Статистика волны", tint = SpotifyGreen, modifier = Modifier.size(17.dp))
-                                    }
-                                    VibeCircleGlassButton(onClick = { showWaveCustomize = !showWaveCustomize }, size = 34.dp, tint = Color.Black.copy(alpha = 0.35f)) {
-                                        Icon(Icons.Default.Tune, contentDescription = "Настроить волну", tint = Color.White, modifier = Modifier.size(17.dp))
-                                    }
-                                }
-                            }
-                        } else {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 18.dp, vertical = 18.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = "ПОТОК ПОД ВКУС",
-                                            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp, fontWeight = FontWeight.Bold),
-                                            color = SpotifyGreen
+                    HomeHeaderStyle.GREETING -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                if (!prefs.customLogoUri.isNullOrBlank()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(logoShape)
+                                            .border(prefs.customLogoBorderWidthDp.dp, SpotifyGreen, logoShape)
+                                    ) {
+                                        AsyncImage(
+                                            model = prefs.customLogoUri,
+                                            contentDescription = "Логотип",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
                                         )
                                     }
-                                    Spacer(Modifier.height(4.dp))
+                                    Spacer(Modifier.width(12.dp))
+                                }
+                                Column {
                                     Text(
-                                        text = "Моя волна",
-                                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = Color.White
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = if (waveSeedTracks.isNotEmpty()) {
-                                            "По трекам: " + waveSeedTracks.joinToString(", ") { it.title }
-                                        } else {
-                                            "${prefs.waveMood.label} • ${prefs.waveCharacter.label} • ${prefs.waveLanguage.label}"
-                                        },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = Color.White.copy(alpha = 0.8f),
+                                        text = greeting,
+                                        style = MaterialTheme.typography.displaySmall,
+                                        color = SpotifyTextPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                }
-
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    VibeCircleGlassButton(
-                                        onClick = { showWaveStats = true },
-                                        size = 38.dp,
-                                        tint = Color.Black.copy(alpha = 0.35f)
-                                    ) {
-                                        Icon(Icons.Default.Insights, contentDescription = "Статистика волны", tint = SpotifyGreen, modifier = Modifier.size(19.dp))
-                                    }
-
-                                    VibeCircleGlassButton(
-                                        onClick = { showWaveCustomize = !showWaveCustomize },
-                                        size = 38.dp,
-                                        tint = Color.Black.copy(alpha = 0.35f)
-                                    ) {
-                                        Icon(Icons.Default.Tune, contentDescription = "Настроить волну", tint = Color.White, modifier = Modifier.size(19.dp))
-                                    }
-
-                                    Box(
-                                        modifier = Modifier
-                                            .size(50.dp)
-                                            .vibePressScale()
-                                            .clip(CircleShape)
-                                            .background(SpotifyGreen),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.PlayArrow,
-                                            contentDescription = "Запустить волну",
-                                            tint = Color.Black,
-                                            modifier = Modifier.size(30.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    AnimatedVisibility(visible = showWaveCustomize) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(Color.Black.copy(alpha = 0.36f))
-                                .padding(vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            VibePillSelector(
-                                items = WaveMood.entries,
-                                selected = prefs.waveMood,
-                                label = { it.label },
-                                onSelect = { onSelectWaveFilters(it, prefs.waveCharacter, prefs.waveLanguage) }
-                            )
-                            VibePillSelector(
-                                items = WaveCharacter.entries,
-                                selected = prefs.waveCharacter,
-                                label = { it.label },
-                                onSelect = { onSelectWaveFilters(prefs.waveMood, it, prefs.waveLanguage) }
-                            )
-                            VibePillSelector(
-                                items = WaveLanguage.entries,
-                                selected = prefs.waveLanguage,
-                                label = { it.label },
-                                onSelect = { onSelectWaveFilters(prefs.waveMood, prefs.waveCharacter, it) }
-                            )
-                            var showSeedPicker by remember { mutableStateOf(false) }
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = if (waveSeedTracks.isEmpty()) "Опорные треки волны (до 5)" else "По трекам (${waveSeedTracks.size}/5)",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = Color.White.copy(alpha = 0.9f)
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        if (waveSeedTracks.isNotEmpty()) {
-                                            Text(
-                                                text = "Сбросить",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = Color(0xFFFF8A8A),
-                                                modifier = Modifier.clickable { onClearWaveSeedTracks() }
-                                            )
-                                        }
-                                        Text(
-                                            text = "Выбрать треки",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = SpotifyGreen,
-                                            modifier = Modifier.clickable { showSeedPicker = true }
-                                        )
-                                    }
-                                }
-                                if (waveSeedTracks.isNotEmpty()) {
+                                    Spacer(Modifier.height(3.dp))
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        waveSeedTracks.forEach { st ->
-                                            Row(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(14.dp))
-                                                    .background(SpotifyGreen.copy(alpha = 0.18f))
-                                                    .clickable {
-                                                        onSetWaveSeedTracks(waveSeedTracks.filterNot { it.id == st.id && it.uri == st.uri })
-                                                    }
-                                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Text(
-                                                    text = st.title,
-                                                    color = Color.White,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Icon(Icons.Default.Close, contentDescription = "Убрать", tint = SpotifyGreen, modifier = Modifier.size(13.dp))
-                                            }
-                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(if (isOnline) SpotifyGreen else SpotifyTextSecondary)
+                                        )
+                                        Text(
+                                            text = if (isOnline) "Онлайн • ${allTracks.size} треков" else "Офлайн • ${allTracks.size} треков",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (isOnline) SpotifyGreen else SpotifyTextSecondary
+                                        )
                                     }
                                 }
                             }
-                            if (showSeedPicker) {
-                                var seedQuery by remember { mutableStateOf("") }
-                                var selectedSet by remember(waveSeedTracks) { mutableStateOf(waveSeedTracks.map { it.uri }.toSet()) }
-                                val filtered = remember(allTracks, seedQuery) {
-                                    val q = seedQuery.trim().lowercase()
-                                    if (q.isEmpty()) allTracks.take(40)
-                                    else allTracks.filter {
-                                        it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
-                                    }.take(40)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                VibeCircleGlassButton(onClick = onOpenStats) {
+                                    Icon(Icons.Default.BarChart, contentDescription = "Статистика", tint = SpotifyGreen, modifier = Modifier.size(20.dp))
                                 }
-                                AlertDialog(
-                                    onDismissRequest = { showSeedPicker = false },
-                                    containerColor = Color(0xFF1A1B23),
-                                    title = {
-                                        Text("Выберите треки для волны (до 5)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                    },
-                                    text = {
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            OutlinedTextField(
-                                                value = seedQuery,
-                                                onValueChange = { seedQuery = it },
-                                                label = { Text("Поиск по библиотеке") },
-                                                singleLine = true,
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-                                            LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
-                                                items(filtered, key = { it.uri }) { tr ->
-                                                    val checked = tr.uri in selectedSet
-                                                    Row(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .clip(RoundedCornerShape(10.dp))
-                                                            .background(if (checked) SpotifyGreen.copy(alpha = 0.16f) else Color.Transparent)
-                                                            .clickable {
-                                                                selectedSet = if (checked) {
-                                                                    selectedSet - tr.uri
-                                                                } else if (selectedSet.size < 5) {
-                                                                    selectedSet + tr.uri
-                                                                } else selectedSet
-                                                            }
-                                                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        Column(modifier = Modifier.weight(1f)) {
-                                                            Text(tr.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                            Text(tr.artist, color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                        }
-                                                        if (checked) {
-                                                            Icon(Icons.Default.Check, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(18.dp))
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    },
-                                    confirmButton = {
-                                        Button(
-                                            onClick = {
-                                                val chosen = allTracks.filter { it.uri in selectedSet }.take(5)
-                                                onSetWaveSeedTracks(chosen)
-                                                showSeedPicker = false
-                                            },
-                                            colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black)
-                                        ) {
-                                            Text("Применить", fontWeight = FontWeight.Bold)
-                                        }
-                                    },
-                                    dismissButton = {
-                                        TextButton(onClick = { showSeedPicker = false }) {
-                                            Text("Отмена", color = Color.White.copy(alpha = 0.7f))
-                                        }
-                                    }
-                                )
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 2.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(SpotifyGreen.copy(alpha = 0.14f))
-                                    .clickable { showWaveStats = true }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "Посмотреть, по каким трекам собрана волна →",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = SpotifyGreen
-                                )
-                                Icon(Icons.Default.Insights, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(16.dp))
+                                VibeCircleGlassButton(onClick = onOpenSettings) {
+                                    Icon(Icons.Default.Settings, contentDescription = "Настройки", tint = SpotifyTextPrimary, modifier = Modifier.size(20.dp))
+                                }
                             }
                         }
                     }
-
-                    if (showWaveStats) {
-                        WaveStatsSheet(
-                            allTracks = allTracks,
-                            prefs = prefs,
-                            currentPlayingUri = currentPlayingUri,
-                            onDismiss = { showWaveStats = false },
-                            onStartWave = {
-                                showWaveStats = false
-                                onPlayMyWave()
-                            },
-                            onPlayTrack = { queue, idx ->
-                                showWaveStats = false
-                                onPlayTracks(queue, idx)
-                            }
-                        )
-                    }
                 }
-                Spacer(Modifier.height(10.dp))
-            }
             }
 
             if (allTracks.isEmpty()) {
-                item {
+                item(key = "empty_library") {
                     VibeGlassCard(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1022,203 +653,931 @@ fun HomeScreen(
                         }
                     }
                 }
-            } else {
-                // 2x2 Lush Gradient Quick Action Tiles
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            LushQuickTile(
-                                title = "Любимые",
-                                subtitle = "${favoriteTracks.size} треков",
-                                icon = Icons.Default.Favorite,
-                                colors = listOf(Color(0xFF9D174D), Color(0xFF4C0519)),
-                                modifier = Modifier.weight(1f),
-                                onClick = onOpenFavorites
-                            )
-                            LushQuickTile(
-                                title = "Скачано",
-                                subtitle = "${downloadedTracks.size.coerceAtLeast(allTracks.size)} офлайн",
-                                icon = Icons.Default.DownloadDone,
-                                colors = listOf(Color(0xFF065F46), Color(0xFF022C22)),
-                                modifier = Modifier.weight(1f),
-                                onClick = onOpenDownloaded
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            val topPool = mostPlayedTracks.ifEmpty { allTracks }
-                            LushQuickTile(
-                                title = "Ваши хиты",
-                                subtitle = if (mostPlayedTracks.isNotEmpty()) "Топ ротации" else "Вся музыка",
-                                icon = Icons.Default.Whatshot,
-                                colors = listOf(Color(0xFF7C2D12), Color(0xFF431407)),
-                                modifier = Modifier.weight(1f),
-                                onClick = { if (topPool.isNotEmpty()) onPlayTracks(topPool, 0) }
-                            )
-                            LushQuickTile(
-                                title = "В полёт",
-                                subtitle = "Пакет без сети",
-                                icon = Icons.Default.FlightTakeoff,
-                                colors = listOf(Color(0xFF1E3A8A), Color(0xFF172554)),
-                                modifier = Modifier.weight(1f),
-                                onClick = onOpenTravelPack
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(20.dp))
-                }
-
-                // Daily Mixes Carousel
-                if (prefs.homeShowMixes && filteredMixes.isNotEmpty()) {
-                    item {
-                        VibeSectionHeader(
-                            title = "Миксы дня",
-                            subtitle = "Собрано специально под ваш вкус"
-                        )
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            items(filteredMixes, key = { it.id }) { mix ->
-                                DailyMixCard(
-                                    mix = mix,
-                                    onOpenDetails = { inspectedMix = mix },
-                                    onQuickPlay = { onPlayTracks(mix.tracks, 0) }
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(22.dp))
-                    }
-                }
-
-                val carouselCardWidth = if (prefs.stylePreset == AppStylePreset.APPLE) 172.dp else 142.dp
-                if (prefs.homeShowRecent && recentTracks.isNotEmpty()) {
-                    item {
-                        SectionCarousel(
-                            title = "Недавно слушали",
-                            subtitle = "Быстрый возврат к трекам",
-                            tracks = recentTracks,
-                            currentPlayingUri = currentPlayingUri,
-                            isPlaybackPlaying = isPlaybackPlaying,
-                            cardWidth = carouselCardWidth,
-                            onPlayTracks = onPlayTracks
-                        )
-                        Spacer(Modifier.height(20.dp))
-                    }
-                }
-
-                if (downloadedTracks.isNotEmpty()) {
-                    item {
-                        SectionCarousel(
-                            title = "Скачано для офлайна",
-                            subtitle = "${downloadedTracks.size} треков без интернета",
-                            tracks = downloadedTracks,
-                            currentPlayingUri = currentPlayingUri,
-                            isPlaybackPlaying = isPlaybackPlaying,
-                            cardWidth = carouselCardWidth,
-                            onPlayTracks = onPlayTracks
-                        )
-                        Spacer(Modifier.height(20.dp))
-                    }
-                }
-
-                item {
-                    SectionCarousel(
-                        title = "Недавно добавленные",
-                        subtitle = "Свежие поступления в медиатеке",
-                        tracks = allTracks.take(15),
-                        currentPlayingUri = currentPlayingUri,
-                        isPlaybackPlaying = isPlaybackPlaying,
-                        cardWidth = carouselCardWidth,
-                        onPlayTracks = onPlayTracks
-                    )
-                }
             }
 
-            // Online Wave Recommendations
-            if (visibleWaveRecs.isNotEmpty()) {
-                item {
-                    Spacer(Modifier.height(22.dp))
-                    VibeSectionHeader(
-                        title = "Новое по вашему вкусу",
-                        subtitle = "Подборка с YouTube и SoundCloud"
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        itemsIndexed(visibleWaveRecs) { _, item ->
+            // Dynamic Ordered Sections driven by HomeLayoutConfig
+            normalizedHomeLayout.sectionOrder.forEach { sectionId ->
+                if (!normalizedHomeLayout.isVisible(sectionId)) return@forEach
+
+                when (sectionId) {
+                    HomeSectionId.WAVE -> {
+                        if (normalizedHomeLayout.waveStyle == HomeWaveStyle.HIDDEN) return@forEach
+                        item(key = "sec_wave") {
+                            val auroraTransition = rememberInfiniteTransition(label = "aurora")
+                            val rawDrift by auroraTransition.animateFloat(
+                                initialValue = 0f,
+                                targetValue = 1f,
+                                animationSpec = infiniteRepeatable(tween(7500, easing = LinearEasing), RepeatMode.Reverse),
+                                label = "drift"
+                            )
+                            val drift = if (currentPlayingUri != null && !isPlaybackPlaying) 0.5f else rawDrift
+                            val waveStyle = normalizedHomeLayout.waveStyle
+                            val isYandexHero = waveStyle == HomeWaveStyle.YANDEX_HERO
+                            val isDeezerFlow = waveStyle == HomeWaveStyle.DEEZER_FLOW
+                            val isCompactBar = waveStyle == HomeWaveStyle.COMPACT_BAR
+                            val heroShape = RoundedCornerShape(
+                                when {
+                                    isCompactBar -> 14.dp
+                                    isYandexHero -> 28.dp
+                                    normalizedHomeLayout.cardsStyle == HomeCardsStyle.SOUNDCLOUD_DENSE -> 10.dp
+                                    else -> 24.dp
+                                }
+                            )
                             Column(
                                 modifier = Modifier
-                                    .width(146.dp)
-                                    .vibePressScale()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color.White.copy(alpha = 0.04f))
-                                    .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(14.dp))
-                                    .clickable { onPlayOnlineTrack(item) }
-                                    .padding(8.dp)
-                            ) {
-                                Box {
-                                    ArtworkImage(
-                                        artworkUri = item.thumbnailUrl,
-                                        contentDescription = item.title,
-                                        size = 130.dp,
-                                        cornerRadius = 10.dp
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                                    .shadow(if (isCompactBar) 4.dp else 18.dp, heroShape)
+                                    .clip(heroShape)
+                                    .background(
+                                        when {
+                                            isYandexHero -> Color(0xFF1A140B)
+                                            isDeezerFlow -> Color(0xFF1A0D2E)
+                                            normalizedHomeLayout.cardsStyle == HomeCardsStyle.SOUNDCLOUD_DENSE -> Color(0xFF181412)
+                                            else -> Color(0xFF101916)
+                                        }
                                     )
-                                    Box(
+                                    .border(1.dp, Color.White.copy(alpha = if (isCompactBar) 0.08f else 0.14f), heroShape)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(onClick = onPlayMyWave)
+                                ) {
+                                    if (!isCompactBar) {
+                                        Canvas(modifier = Modifier.matchParentSize()) {
+                                            val orb1 = if (isYandexHero) Color(0xFFFFCC00) else SpotifyGreen
+                                            drawCircle(
+                                                brush = Brush.radialGradient(
+                                                    listOf(orb1.copy(alpha = if (isYandexHero) 0.55f else 0.48f), Color.Transparent),
+                                                    center = Offset(size.width * (0.20f + 0.30f * drift), size.height * if (isYandexHero) 0.30f else 0.35f),
+                                                    radius = size.width * 0.72f
+                                                ),
+                                                radius = size.width * 0.72f,
+                                                center = Offset(size.width * (0.20f + 0.30f * drift), size.height * if (isYandexHero) 0.30f else 0.35f)
+                                            )
+                                            val orb2 = when {
+                                                isYandexHero -> Color(0xFFFF6D00)
+                                                isDeezerFlow -> Color(0xFFEC4899)
+                                                else -> Color(0xFF0EA5E9)
+                                            }
+                                            drawCircle(
+                                                brush = Brush.radialGradient(
+                                                    listOf(orb2.copy(alpha = 0.44f), Color.Transparent),
+                                                    center = Offset(size.width * (0.85f - 0.25f * drift), size.height * 0.80f),
+                                                    radius = size.width * 0.58f
+                                                ),
+                                                radius = size.width * 0.58f,
+                                                center = Offset(size.width * (0.85f - 0.25f * drift), size.height * 0.80f)
+                                            )
+                                        }
+                                    }
+
+                                    when {
+                                        isYandexHero -> {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 20.dp, vertical = 32.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(16.dp))
+                                                    Text(
+                                                        text = "БЕСКОНЕЧНЫЙ ПОТОК",
+                                                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold),
+                                                        color = Color(0xFFFFD54F)
+                                                    )
+                                                }
+                                                Spacer(Modifier.height(8.dp))
+                                                Text(
+                                                    text = "Моя волна",
+                                                    style = MaterialTheme.typography.displaySmall.copy(fontSize = 36.sp, fontWeight = FontWeight.Black),
+                                                    color = Color.White
+                                                )
+                                                Spacer(Modifier.height(6.dp))
+                                                Text(
+                                                    text = if (waveSeedTracks.isNotEmpty()) {
+                                                        "По трекам: " + waveSeedTracks.joinToString(", ") { it.title }
+                                                    } else {
+                                                        "${prefs.waveMood.label} • ${prefs.waveCharacter.label} • ${prefs.waveLanguage.label}"
+                                                    },
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = Color.White.copy(alpha = 0.82f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Spacer(Modifier.height(22.dp))
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(76.dp)
+                                                        .vibePressScale()
+                                                        .clip(CircleShape)
+                                                        .background(Color.White.copy(alpha = 0.16f))
+                                                        .border(2.dp, SpotifyGreen.copy(alpha = 0.85f), CircleShape),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(62.dp)
+                                                            .clip(CircleShape)
+                                                            .background(SpotifyGreen),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.PlayArrow,
+                                                            contentDescription = "Запустить волну",
+                                                            tint = Color.Black,
+                                                            modifier = Modifier.size(36.dp)
+                                                        )
+                                                    }
+                                                }
+                                                Spacer(Modifier.height(20.dp))
+                                                Row(
+                                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    VibeCircleGlassButton(onClick = { showWaveStats = true }, size = 36.dp, tint = Color.Black.copy(alpha = 0.42f)) {
+                                                        Icon(Icons.Default.Insights, contentDescription = "Статистика волны", tint = SpotifyGreen, modifier = Modifier.size(18.dp))
+                                                    }
+                                                    VibeCircleGlassButton(onClick = { showWaveCustomize = !showWaveCustomize }, size = 36.dp, tint = Color.Black.copy(alpha = 0.42f)) {
+                                                        Icon(Icons.Default.Tune, contentDescription = "Настроить волну", tint = Color.White, modifier = Modifier.size(18.dp))
+                                                    }
+                                                    listOf(WaveMood.ENERGETIC, WaveMood.CALM, WaveMood.GYM).forEach { m ->
+                                                        val active = prefs.waveMood == m
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .clip(RoundedCornerShape(18.dp))
+                                                                .background(if (active) SpotifyGreen else Color.Black.copy(alpha = 0.4f))
+                                                                .clickable { onSelectWaveFilters(m, prefs.waveCharacter, prefs.waveLanguage) }
+                                                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                                        ) {
+                                                            Text(m.label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (active) Color.Black else Color.White, maxLines = 1, softWrap = false)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        isDeezerFlow -> {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 18.dp, vertical = 22.dp),
+                                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(72.dp)
+                                                            .vibePressScale()
+                                                            .clip(CircleShape)
+                                                            .background(Brush.radialGradient(listOf(Color(0xFFA238FF), Color(0xFFEC4899))))
+                                                            .border(3.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(Icons.Default.PlayArrow, contentDescription = "Запустить Flow", tint = Color.White, modifier = Modifier.size(36.dp))
+                                                    }
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text("FLOW", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.6.sp, fontWeight = FontWeight.ExtraBold), color = Color(0xFFE9D5FF))
+                                                        Text("Моя волна", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black), color = Color.White)
+                                                        Text("${prefs.waveMood.label} • ${prefs.waveCharacter.label}", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.78f))
+                                                    }
+                                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                        VibeCircleGlassButton(onClick = { showWaveStats = true }, size = 34.dp, tint = Color.Black.copy(alpha = 0.35f)) {
+                                                            Icon(Icons.Default.Insights, contentDescription = "Статистика волны", tint = SpotifyGreen, modifier = Modifier.size(17.dp))
+                                                        }
+                                                        VibeCircleGlassButton(onClick = { showWaveCustomize = !showWaveCustomize }, size = 34.dp, tint = Color.Black.copy(alpha = 0.35f)) {
+                                                            Icon(Icons.Default.Tune, contentDescription = "Настроить волну", tint = Color.White, modifier = Modifier.size(17.dp))
+                                                        }
+                                                    }
+                                                }
+                                                Row(
+                                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    listOf(WaveMood.ENERGETIC, WaveMood.CALM, WaveMood.SAD, WaveMood.GYM).forEach { m ->
+                                                        val active = prefs.waveMood == m
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .clip(RoundedCornerShape(16.dp))
+                                                                .background(if (active) Color(0xFFA238FF) else Color.White.copy(alpha = 0.1f))
+                                                                .clickable { onSelectWaveFilters(m, prefs.waveCharacter, prefs.waveLanguage) }
+                                                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                                                        ) {
+                                                            Text(m.label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, softWrap = false)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        isCompactBar -> {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(40.dp)
+                                                        .vibePressScale()
+                                                        .clip(CircleShape)
+                                                        .background(SpotifyGreen),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(Icons.Default.PlayArrow, contentDescription = "Запустить волну", tint = Color.Black, modifier = Modifier.size(24.dp))
+                                                }
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "Моя волна",
+                                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                        color = Color.White,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = if (waveSeedTracks.isNotEmpty()) {
+                                                            "По трекам (${waveSeedTracks.size})"
+                                                        } else {
+                                                            "${prefs.waveMood.label} • ${prefs.waveCharacter.label}"
+                                                        },
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = Color.White.copy(alpha = 0.72f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                VibeCircleGlassButton(onClick = { showWaveStats = true }, size = 34.dp, tint = Color.White.copy(alpha = 0.08f)) {
+                                                    Icon(Icons.Default.Insights, contentDescription = "Статистика волны", tint = SpotifyGreen, modifier = Modifier.size(17.dp))
+                                                }
+                                                VibeCircleGlassButton(onClick = { showWaveCustomize = !showWaveCustomize }, size = 34.dp, tint = Color.White.copy(alpha = 0.08f)) {
+                                                    Icon(Icons.Default.Tune, contentDescription = "Настроить волну", tint = Color.White, modifier = Modifier.size(17.dp))
+                                                }
+                                            }
+                                        }
+                                        else -> {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 18.dp, vertical = 18.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(18.dp))
+                                                        Spacer(Modifier.width(6.dp))
+                                                        Text(
+                                                            text = "ПОТОК ПОД ВКУС",
+                                                            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp, fontWeight = FontWeight.Bold),
+                                                            color = SpotifyGreen
+                                                        )
+                                                    }
+                                                    Spacer(Modifier.height(4.dp))
+                                                    Text(
+                                                        text = "Моя волна",
+                                                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                                        color = Color.White
+                                                    )
+                                                    Spacer(Modifier.height(4.dp))
+                                                    Text(
+                                                        text = if (waveSeedTracks.isNotEmpty()) {
+                                                            "По трекам: " + waveSeedTracks.joinToString(", ") { it.title }
+                                                        } else {
+                                                            "${prefs.waveMood.label} • ${prefs.waveCharacter.label} • ${prefs.waveLanguage.label}"
+                                                        },
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = Color.White.copy(alpha = 0.8f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    VibeCircleGlassButton(
+                                                        onClick = { showWaveStats = true },
+                                                        size = 38.dp,
+                                                        tint = Color.Black.copy(alpha = 0.35f)
+                                                    ) {
+                                                        Icon(Icons.Default.Insights, contentDescription = "Статистика волны", tint = SpotifyGreen, modifier = Modifier.size(19.dp))
+                                                    }
+                                                    VibeCircleGlassButton(
+                                                        onClick = { showWaveCustomize = !showWaveCustomize },
+                                                        size = 38.dp,
+                                                        tint = Color.Black.copy(alpha = 0.35f)
+                                                    ) {
+                                                        Icon(Icons.Default.Tune, contentDescription = "Настроить волну", tint = Color.White, modifier = Modifier.size(19.dp))
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(50.dp)
+                                                            .vibePressScale()
+                                                            .clip(CircleShape)
+                                                            .background(SpotifyGreen),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.PlayArrow,
+                                                            contentDescription = "Запустить волну",
+                                                            tint = Color.Black,
+                                                            modifier = Modifier.size(30.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                AnimatedVisibility(visible = showWaveCustomize) {
+                                    Column(
                                         modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(5.dp)
-                                            .size(24.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.Black.copy(alpha = 0.7f))
-                                            .clickable { onDislikeWaveItem(item) },
-                                        contentAlignment = Alignment.Center
+                                            .fillMaxWidth()
+                                            .background(Color.Black.copy(alpha = 0.36f))
+                                            .padding(vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = "Не предлагать",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(14.dp)
+                                        VibePillSelector(
+                                            items = WaveMood.entries,
+                                            selected = prefs.waveMood,
+                                            label = { it.label },
+                                            onSelect = { onSelectWaveFilters(it, prefs.waveCharacter, prefs.waveLanguage) }
+                                        )
+                                        VibePillSelector(
+                                            items = WaveCharacter.entries,
+                                            selected = prefs.waveCharacter,
+                                            label = { it.label },
+                                            onSelect = { onSelectWaveFilters(prefs.waveMood, it, prefs.waveLanguage) }
+                                        )
+                                        VibePillSelector(
+                                            items = WaveLanguage.entries,
+                                            selected = prefs.waveLanguage,
+                                            label = { it.label },
+                                            onSelect = { onSelectWaveFilters(prefs.waveMood, prefs.waveCharacter, it) }
+                                        )
+                                        var showSeedPicker by remember { mutableStateOf(false) }
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = if (waveSeedTracks.isEmpty()) "Опорные треки волны (до 5)" else "По трекам (${waveSeedTracks.size}/5)",
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = Color.White.copy(alpha = 0.9f)
+                                                )
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    if (waveSeedTracks.isNotEmpty()) {
+                                                        Text(
+                                                            text = "Сбросить",
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = Color(0xFFFF8A8A),
+                                                            modifier = Modifier.clickable { onClearWaveSeedTracks() }
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = "Выбрать треки",
+                                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                        color = SpotifyGreen,
+                                                        modifier = Modifier.clickable { showSeedPicker = true }
+                                                    )
+                                                }
+                                            }
+                                            if (waveSeedTracks.isNotEmpty()) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    waveSeedTracks.forEach { st ->
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .clip(RoundedCornerShape(14.dp))
+                                                                .background(SpotifyGreen.copy(alpha = 0.18f))
+                                                                .clickable {
+                                                                    onSetWaveSeedTracks(waveSeedTracks.filterNot { it.id == st.id && it.uri == st.uri })
+                                                                }
+                                                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                        ) {
+                                                            Text(
+                                                                text = st.title,
+                                                                color = Color.White,
+                                                                fontSize = 11.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                            Icon(Icons.Default.Close, contentDescription = "Убрать", tint = SpotifyGreen, modifier = Modifier.size(13.dp))
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if (showSeedPicker) {
+                                            var seedQuery by remember { mutableStateOf("") }
+                                            var selectedSet by remember(waveSeedTracks) { mutableStateOf(waveSeedTracks.map { it.uri }.toSet()) }
+                                            val filtered = remember(allTracks, seedQuery) {
+                                                val q = seedQuery.trim().lowercase()
+                                                if (q.isEmpty()) allTracks.take(40)
+                                                else allTracks.filter {
+                                                    it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
+                                                }.take(40)
+                                            }
+                                            AlertDialog(
+                                                onDismissRequest = { showSeedPicker = false },
+                                                containerColor = Color(0xFF1A1B23),
+                                                title = {
+                                                    Text("Выберите треки для волны (до 5)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                                },
+                                                text = {
+                                                    Column(
+                                                        modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        OutlinedTextField(
+                                                            value = seedQuery,
+                                                            onValueChange = { seedQuery = it },
+                                                            label = { Text("Поиск по библиотеке") },
+                                                            singleLine = true,
+                                                            modifier = Modifier.fillMaxWidth()
+                                                        )
+                                                        LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
+                                                            items(filtered, key = { it.uri }) { tr ->
+                                                                val checked = tr.uri in selectedSet
+                                                                Row(
+                                                                    modifier = Modifier
+                                                                        .fillMaxWidth()
+                                                                        .clip(RoundedCornerShape(10.dp))
+                                                                        .background(if (checked) SpotifyGreen.copy(alpha = 0.16f) else Color.Transparent)
+                                                                        .clickable {
+                                                                            selectedSet = if (checked) {
+                                                                                selectedSet - tr.uri
+                                                                            } else if (selectedSet.size < 5) {
+                                                                                selectedSet + tr.uri
+                                                                            } else selectedSet
+                                                                        }
+                                                                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                                                                    verticalAlignment = Alignment.CenterVertically
+                                                                ) {
+                                                                    Column(modifier = Modifier.weight(1f)) {
+                                                                        Text(tr.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                                        Text(tr.artist, color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                                    }
+                                                                    if (checked) {
+                                                                        Icon(Icons.Default.Check, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(18.dp))
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                confirmButton = {
+                                                    Button(
+                                                        onClick = {
+                                                            val chosen = allTracks.filter { it.uri in selectedSet }.take(5)
+                                                            onSetWaveSeedTracks(chosen)
+                                                            showSeedPicker = false
+                                                        },
+                                                        colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black)
+                                                    ) {
+                                                        Text("Применить", fontWeight = FontWeight.Bold)
+                                                    }
+                                                },
+                                                dismissButton = {
+                                                    TextButton(onClick = { showSeedPicker = false }) {
+                                                        Text("Отмена", color = Color.White.copy(alpha = 0.7f))
+                                                    }
+                                                }
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 2.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(SpotifyGreen.copy(alpha = 0.14f))
+                                                .clickable { showWaveStats = true }
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "Посмотреть, по каким трекам собрана волна →",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = SpotifyGreen
+                                            )
+                                            Icon(Icons.Default.Insights, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
+
+                                if (showWaveStats) {
+                                    WaveStatsSheet(
+                                        allTracks = allTracks,
+                                        prefs = prefs,
+                                        currentPlayingUri = currentPlayingUri,
+                                        onDismiss = { showWaveStats = false },
+                                        onStartWave = {
+                                            showWaveStats = false
+                                            onPlayMyWave()
+                                        },
+                                        onPlayTrack = { queue, idx ->
+                                            showWaveStats = false
+                                            onPlayTracks(queue, idx)
+                                        }
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                        }
+                    }
+
+                    HomeSectionId.SHORTCUTS -> {
+                        if (allTracks.isEmpty() || normalizedHomeLayout.shortcutsStyle == HomeShortcutsStyle.HIDDEN) return@forEach
+                        item(key = "sec_shortcuts") {
+                            when (normalizedHomeLayout.shortcutsStyle) {
+                                HomeShortcutsStyle.TILES_2X2 -> {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            LushQuickTile(
+                                                title = "Любимые",
+                                                subtitle = "${favoriteTracks.size} треков",
+                                                icon = Icons.Default.Favorite,
+                                                colors = listOf(Color(0xFF9D174D), Color(0xFF4C0519)),
+                                                modifier = Modifier.weight(1f),
+                                                onClick = onOpenFavorites
+                                            )
+                                            LushQuickTile(
+                                                title = "Скачано",
+                                                subtitle = "${downloadedTracks.size.coerceAtLeast(allTracks.size)} офлайн",
+                                                icon = Icons.Default.DownloadDone,
+                                                colors = listOf(Color(0xFF065F46), Color(0xFF022C22)),
+                                                modifier = Modifier.weight(1f),
+                                                onClick = onOpenDownloaded
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            val topPool = mostPlayedTracks.ifEmpty { allTracks }
+                                            LushQuickTile(
+                                                title = "Ваши хиты",
+                                                subtitle = if (mostPlayedTracks.isNotEmpty()) "Топ ротации" else "Вся музыка",
+                                                icon = Icons.Default.Whatshot,
+                                                colors = listOf(Color(0xFF7C2D12), Color(0xFF431407)),
+                                                modifier = Modifier.weight(1f),
+                                                onClick = { if (topPool.isNotEmpty()) onPlayTracks(topPool, 0) }
+                                            )
+                                            LushQuickTile(
+                                                title = "В полёт",
+                                                subtitle = "Пакет без сети",
+                                                icon = Icons.Default.FlightTakeoff,
+                                                colors = listOf(Color(0xFF1E3A8A), Color(0xFF172554)),
+                                                modifier = Modifier.weight(1f),
+                                                onClick = onOpenTravelPack
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(18.dp))
+                                }
+                                HomeShortcutsStyle.SPOTIFY_GRID_2X3 -> {
+                                    val gridTracks = remember(recentTracks, allTracks) {
+                                        (recentTracks + allTracks).distinctBy { it.id }.take(5)
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                            .padding(top = 2.dp, bottom = 16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        // 6 slots: Favorite tile + up to 5 recent tracks
+                                        val slots: List<TrackEntity?> = listOf(null) + gridTracks
+                                        slots.chunked(2).forEach { pair ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                pair.forEach { tr ->
+                                                    if (tr == null) {
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .height(54.dp)
+                                                                .clip(RoundedCornerShape(6.dp))
+                                                                .background(Color(0xFF282828))
+                                                                .clickable(onClick = onOpenFavorites),
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(54.dp)
+                                                                    .background(Brush.linearGradient(listOf(Color(0xFF450AF5), Color(0xFFC4EFD9)))),
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                Icon(Icons.Default.Favorite, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                                                            }
+                                                            Spacer(Modifier.width(9.dp))
+                                                            Text(
+                                                                text = "Любимые треки",
+                                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
+                                                                color = SpotifyTextPrimary,
+                                                                maxLines = 2,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.weight(1f).padding(end = 6.dp)
+                                                            )
+                                                        }
+                                                    } else {
+                                                        val isCurrent = tr.uri == currentPlayingUri && currentPlayingUri != null
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .height(54.dp)
+                                                                .clip(RoundedCornerShape(6.dp))
+                                                                .background(if (isCurrent) SpotifyGreen.copy(alpha = 0.22f) else Color(0xFF282828))
+                                                                .clickable { onPlayTracks(gridTracks, gridTracks.indexOf(tr)) },
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            ArtworkImage(
+                                                                artworkUri = tr.artworkUri,
+                                                                contentDescription = tr.title,
+                                                                size = 54.dp,
+                                                                cornerRadius = 0.dp
+                                                            )
+                                                            Spacer(Modifier.width(9.dp))
+                                                            Text(
+                                                                text = tr.title,
+                                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
+                                                                color = if (isCurrent) SpotifyGreen else SpotifyTextPrimary,
+                                                                maxLines = 2,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.weight(1f).padding(end = 6.dp)
+                                                            )
+                                                            if (isCurrent) {
+                                                                PlayingEqualizerIndicator(isPlaying = isPlaybackPlaying, color = SpotifyGreen)
+                                                                Spacer(Modifier.width(6.dp))
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
+                                HomeShortcutsStyle.SOUNDCLOUD_FEED -> {
+                                    val feedTracks = remember(recentTracks, allTracks) {
+                                        (recentTracks + allTracks).distinctBy { it.id }.take(3)
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                            .padding(bottom = 18.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        feedTracks.forEachIndexed { idx, tr ->
+                                            val isCurrent = tr.uri == currentPlayingUri && currentPlayingUri != null
+                                            SoundCloudFeedCard(
+                                                track = tr,
+                                                seed = idx + 1,
+                                                isCurrent = isCurrent,
+                                                isPlaying = isPlaybackPlaying,
+                                                onClick = { onPlayTracks(feedTracks, idx) }
+                                            )
+                                        }
+                                    }
+                                }
+                                HomeShortcutsStyle.PILL_STRIP -> {
+                                    val topPool = mostPlayedTracks.ifEmpty { allTracks }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState())
+                                            .padding(horizontal = 16.dp)
+                                            .padding(top = 2.dp, bottom = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        QuickPillChip("Любимые (${favoriteTracks.size})", Icons.Default.Favorite, Color(0xFFEC4899), onOpenFavorites)
+                                        QuickPillChip("Скачано", Icons.Default.DownloadDone, SpotifyGreen, onOpenDownloaded)
+                                        QuickPillChip("Ваши хиты", Icons.Default.Whatshot, Color(0xFFF97316)) {
+                                            if (topPool.isNotEmpty()) onPlayTracks(topPool, 0)
+                                        }
+                                        QuickPillChip("В полёт", Icons.Default.FlightTakeoff, Color(0xFF60A5FA), onOpenTravelPack)
+                                    }
+                                }
+                                HomeShortcutsStyle.HIDDEN -> Unit
+                            }
+                        }
+                    }
+
+                    HomeSectionId.MIXES -> {
+                        if (allTracks.isEmpty() || filteredMixes.isEmpty()) return@forEach
+                        item(key = "sec_mixes") {
+                            val mixesTitle = if (normalizedHomeLayout.cardsStyle == HomeCardsStyle.APPLE_SHOWCASE) {
+                                "Топ-подборки для вас"
+                            } else {
+                                "Миксы дня"
+                            }
+                            VibeSectionHeader(
+                                title = mixesTitle,
+                                subtitle = if (normalizedHomeLayout.cardsStyle == HomeCardsStyle.APPLE_SHOWCASE) null else "Собрано специально под ваш вкус"
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(if (normalizedHomeLayout.cardsStyle == HomeCardsStyle.SOUNDCLOUD_DENSE) 10.dp else 14.dp)
+                            ) {
+                                items(filteredMixes, key = { "mix_${it.id}" }) { mix ->
+                                    DailyMixCard(
+                                        mix = mix,
+                                        cardsStyle = normalizedHomeLayout.cardsStyle,
+                                        onOpenDetails = { inspectedMix = mix },
+                                        onQuickPlay = { onPlayTracks(mix.tracks, 0) }
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(22.dp))
+                        }
+                    }
+
+                    HomeSectionId.RECENT -> {
+                        if (allTracks.isEmpty() || recentTracks.isEmpty()) return@forEach
+                        item(key = "sec_recent") {
+                            SectionCarousel(
+                                title = if (normalizedHomeLayout.cardsStyle == HomeCardsStyle.APPLE_SHOWCASE) "Недавно слушали" else "Недавно слушали",
+                                subtitle = if (normalizedHomeLayout.cardsStyle == HomeCardsStyle.SPOTIFY_SQUARES) null else "Быстрый возврат к трекам",
+                                tracks = recentTracks,
+                                currentPlayingUri = currentPlayingUri,
+                                isPlaybackPlaying = isPlaybackPlaying,
+                                cardsStyle = normalizedHomeLayout.cardsStyle,
+                                onPlayTracks = onPlayTracks
+                            )
+                            Spacer(Modifier.height(20.dp))
+                        }
+                    }
+
+                    HomeSectionId.DOWNLOADED -> {
+                        if (allTracks.isEmpty() || downloadedTracks.isEmpty()) return@forEach
+                        item(key = "sec_downloaded") {
+                            SectionCarousel(
+                                title = "Скачано для офлайна",
+                                subtitle = "${downloadedTracks.size} треков без интернета",
+                                tracks = downloadedTracks,
+                                currentPlayingUri = currentPlayingUri,
+                                isPlaybackPlaying = isPlaybackPlaying,
+                                cardsStyle = normalizedHomeLayout.cardsStyle,
+                                onPlayTracks = onPlayTracks
+                            )
+                            Spacer(Modifier.height(20.dp))
+                        }
+                    }
+
+                    HomeSectionId.ADDED -> {
+                        if (allTracks.isEmpty()) return@forEach
+                        item(key = "sec_added") {
+                            SectionCarousel(
+                                title = "Недавно добавленные",
+                                subtitle = "Свежие поступления в медиатеке",
+                                tracks = allTracks.take(15),
+                                currentPlayingUri = currentPlayingUri,
+                                isPlaybackPlaying = isPlaybackPlaying,
+                                cardsStyle = normalizedHomeLayout.cardsStyle,
+                                onPlayTracks = onPlayTracks
+                            )
+                            Spacer(Modifier.height(20.dp))
+                        }
+                    }
+
+                    HomeSectionId.RECOMMENDATIONS -> {
+                        if (visibleWaveRecs.isEmpty()) return@forEach
+                        item(key = "sec_recs") {
+                            val cardW = when (normalizedHomeLayout.cardsStyle) {
+                                HomeCardsStyle.SPOTIFY_SQUARES -> 150.dp
+                                HomeCardsStyle.APPLE_SHOWCASE -> 166.dp
+                                HomeCardsStyle.SOUNDCLOUD_DENSE -> 136.dp
+                                else -> 146.dp
+                            }
+                            val artCorner = when (normalizedHomeLayout.cardsStyle) {
+                                HomeCardsStyle.SPOTIFY_SQUARES -> 4.dp
+                                HomeCardsStyle.SOUNDCLOUD_DENSE -> 6.dp
+                                HomeCardsStyle.YANDEX_BENTO -> 18.dp
+                                else -> 10.dp
+                            }
+                            val cardCorner = when (normalizedHomeLayout.cardsStyle) {
+                                HomeCardsStyle.SPOTIFY_SQUARES -> 6.dp
+                                HomeCardsStyle.SOUNDCLOUD_DENSE -> 8.dp
+                                HomeCardsStyle.YANDEX_BENTO -> 20.dp
+                                else -> 14.dp
+                            }
+                            val pad = if (normalizedHomeLayout.cardsStyle == HomeCardsStyle.SPOTIFY_SQUARES) 0.dp else 8.dp
+                            VibeSectionHeader(
+                                title = "Новое по вашему вкусу",
+                                subtitle = "Подборка с YouTube и SoundCloud"
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                itemsIndexed(visibleWaveRecs, key = { idx, item -> "rec_${idx}_${item.videoId}" }) { _, item ->
+                                    Column(
+                                        modifier = Modifier
+                                            .width(cardW)
+                                            .vibePressScale()
+                                            .clip(RoundedCornerShape(cardCorner))
+                                            .background(
+                                                if (normalizedHomeLayout.cardsStyle == HomeCardsStyle.SPOTIFY_SQUARES) Color.Transparent
+                                                else Color.White.copy(alpha = 0.04f)
+                                            )
+                                            .then(
+                                                if (normalizedHomeLayout.cardsStyle == HomeCardsStyle.SPOTIFY_SQUARES || normalizedHomeLayout.cardsStyle == HomeCardsStyle.APPLE_SHOWCASE) {
+                                                    Modifier
+                                                } else {
+                                                    Modifier.border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(cardCorner))
+                                                }
+                                            )
+                                            .clickable { onPlayOnlineTrack(item) }
+                                            .padding(pad)
+                                    ) {
+                                        Box {
+                                            ArtworkImage(
+                                                artworkUri = item.thumbnailUrl,
+                                                contentDescription = item.title,
+                                                size = cardW - pad * 2,
+                                                cornerRadius = artCorner
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(5.dp)
+                                                    .size(24.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color.Black.copy(alpha = 0.7f))
+                                                    .clickable { onDislikeWaveItem(item) },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = "Не предлагать",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            text = item.title,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                color = SpotifyTextPrimary,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = item.artist,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    text = item.title,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        color = SpotifyTextPrimary,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = item.artist,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
+                            Spacer(Modifier.height(22.dp))
                         }
                     }
-                }
-            }
 
-            // Flagship Charts Section (or Community Uploaded Tracks)
-            if (prefs.homeShowCharts && (isOnline || chartPlatform == ChartPlatform.COMMUNITY)) {
-                item {
-                    Spacer(Modifier.height(24.dp))
+                    HomeSectionId.CHARTS -> {
+                        if (!(isOnline || chartPlatform == ChartPlatform.COMMUNITY)) return@forEach
+                        item(key = "charts_header") {
+                            Spacer(Modifier.height(10.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1501,7 +1860,7 @@ fun HomeScreen(
 
                 if (chartPlatform == ChartPlatform.COMMUNITY) {
                     if (communityTracks.isEmpty()) {
-                        item {
+                        item(key = "comm_empty") {
                             VibeGlassCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1642,7 +2001,7 @@ fun HomeScreen(
                     }
                 } else {
                 val visibleCharts = displayedCharts.take(visibleChartCount)
-                itemsIndexed(visibleCharts) { index, chart ->
+                itemsIndexed(visibleCharts, key = { index, _ -> "chart_item_$index" }) { index, chart ->
                     if (index >= visibleCharts.lastIndex - 3 && visibleChartCount < displayedCharts.size) {
                         LaunchedEffect(visibleChartCount, displayedCharts.size) {
                             visibleChartCount = (visibleChartCount + 20).coerceAtMost(displayedCharts.size)
@@ -1821,6 +2180,8 @@ fun HomeScreen(
                         }
                     }
                 }
+                        }
+                    }
                 }
             }
         }
@@ -1892,59 +2253,398 @@ private fun LushQuickTile(
 }
 
 @Composable
+private fun QuickPillChip(
+    label: String,
+    icon: ImageVector,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.White.copy(alpha = 0.07f))
+            .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            color = SpotifyTextPrimary,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
+private fun SoundCloudFeedCard(
+    track: TrackEntity,
+    seed: Int,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+    onClick: () -> Unit
+) {
+    val scOrange = Color(0xFFFF5500)
+    val bars = remember(track.id, seed) {
+        List(44) { idx ->
+            val raw = kotlin.math.sin((idx + seed * 3) * 0.48) * 0.35 +
+                kotlin.math.cos((idx * 1.13 + seed) * 0.31) * 0.25 + 0.52
+            raw.toFloat().coerceIn(0.18f, 0.98f)
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .vibePressScale()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFF181818))
+            .border(1.dp, if (isCurrent) scOrange.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.07f), RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ArtworkImage(
+                artworkUri = track.artworkUri,
+                contentDescription = track.title,
+                size = 56.dp,
+                cornerRadius = 6.dp
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track.artist,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White.copy(alpha = 0.65f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp),
+                    color = if (isCurrent) scOrange else Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = formatDuration(track.durationMs),
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+                    color = Color.White.copy(alpha = 0.5f)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(scOrange),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isCurrent && isPlaying) {
+                    PlayingEqualizerIndicator(isPlaying = true, color = Color.White)
+                } else {
+                    Icon(Icons.Default.PlayArrow, contentDescription = "Играть", tint = Color.White, modifier = Modifier.size(24.dp))
+                }
+            }
+        }
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(30.dp)
+        ) {
+            val count = bars.size
+            val step = size.width / count
+            val barW = (step * 0.62f).coerceAtLeast(2f)
+            val playedRatio = if (isCurrent) 0.42f else 0.18f
+            bars.forEachIndexed { idx, amp ->
+                val h = (size.height * amp).coerceAtLeast(4f)
+                val x = idx * step + (step - barW) / 2f
+                val y = (size.height - h) / 2f
+                val isPlayed = idx.toFloat() / count <= playedRatio
+                drawRoundRect(
+                    color = if (isPlayed) scOrange else Color.White.copy(alpha = 0.24f),
+                    topLeft = Offset(x, y),
+                    size = Size(barW, h),
+                    cornerRadius = CornerRadius(2f, 2f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun DailyMixCard(
     mix: DailyMix,
+    cardsStyle: HomeCardsStyle = HomeCardsStyle.STANDARD,
     onOpenDetails: () -> Unit,
     onQuickPlay: () -> Unit
 ) {
-    val shape = RoundedCornerShape(18.dp)
     val c1 = Color(mix.accentHex)
     val c2 = Color(mix.secondaryHex)
-    Box(
-        modifier = Modifier
-            .width(164.dp)
-            .height(212.dp)
-            .vibePressScale()
-            .clip(shape)
-            .background(Brush.verticalGradient(listOf(c2, Color(0xFF121318))))
-            .border(1.dp, c1.copy(alpha = 0.35f), shape)
-            .clickable(onClick = onOpenDetails)
-            .padding(10.dp)
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Box {
+    when (cardsStyle) {
+        HomeCardsStyle.APPLE_SHOWCASE -> {
+            val shape = RoundedCornerShape(16.dp)
+            Box(
+                modifier = Modifier
+                    .width(204.dp)
+                    .height(256.dp)
+                    .vibePressScale()
+                    .clip(shape)
+                    .background(Color(0xFF1C1C1E))
+                    .clickable(onClick = onOpenDetails)
+            ) {
                 PlaylistCoverCollage(
                     artworkUris = mix.tracks.map { it.artworkUri },
-                    size = 144.dp,
-                    cornerRadius = 12.dp
+                    size = 204.dp,
+                    cornerRadius = 0.dp
                 )
                 Box(
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(6.dp)
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.52f to Color.Black.copy(alpha = 0.15f),
+                                0.78f to c2.copy(alpha = 0.92f),
+                                1f to Color(0xFF0E0E10).copy(alpha = 0.96f)
+                            )
+                        )
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "ПОДБОРКА",
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold),
+                        color = Color.White.copy(alpha = 0.78f)
+                    )
+                    Text(
+                        text = mix.title,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold, color = Color.White),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = mix.subtitle,
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+                        color = Color.White.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(c1)
+                        .background(Color.Black.copy(alpha = 0.52f))
                         .clickable(onClick = onQuickPlay),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = "Играть", tint = Color.Black, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.PlayArrow, contentDescription = "Играть", tint = Color.White, modifier = Modifier.size(20.dp))
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = mix.title,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, color = Color.White),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = mix.subtitle,
-                style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
-                color = SpotifyTextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        }
+        HomeCardsStyle.SPOTIFY_SQUARES -> {
+            Column(
+                modifier = Modifier
+                    .width(148.dp)
+                    .vibePressScale()
+                    .clickable(onClick = onOpenDetails),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Box {
+                    PlaylistCoverCollage(
+                        artworkUris = mix.tracks.map { it.artworkUri },
+                        size = 148.dp,
+                        cornerRadius = 4.dp
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(6.dp)
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(SpotifyGreen)
+                            .clickable(onClick = onQuickPlay),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = "Играть", tint = Color.Black, modifier = Modifier.size(20.dp))
+                    }
+                }
+                Column {
+                    Text(
+                        text = mix.title,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, color = Color.White),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = mix.subtitle,
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+                        color = SpotifyTextSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        HomeCardsStyle.SOUNDCLOUD_DENSE -> {
+            val shape = RoundedCornerShape(8.dp)
+            Column(
+                modifier = Modifier
+                    .width(144.dp)
+                    .vibePressScale()
+                    .clip(shape)
+                    .background(Color(0xFF181818))
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
+                    .clickable(onClick = onOpenDetails)
+                    .padding(7.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box {
+                    PlaylistCoverCollage(
+                        artworkUris = mix.tracks.map { it.artworkUri },
+                        size = 130.dp,
+                        cornerRadius = 5.dp
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(5.dp)
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFFF5500))
+                            .clickable(onClick = onQuickPlay),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = "Играть", tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Text(
+                    text = mix.title,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, color = Color.White),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = mix.subtitle,
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
+                    color = SpotifyTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        HomeCardsStyle.YANDEX_BENTO -> {
+            val shape = RoundedCornerShape(22.dp)
+            Box(
+                modifier = Modifier
+                    .width(168.dp)
+                    .height(216.dp)
+                    .vibePressScale()
+                    .clip(shape)
+                    .background(Brush.verticalGradient(listOf(c2.copy(alpha = 0.85f), Color(0xFF17171B))))
+                    .clickable(onClick = onOpenDetails)
+                    .padding(10.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Box {
+                        PlaylistCoverCollage(
+                            artworkUris = mix.tracks.map { it.artworkUri },
+                            size = 148.dp,
+                            cornerRadius = 16.dp
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(6.dp)
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(c1)
+                                .clickable(onClick = onQuickPlay),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = "Играть", tint = Color.Black, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = mix.title,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.ExtraBold, color = Color.White),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = mix.subtitle,
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+                        color = SpotifyTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        HomeCardsStyle.STANDARD -> {
+            val shape = RoundedCornerShape(18.dp)
+            Box(
+                modifier = Modifier
+                    .width(164.dp)
+                    .height(212.dp)
+                    .vibePressScale()
+                    .clip(shape)
+                    .background(Brush.verticalGradient(listOf(c2, Color(0xFF121318))))
+                    .border(1.dp, c1.copy(alpha = 0.35f), shape)
+                    .clickable(onClick = onOpenDetails)
+                    .padding(10.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Box {
+                        PlaylistCoverCollage(
+                            artworkUris = mix.tracks.map { it.artworkUri },
+                            size = 144.dp,
+                            cornerRadius = 12.dp
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(6.dp)
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(c1)
+                                .clickable(onClick = onQuickPlay),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = "Играть", tint = Color.Black, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = mix.title,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, color = Color.White),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = mix.subtitle,
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+                        color = SpotifyTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }
@@ -2111,44 +2811,81 @@ private fun SectionCarousel(
     tracks: List<TrackEntity>,
     currentPlayingUri: String?,
     isPlaybackPlaying: Boolean = true,
-    cardWidth: Dp = 142.dp,
+    cardsStyle: HomeCardsStyle = HomeCardsStyle.STANDARD,
     onPlayTracks: (List<TrackEntity>, Int) -> Unit
 ) {
-    val artSize = cardWidth - 14.dp
+    val cardWidth = when (cardsStyle) {
+        HomeCardsStyle.SPOTIFY_SQUARES -> 148.dp
+        HomeCardsStyle.APPLE_SHOWCASE -> 170.dp
+        HomeCardsStyle.SOUNDCLOUD_DENSE -> 136.dp
+        HomeCardsStyle.YANDEX_BENTO -> 146.dp
+        HomeCardsStyle.STANDARD -> 142.dp
+    }
+    val innerPad = when (cardsStyle) {
+        HomeCardsStyle.SPOTIFY_SQUARES, HomeCardsStyle.APPLE_SHOWCASE -> 0.dp
+        HomeCardsStyle.SOUNDCLOUD_DENSE -> 6.dp
+        else -> 7.dp
+    }
+    val artCorner = when (cardsStyle) {
+        HomeCardsStyle.SPOTIFY_SQUARES -> 4.dp
+        HomeCardsStyle.SOUNDCLOUD_DENSE -> 5.dp
+        HomeCardsStyle.YANDEX_BENTO -> 16.dp
+        HomeCardsStyle.APPLE_SHOWCASE -> 12.dp
+        HomeCardsStyle.STANDARD -> 10.dp
+    }
+    val cardCorner = when (cardsStyle) {
+        HomeCardsStyle.SPOTIFY_SQUARES -> 6.dp
+        HomeCardsStyle.SOUNDCLOUD_DENSE -> 8.dp
+        HomeCardsStyle.YANDEX_BENTO -> 20.dp
+        HomeCardsStyle.APPLE_SHOWCASE -> 12.dp
+        HomeCardsStyle.STANDARD -> 14.dp
+    }
+    val artSize = cardWidth - innerPad * 2
     Column {
         VibeSectionHeader(title = title, subtitle = subtitle)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (cardsStyle == HomeCardsStyle.SOUNDCLOUD_DENSE) 10.dp else 12.dp)
         ) {
-            itemsIndexed(tracks) { index, track ->
+            itemsIndexed(tracks, key = { idx, tr -> "${title}_${idx}_${tr.id}" }) { index, track ->
                 val isPlaying = track.uri == currentPlayingUri && currentPlayingUri != null
+                val cardBg = when {
+                    cardsStyle == HomeCardsStyle.SPOTIFY_SQUARES || cardsStyle == HomeCardsStyle.APPLE_SHOWCASE -> Color.Transparent
+                    isPlaying -> SpotifyGreen.copy(alpha = 0.14f)
+                    cardsStyle == HomeCardsStyle.SOUNDCLOUD_DENSE -> Color(0xFF181818)
+                    else -> Color.White.copy(alpha = 0.03f)
+                }
+                val showBorder = cardsStyle != HomeCardsStyle.SPOTIFY_SQUARES && cardsStyle != HomeCardsStyle.APPLE_SHOWCASE
                 Column(
                     modifier = Modifier
                         .width(cardWidth)
                         .vibePressScale()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (isPlaying) SpotifyGreen.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.03f))
-                        .border(
-                            1.dp,
-                            if (isPlaying) SpotifyGreen.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.06f),
-                            RoundedCornerShape(14.dp)
+                        .clip(RoundedCornerShape(cardCorner))
+                        .background(cardBg)
+                        .then(
+                            if (showBorder) {
+                                Modifier.border(
+                                    1.dp,
+                                    if (isPlaying) SpotifyGreen.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.06f),
+                                    RoundedCornerShape(cardCorner)
+                                )
+                            } else Modifier
                         )
                         .clickable { onPlayTracks(tracks, index) }
-                        .padding(7.dp)
+                        .padding(innerPad)
                 ) {
                     Box {
                         ArtworkImage(
                             artworkUri = track.artworkUri,
                             contentDescription = track.title,
                             size = artSize,
-                            cornerRadius = 10.dp
+                            cornerRadius = artCorner
                         )
                         if (isPlaying) {
                             Box(
                                 modifier = Modifier
                                     .size(artSize)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(artCorner))
                                     .background(Color.Black.copy(alpha = 0.42f)),
                                 contentAlignment = Alignment.Center
                             ) {

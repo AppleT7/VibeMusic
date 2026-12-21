@@ -41,6 +41,8 @@ import androidx.compose.material.icons.filled.FontDownload
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Restore
@@ -85,6 +87,12 @@ import coil.compose.AsyncImage
 import com.vibemusic.app.data.prefs.AppBgPreset
 import com.vibemusic.app.data.prefs.AppFontStyle
 import com.vibemusic.app.data.prefs.AppStylePreset
+import com.vibemusic.app.data.prefs.HomeCardsStyle
+import com.vibemusic.app.data.prefs.HomeHeaderStyle
+import com.vibemusic.app.data.prefs.HomeLayoutConfig
+import com.vibemusic.app.data.prefs.HomeLayoutPresets
+import com.vibemusic.app.data.prefs.HomeShortcutsStyle
+import com.vibemusic.app.data.prefs.HomeWaveStyle
 import com.vibemusic.app.data.prefs.HudElementLayout
 import com.vibemusic.app.data.prefs.LauncherIconStyle
 import com.vibemusic.app.data.prefs.LogoShape
@@ -147,6 +155,9 @@ fun CustomizationScreen(
     onShowPlayerLyricsPillChange: (Boolean) -> Unit = {},
     onKeepScreenOnChange: (Boolean) -> Unit = {},
     onHomeSectionVisibleChange: (String, Boolean) -> Unit = { _, _ -> },
+    homeLayout: HomeLayoutConfig = HomeLayoutPresets.forStylePreset(prefs.stylePreset),
+    onHomeLayoutChange: (HomeLayoutConfig) -> Unit = {},
+    onResetHomeLayout: () -> Unit = {},
     onMeshGradientChange: (Boolean) -> Unit = {},
     onMaterialYouChange: (Boolean) -> Unit = {},
     onHapticsChange: (Boolean) -> Unit = {},
@@ -1052,35 +1063,171 @@ fun CustomizationScreen(
                 }
             }
 
-            // 6b. Home Screen Section Builder
+            // 6b. Home Screen Section Builder (1-to-1 per platform + fully customizable)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(prefs.cardCornerRadiusDp.dp))
                     .background(SpotifyCard)
-                    .padding(16.dp)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Конструктор Главного экрана", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
-                Text("Включите только нужные вам разделы (например, уберите чарты в поездке):", style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(8.dp))
-                listOf(
-                    Triple("wave", "Моя волна", prefs.homeShowWave),
-                    Triple("mixes", "Миксы дня", prefs.homeShowMixes),
-                    Triple("recent", "Недавно слушали", prefs.homeShowRecent),
-                    Triple("charts", "Топ-чарты мира и РФ", prefs.homeShowCharts)
-                ).forEach { (key, title, enabled) ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(title, color = SpotifyTextPrimary, modifier = Modifier.weight(1f))
-                        Switch(
-                            checked = enabled,
-                            onCheckedChange = { onHomeSectionVisibleChange(key, it) },
-                            colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = SpotifyGreen)
+                val activeHomeLayout = remember(homeLayout) { homeLayout.normalized() }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Конструктор Главного экрана", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onResetHomeLayout) {
+                        Text("Сбросить", color = SpotifyGreen)
+                    }
+                }
+                Text(
+                    "Настройте каждый блок или соберите свой главный экран. Выбор стиля выше автоматически ставит готовую раскладку.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+
+                Text("Шапка", style = MaterialTheme.typography.labelMedium, color = SpotifyGreen, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HomeHeaderStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = activeHomeLayout.headerStyle == style,
+                            onClick = { onHomeLayoutChange(activeHomeLayout.copy(headerStyle = style)) },
+                            label = { Text(style.label, fontSize = 12.sp, maxLines = 1, softWrap = false) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = SpotifyGreen,
+                                selectedLabelColor = Color.Black
+                            )
                         )
+                    }
+                }
+
+                Text("Блок «Моя волна»", style = MaterialTheme.typography.labelMedium, color = SpotifyGreen, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HomeWaveStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = activeHomeLayout.waveStyle == style,
+                            onClick = { onHomeLayoutChange(activeHomeLayout.copy(waveStyle = style)) },
+                            label = { Text(style.label, fontSize = 12.sp, maxLines = 1, softWrap = false) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = SpotifyGreen,
+                                selectedLabelColor = Color.Black
+                            )
+                        )
+                    }
+                }
+
+                Text("Быстрый доступ", style = MaterialTheme.typography.labelMedium, color = SpotifyGreen, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HomeShortcutsStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = activeHomeLayout.shortcutsStyle == style,
+                            onClick = { onHomeLayoutChange(activeHomeLayout.copy(shortcutsStyle = style)) },
+                            label = { Text(style.label, fontSize = 12.sp, maxLines = 1, softWrap = false) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = SpotifyGreen,
+                                selectedLabelColor = Color.Black
+                            )
+                        )
+                    }
+                }
+
+                Text("Карточки подборок", style = MaterialTheme.typography.labelMedium, color = SpotifyGreen, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HomeCardsStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = activeHomeLayout.cardsStyle == style,
+                            onClick = { onHomeLayoutChange(activeHomeLayout.copy(cardsStyle = style)) },
+                            label = { Text(style.label, fontSize = 12.sp, maxLines = 1, softWrap = false) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = SpotifyGreen,
+                                selectedLabelColor = Color.Black
+                            )
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(2.dp))
+                Text("Разделы и порядок", style = MaterialTheme.typography.labelMedium, color = SpotifyGreen, fontWeight = FontWeight.Bold)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val ordered = activeHomeLayout.sectionOrder
+                    ordered.forEachIndexed { idx, section ->
+                        val enabled = activeHomeLayout.isVisible(section)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.05f))
+                                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${idx + 1}. ${section.label}",
+                                color = if (enabled) SpotifyTextPrimary else SpotifyTextSecondary,
+                                fontWeight = if (enabled) FontWeight.SemiBold else FontWeight.Normal,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                enabled = idx > 0,
+                                onClick = { onHomeLayoutChange(activeHomeLayout.moveSectionUp(section)) },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.KeyboardArrowUp,
+                                    contentDescription = "Выше",
+                                    tint = if (idx > 0) SpotifyGreen else SpotifyTextSecondary.copy(alpha = 0.3f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(
+                                enabled = idx < ordered.lastIndex,
+                                onClick = { onHomeLayoutChange(activeHomeLayout.moveSectionDown(section)) },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "Ниже",
+                                    tint = if (idx < ordered.lastIndex) SpotifyGreen else SpotifyTextSecondary.copy(alpha = 0.3f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            Switch(
+                                checked = enabled,
+                                onCheckedChange = { checked ->
+                                    onHomeLayoutChange(activeHomeLayout.withSectionVisible(section, checked))
+                                    section.legacyKey?.let { key ->
+                                        onHomeSectionVisibleChange(key, checked)
+                                    }
+                                },
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = SpotifyGreen)
+                            )
+                        }
                     }
                 }
             }

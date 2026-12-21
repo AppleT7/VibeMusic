@@ -6,7 +6,8 @@ runs each inside an isolated `auto/<slug>` branch, and never touches `main`.
 
 ## Active Queue (Autopilot-Safe)
 
-<!-- Add next autopilot-safe tasks here -->
+- [ ] [desktop-search-resilience-tests] [desktop] Add unit tests covering Desktop ArtworkCache null/failed artwork safety, duplicate track ID list resilience, SoundCloud resolve-to-search fallback, and Yandex chart parsing without touching UI.
+- [ ] [pwa-visualizer-2-studio] [web-pwa] Upgrade web-pwa/js/visualizer-studio.js with Studio Visualizer 2.0 parity (placement, height, neon glow, mirror reflection, falling peak caps, auto-gain, animated rainbow mode, Club/Bg preset) + expand visualizer-studio.test.cjs.
 
 ## Architecture / Lead Sprints (Antigravity + Team)
 
@@ -24,7 +25,8 @@ runs each inside an isolated `auto/<slug>` branch, and never touches `main`.
 
 - [x] [desktop-visualizer-studio-1to1] [desktop] Ported 8-mode Visualizer Studio and symmetrical platform presets (`StudioVisualizer.kt`, `StudioVisualizerConfigTest.kt`, `ScreensPlayer.kt`). (merged PR #43)
 - [x] [android-charts-vpn-reliability] [app] Per-source 7.5s timeouts, fast OkHttp timeouts, Apple→iTunes fallback, Yandex `Accept-Language`, and auto-reload on reconnect. (verified on main)
-- [ ] [android-all-tabs-layout-reverted] [app] Reverted PR #44 (`bdfc8e5`): duplicated settings, removed Home carousels, overcrowded MiniPlayer. Future all-tabs layout customization must extend existing `AppStylePreset` / `CustomizationScreen` without duplicating cards or hiding carousels.
+- [x] [android-1to1-home-customizer] [app] Pure-Kotlin `HomeLayoutConfig.kt` (`hl1|` codec, 6 authentic 1-to-1 presets + `HomeLayoutStore`), `HomeLayoutConfigTest.kt`, symmetric visualizer+home switching in `MainViewModel.kt`, dynamic 8-section `HomeScreen.kt` (Spotify 2×3 grid, Yandex centered glowing Wave hero, Apple editorial showcase, SoundCloud vertical waveform feed), and upgraded existing `Конструктор Главного экрана` in `CustomizationScreen.kt` (zero duplicate cards, zero MiniPlayer/nav changes). Verified live on `R5GL63QD3FE` with screenshots across presets. (supersedes reverted PR #44)
+- [x] [android-all-tabs-layout-reverted] [app] Reverted PR #44 (`bdfc8e5`): duplicated settings, removed Home carousels, overcrowded MiniPlayer. Superseded for Home by `android-1to1-home-customizer`.
 - [x] [pwa-visualizer-studio-1to1] [web-pwa] 8-mode Canvas Visualizer Studio (`visualizer-studio.js`, `visualizer-studio.test.cjs`). (merged PR #45)
 - [x] [android-visualizer-studio-2] [app] Studio-Grade Visualizer 2.0 (`vs2` codec): 4 placements, height 36..220dp, auto-gain, falling peak caps, neon glow, mirror reflection, center-out symmetry, bar gap, animated rainbow spectrum, fullscreen preview modal, `"Клуб / Фон"` preset. (verified on main)
 
