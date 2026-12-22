@@ -76,6 +76,95 @@ fun main() {
     assertEquals(1, groups.size, "one duplicate group")
     assertEquals(2, groups.first().size, "two tracks in duplicate group")
 
+    // 3b. Sample-pack & short-clip protection in Duplicate Finder + WAV duration parser
+    val protectedTracks = listOf(
+        LocalTrack("s1", "/mnt/data/SOUNDPACK/FX/Rain.wav", "Rain", "Cymatics", durationMs = 12_000L),
+        LocalTrack("s2", "/mnt/data/SOUNDPACK/FX/Rain_copy.wav", "Rain", "Cymatics", durationMs = 12_000L),
+        LocalTrack("s3", "/music/Loop.wav", "Loop", "Artist", durationMs = 8_000L),
+        LocalTrack("s4", "/music/Loop_2.wav", "Loop", "Artist", durationMs = 8_000L)
+    )
+    assertEquals(0, DesktopDuplicateFinder.findDuplicateGroups(protectedTracks).size, "short clips and sample packs excluded")
+
+    val tmpDir = java.nio.file.Files.createTempDirectory("vm-scanner-test").toFile()
+    try {
+        fun writePcmWav(file: java.io.File, seconds: Int, sampleRate: Int = 8000) {
+            val dataLen = sampleRate * 2 * seconds
+            val buf = java.nio.ByteBuffer.allocate(44 + dataLen).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            buf.put("RIFF".toByteArray(Charsets.US_ASCII))
+            buf.putInt(36 + dataLen)
+            buf.put("WAVE".toByteArray(Charsets.US_ASCII))
+            buf.put("fmt ".toByteArray(Charsets.US_ASCII))
+            buf.putInt(16)
+            buf.putShort(1) // PCM
+            buf.putShort(1) // mono
+            buf.putInt(sampleRate)
+            buf.putInt(sampleRate * 2) // byteRate
+            buf.putShort(2) // blockAlign
+            buf.putShort(16) // bitsPerSample
+            buf.put("data".toByteArray(Charsets.US_ASCII))
+            buf.putInt(dataLen)
+            file.writeBytes(buf.array())
+        }
+        val shortWav = java.io.File(tmpDir, "fx_8s.wav")
+        val longWav = java.io.File(tmpDir, "song_40s.wav")
+        writePcmWav(shortWav, 8)
+        writePcmWav(longWav, 40)
+        assertTrue(LibraryScanner.readWavDurationMs(shortWav) in 7_900L..8_100L, "8s WAV parsed accurately")
+        val nistWav = java.io.File(tmpDir, "nist_openhat_2s.wav")
+        val nistHeader = (
+            "NIST_1A\n   1024\n" +
+                "channel_count -i 2\n" +
+                "sample_count -i 88200\n" +
+                "sample_rate -i 44100\n" +
+                "sample_n_bytes -i 2\n" +
+                "end_head\n"
+            ).toByteArray(Charsets.US_ASCII)
+        val nistBytes = ByteArray(1024 + 400_000)
+        System.arraycopy(nistHeader, 0, nistBytes, 0, nistHeader.size)
+        nistWav.writeBytes(nistBytes)
+        assertTrue(LibraryScanner.readWavDurationMs(nistWav) in 1_900L..2_100L, "NIST_1A 2s WAV parsed accurately")
+        val filtered = LibraryScanner.scan(listOf(tmpDir.absolutePath), minDurationMs = 35_000L)
+        assertEquals(listOf("song_40s"), filtered.map { it.title }, "short 8s RIFF and 2s NIST clips skipped at 35s threshold")
+        val unfiltered = LibraryScanner.scan(listOf(tmpDir.absolutePath), minDurationMs = 0L)
+        assertEquals(3, unfiltered.size, "threshold 0 keeps all clips")
+        val hidden = LibraryScanner.scan(
+            listOf(tmpDir.absolutePath),
+            minDurationMs = 0L,
+            hiddenPaths = setOf(longWav.absolutePath)
+        )
+        assertEquals(listOf("fx_8s", "nist_openhat_2s"), hidden.map { it.title }.sorted(), "hidden paths skipped")
+
+        // Production / DAW / kits / beats folders must be skipped automatically
+        val prodRoot = java.io.File(tmpDir, "MusicRoot").apply { mkdirs() }
+        writePcmWav(java.io.File(prodRoot, "Artist - Real Song.wav"), 40)
+        listOf(
+            "Биты/RELAXA",
+            "Звуки/! @icceplugg ALI3N KIT",
+            "FL Studio/Sliced Audio",
+            "MyCustomBeat"
+        ).forEach { rel ->
+            val d = java.io.File(prodRoot, rel).apply { mkdirs() }
+            writePcmWav(java.io.File(d, "long_stem_50s.wav"), 50)
+        }
+        java.io.File(prodRoot, "MyCustomBeat/beat.flp").writeBytes(ByteArray(16))
+        val customExcluded = java.io.File(prodRoot, "VoiceMemos").apply { mkdirs() }
+        writePcmWav(java.io.File(customExcluded, "memo_50s.wav"), 50)
+
+        val prodFiltered = LibraryScanner.scan(
+            folders = listOf(prodRoot.absolutePath),
+            minDurationMs = 35_000L,
+            excludeProductionFolders = true,
+            excludedFolders = setOf(customExcluded.absolutePath)
+        )
+        assertEquals(
+            listOf("Real Song"),
+            prodFiltered.map { it.title },
+            "beats, kits, DAW, .flp project folders and excludedFolders must be skipped"
+        )
+    } finally {
+        tmpDir.deleteRecursively()
+    }
+
     // 4. Procedural Ambient Mixer offline PCM check
     val (silentL, silentR) = DesktopAmbientMixer.generateStereoFrame(256, emptyMap())
     assertTrue(silentL.all { it == 0f } && silentR.all { it == 0f }, "silent when all volumes zero")

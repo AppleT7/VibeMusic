@@ -29,12 +29,10 @@ require("supabase.url=" + "$" + "{{ secrets.SUPABASE_URL }}" in release and
         "release workflow must populate local.properties from GitHub secrets")
 require("updateSettings { it.copy(supabaseUrl = url, supabaseAnonKey = key) }" in controller,
         "reset must persist both server fields")
-require("confirmBackendReset" in settings and "restoreBundledSupabaseConfig()" in settings,
-        "the reset must require an explicit confirmation in Settings")
-require("URI(c.settings.supabaseUrl).host" in settings,
-        "the UI should show the current backend host without showing the key")
-require("после сброса выйдите из него и войдите повторно" in settings,
-        "the UI should explain sessions tied to a different project")
+require("Подключение к серверу VibeMusic" not in settings,
+        "user-facing Settings must not expose Supabase server controls")
+require("Текущий сервер:" not in settings,
+        "user-facing Settings must not display raw Supabase hostnames")
 require("loaded.supabaseUrl.ifBlank { AppBuildInfo.supabaseUrl }" in prefs,
         "normal upgrades must not silently overwrite a user's configured backend")
 require("loaded.supabaseAnonKey.ifBlank { AppBuildInfo.supabaseAnonKey }" in prefs,

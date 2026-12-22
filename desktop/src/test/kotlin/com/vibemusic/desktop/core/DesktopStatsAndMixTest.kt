@@ -75,5 +75,28 @@ fun main() {
     assertTrue(discovery != null && discovery.tracks.isNotEmpty(), "discovery mix present")
     assertTrue(discovery!!.tracks.none { it.title == "Алмазы" }, "known track excluded from discovery mix")
 
+    // 4. Cross-provider duplicate history merging & RU/EN artist alias canonicalization
+    assertEquals(
+        DesktopStatsAggregator.normalizeArtistKey("5opka"),
+        DesktopStatsAggregator.normalizeArtistKey("Пятёрка"),
+        "5opka and Пятёрка normalize to same key"
+    )
+    val crossProviderHistory = listOf(
+        DesktopTrackRecord("ytm:gDGF0SE0aVk@100@200", "Алмазы", "5opka", durationMs = 150_000L, playedAt = nowMs - 1_000L),
+        DesktopTrackRecord("ytm:gDGF0SE0aVk@100", "5opka - Алмазы (Official Audio)", "5opka", durationMs = 150_000L, playedAt = nowMs - 2_000L),
+        DesktopTrackRecord("sc:1738443048@50", "Алмазы", "Пятёрка", durationMs = 150_000L, playedAt = nowMs - 3_000L, artworkSource = "https://img.example/cover.jpg"),
+        DesktopTrackRecord("sc:999@10", "XXL", "MellSher, 5opka", durationMs = 140_000L, playedAt = nowMs - 4_000L),
+        DesktopTrackRecord("yt:abc12345678@20", "XXL", "5opka", durationMs = 140_000L, playedAt = nowMs - 5_000L)
+    )
+    val dedupHistory = DesktopStatsAggregator.deduplicateHistory(crossProviderHistory)
+    assertEquals(2, dedupHistory.size, "cross-provider history deduplicates to 2 unique songs")
+    assertEquals(3, dedupHistory.first().playCount, "Алмазы merged 3 plays across YT/SC/alias")
+    assertEquals("https://img.example/cover.jpg", dedupHistory.first().record.artworkSource, "best artwork preserved")
+    val dedupStats = DesktopStatsAggregator.compute(crossProviderHistory, StatsPeriod.DAYS_30, nowMs, zone)
+    assertEquals(2, dedupStats.uniqueTracks, "unique tracks merges YT+SC+prefix+alias")
+    assertEquals(2, dedupStats.uniqueArtists, "unique artists merges 5opka/Пятёрка + MellSher")
+    assertEquals(5, dedupStats.topArtists.first().plays, "5opka total plays across all 5 events")
+    assertEquals("5opka", dedupStats.topArtists.first().artist, "display prefers canonical 5opka")
+
     println("STATS_AND_MIX_TEST_OK")
 }

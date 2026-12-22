@@ -666,18 +666,25 @@ class DesktopLibrarySyncClient {
             return snapshot
         }
 
-        private fun DesktopSyncTrackSnapshot.toRecord() =
-            com.vibemusic.desktop.core.DesktopTrackRecord(
+        private fun DesktopSyncTrackSnapshot.toRecord(): com.vibemusic.desktop.core.DesktopTrackRecord {
+            val playableUrl = when (provider) {
+                "youtube", "youtube_music" -> "https://www.youtube.com/watch?v=$providerTrackId"
+                "itunes", "apple_music" -> "ytsearch1:${artist} ${title}".trim()
+                else -> null
+            }
+            return com.vibemusic.desktop.core.DesktopTrackRecord(
                 id = localId,
                 title = title,
                 artist = artist,
                 album = album,
                 durationMs = durationMs,
                 artworkSource = artworkUrl.ifBlank { null },
+                webpageUrl = playableUrl,
                 source = "Облачная библиотека",
                 provider = provider,
                 providerTrackId = providerTrackId
             )
+        }
 
         private fun sameProviderIdentity(
             record: com.vibemusic.desktop.core.DesktopTrackRecord,

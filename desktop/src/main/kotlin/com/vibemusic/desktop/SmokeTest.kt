@@ -26,8 +26,18 @@ fun main() = runBlocking {
         if (!ok) failures++
     }
 
-    val musicDir = File("/tmp/vibemusic-music")
-    val tracks = LibraryScanner.scan(listOf(musicDir.absolutePath))
+    val musicDir = File("/tmp/vibemusic-music").apply { mkdirs() }
+    val toneMp3 = File(musicDir, "test-tone.mp3")
+    val toneWav = File(musicDir, "test-tone-2.wav")
+    if (!toneMp3.isFile || toneMp3.length() < 20_000L) {
+        ProcessBuilder("ffmpeg", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=5", "-q:a", "4", toneMp3.absolutePath)
+            .redirectErrorStream(true).start().waitFor()
+    }
+    if (!toneWav.isFile || toneWav.length() < 20_000L) {
+        ProcessBuilder("ffmpeg", "-y", "-f", "lavfi", "-i", "sine=frequency=523:duration=5", toneWav.absolutePath)
+            .redirectErrorStream(true).start().waitFor()
+    }
+    val tracks = LibraryScanner.scan(listOf(musicDir.absolutePath), minDurationMs = 0L)
     check("library-scanner", tracks.size >= 2, "tracks=${tracks.size} titles=${tracks.map { it.title }} durations=${tracks.map { it.durationMs }}")
 
     // Personal collection persistence (favorites, playlists, history) with a temp file.

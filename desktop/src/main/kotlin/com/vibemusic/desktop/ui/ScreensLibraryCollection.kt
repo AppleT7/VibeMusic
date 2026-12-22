@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vibemusic.desktop.core.DesktopPlaylist
+import com.vibemusic.desktop.core.DesktopStatsAggregator
 import com.vibemusic.desktop.core.DesktopTrackRecord
 import com.vibemusic.desktop.core.VibePalette
 
@@ -46,6 +47,10 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
     var showAddTrack by remember { mutableStateOf(false) }
     var playlistName by remember { mutableStateOf("") }
 
+    val uniqueHistory = remember(c.collection.history) {
+        DesktopStatsAggregator.deduplicateHistory(c.collection.history)
+    }
+
     Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -54,7 +59,7 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
         ) {
             FilterChip(selected = tab == "favorites", onClick = { tab = "favorites" }, label = { Text("Избранное • ${c.collection.favorites.size}") })
             FilterChip(selected = tab == "playlists", onClick = { tab = "playlists" }, label = { Text("Плейлисты • ${c.collection.playlists.size}") })
-            FilterChip(selected = tab == "history", onClick = { tab = "history" }, label = { Text("История • ${c.collection.history.size}") })
+            FilterChip(selected = tab == "history", onClick = { tab = "history" }, label = { Text("История • ${uniqueHistory.size}") })
             Spacer(Modifier.weight(1f))
             ActionButton(
                 if (c.librarySyncBusy) "Синхронизация…" else "↻ Синхронизировать",
@@ -63,7 +68,7 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
             ) { c.syncLibrary() }
         }
         Text(
-            if (c.session != null) "Синхронизация запускается вручную. Локальные аудиофайлы остаются на этом компьютере."
+            if (c.session != null) "Избранное, плейлисты и история синхронизируются автоматически с вашим аккаунтом."
             else "Войдите в аккаунт, чтобы синхронизировать избранное, плейлисты и историю.",
             color = pal.textColor.copy(alpha = 0.55f),
             fontSize = 11.sp
@@ -194,11 +199,11 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f)) {
                         SectionTitle("История прослушивания", pal)
-                        Text("Последние 200 запусков. История сохраняется на этом компьютере.", color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp)
+                        Text("Уникальные треки без дубликатов (${uniqueHistory.size}).", color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp)
                     }
                     ActionButton("Очистить историю", pal, enabled = c.collection.history.isNotEmpty()) { c.clearHistory() }
                 }
-                if (c.collection.history.isEmpty()) {
+                if (uniqueHistory.isEmpty()) {
                     CollectionEmptyState(
                         title = "История пока пуста",
                         subtitle = "Здесь появятся треки после начала воспроизведения.",
@@ -206,7 +211,8 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                     )
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        itemsIndexed(c.collection.history, key = { idx, track -> "${idx}:${track.id}" }) { _, track ->
+                        itemsIndexed(uniqueHistory, key = { idx, item -> "${idx}:${item.record.id}" }) { _, item ->
+                            val track = item.record
                             CollectionTrackRow(
                                 track = track,
                                 pal = pal,
@@ -215,7 +221,8 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                                 primaryEnabled = track.canReplay,
                                 onQueue = { c.enqueueSavedTrack(track) },
                                 secondaryAction = "",
-                                onSecondary = {}
+                                onSecondary = {},
+                                badgeText = if (item.playCount > 1) "${item.playCount}×" else null
                             )
                         }
                     }
@@ -321,7 +328,8 @@ private fun CollectionTrackRow(
     primaryEnabled: Boolean,
     onQueue: () -> Unit,
     secondaryAction: String,
-    onSecondary: () -> Unit
+    onSecondary: () -> Unit,
+    badgeText: String? = null
 ) {
     Row(
         Modifier.fillMaxWidth()
@@ -343,6 +351,10 @@ private fun CollectionTrackRow(
             if (!track.canReplay) {
                 Text("Файл или источник недоступен", color = Color(0xFFFBBF24), fontSize = 10.sp)
             }
+        }
+        if (!badgeText.isNullOrBlank()) {
+            PillBadge(badgeText, pal.accentColor)
+            Spacer(Modifier.width(8.dp))
         }
         ActionButton("В очередь", pal, enabled = primaryEnabled, onClick = onQueue)
         Spacer(Modifier.width(6.dp))

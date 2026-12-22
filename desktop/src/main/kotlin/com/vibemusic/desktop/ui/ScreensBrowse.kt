@@ -68,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vibemusic.desktop.core.ChartEntry
+import com.vibemusic.desktop.core.DesktopStatsAggregator
 import com.vibemusic.desktop.core.DesktopWaveMood
 import com.vibemusic.desktop.core.DesktopWaveCharacter
 import com.vibemusic.desktop.core.DesktopWaveLanguage
@@ -459,11 +460,15 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
                             if (c.collection.history.isEmpty()) {
                                 Text("Здесь появятся треки после прослушивания.", color = pal.textColor.copy(alpha = 0.58f), fontSize = 12.sp)
                             } else {
+                                val uniqueRecent = remember(c.collection.history) {
+                                    DesktopStatsAggregator.deduplicateHistory(c.collection.history).take(12)
+                                }
                                 Row(
                                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    c.collection.history.take(12).forEach { record ->
+                                    uniqueRecent.forEach { entry ->
+                                        val record = entry.record
                                         Column(
                                             modifier = Modifier
                                                 .width(156.dp)
@@ -475,7 +480,13 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
                                         ) {
                                             Artwork(record.artworkSource, 136.dp, pal = pal, cornerRadius = 10.dp)
                                             Text(record.title, color = pal.textColor, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(record.artist, color = pal.textColor.copy(alpha = 0.58f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                if (entry.playCount > 1) "${record.artist} • ${entry.playCount}×" else record.artist,
+                                                color = pal.textColor.copy(alpha = 0.58f),
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
                                 }
@@ -538,13 +549,52 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
                 }
                 com.vibemusic.desktop.core.DesktopHomeSection.CHARTS -> {
                     GlassCard(pal, Modifier.fillMaxWidth(), cardRadius) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                SectionTitle("Чарты мира и РФ", pal)
-                                ActionButton("Все чарты", pal) { c.navigate("charts") }
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    SectionTitle("Топ-чарты", pal)
+                                    listOf(
+                                        Triple("РФ", "all", "РФ"),
+                                        Triple("Мир", "all", "Мир"),
+                                        Triple("РФ", "yandex", "Яндекс")
+                                    ).forEach { (reg, plat, label) ->
+                                        val selected = c.chartsRegion == reg && c.chartsPlatform == plat
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { c.loadCharts(reg, plat) },
+                                            label = { Text(label, fontSize = 11.sp) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = pal.accentColor,
+                                                selectedLabelColor = Color.Black
+                                            )
+                                        )
+                                    }
+                                }
+                                ActionButton("Все ${c.chartList.size.coerceAtLeast(50)}", pal) { c.navigate("charts") }
                             }
-                            if (c.chartList.isEmpty()) Text(if (c.chartLoading) "Загружаем чарты…" else "Пока нет данных для этого региона.", color = pal.textColor.copy(alpha = 0.55f), fontSize = 12.sp)
-                            c.chartList.take(6).forEach { ChartCompactRow(it, c, pal) }
+                            if (c.chartList.isEmpty()) {
+                                Text(
+                                    if (c.chartLoading) "Загружаем чарты…" else "Пока нет данных для этого региона.",
+                                    color = pal.textColor.copy(alpha = 0.55f),
+                                    fontSize = 12.sp
+                                )
+                            } else {
+                                c.chartList.take(20).chunked(2).forEach { pair ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        pair.forEach { entry ->
+                                            HomeChartCard(entry, c, pal, Modifier.weight(1f))
+                                        }
+                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -554,23 +604,77 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
 }
 
 @Composable
-private fun ChartCompactRow(entry: ChartEntry, c: AppController, pal: VibePalette) {
+private fun HomeChartCard(entry: ChartEntry, c: AppController, pal: VibePalette, modifier: Modifier = Modifier) {
+    val isFav = c.isChartFavorite(entry)
+    val rankColor = when (entry.rank) {
+        1 -> pal.accentColor
+        2 -> Color(0xFF38BDF8)
+        3 -> Color(0xFFF59E0B)
+        else -> pal.textColor.copy(alpha = 0.52f)
+    }
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White.copy(alpha = 0.045f))
+            .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(12.dp))
             .clickable { c.playChart(entry) }
-            .padding(vertical = 4.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("${entry.rank}", color = pal.accentColor, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.width(24.dp))
-        Artwork(entry.artworkUrl, 38.dp, pal = pal, cornerRadius = 8.dp)
+        Text(
+            entry.rank.toString().padStart(2, '0'),
+            color = rankColor,
+            fontWeight = FontWeight.Black,
+            fontSize = 14.sp,
+            modifier = Modifier.width(26.dp)
+        )
+        Artwork(entry.artworkUrl, 52.dp, pal = pal, cornerRadius = 9.dp)
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(entry.title, color = pal.textColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(entry.artist, color = pal.textColor.copy(alpha = 0.55f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                entry.title,
+                color = pal.textColor,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                entry.artist,
+                color = pal.textColor.copy(alpha = 0.62f),
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable { c.openArtist(entry.artist) }
+            )
         }
-        Icon(Icons.Default.PlayArrow, "Играть", tint = pal.accentColor, modifier = Modifier.size(20.dp))
+        IconButton(onClick = { c.toggleFavoriteChart(entry) }, modifier = Modifier.size(30.dp)) {
+            Icon(
+                Icons.Default.Favorite,
+                contentDescription = "Избранное",
+                tint = if (isFav) pal.accentColor else pal.textColor.copy(alpha = 0.35f),
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        IconButton(onClick = { c.downloadChart(entry) }, modifier = Modifier.size(30.dp)) {
+            Icon(
+                Icons.Default.Download,
+                contentDescription = "Скачать",
+                tint = pal.textColor.copy(alpha = 0.58f),
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        Spacer(Modifier.width(4.dp))
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(pal.accentColor)
+                .clickable { c.playChart(entry) },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.PlayArrow, "Играть", tint = Color.Black, modifier = Modifier.size(19.dp))
+        }
     }
 }
 
@@ -1142,7 +1246,8 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
     }
 
     if (showDuplicates) {
-        val groups = remember(c.library) { c.findLocalDuplicates() }
+        val groups = remember(c.library, c.settings.minTrackDurationSec) { c.findLocalDuplicates() }
+        var confirmDeleteTrack by remember { mutableStateOf<com.vibemusic.desktop.core.LocalTrack?>(null) }
         AlertDialog(
             onDismissRequest = { showDuplicates = false },
             containerColor = pal.cardColor,
@@ -1151,21 +1256,43 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
             title = { Text("Поиск дубликатов") },
             text = {
                 if (groups.isEmpty()) {
-                    Text("Дубликаты не найдены.", color = pal.textColor.copy(alpha = 0.72f))
+                    Text(
+                        "Дубликаты среди полных треков не найдены. Короткие звуки и сэмпл-паки автоматически защищены.",
+                        color = pal.textColor.copy(alpha = 0.72f)
+                    )
                 } else {
-                    Column(Modifier.width(520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Найдено групп: ${groups.size}", color = pal.accentColor, fontSize = 12.sp)
+                    Column(Modifier.width(560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "Найдено групп: ${groups.size}. Рекомендуем сначала «Скрыть» — файл останется на диске.",
+                            color = pal.accentColor,
+                            fontSize = 12.sp
+                        )
                         groups.forEach { group ->
                             Column(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(pal.surfaceColor).padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
                                 Text("${group.first().artist} — ${group.first().title}", color = pal.textColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                 group.forEachIndexed { idx, tr ->
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(java.io.File(tr.path).name, color = pal.textColor.copy(alpha = 0.7f), fontSize = 11.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    val file = java.io.File(tr.path)
+                                    val sizeMb = if (file.isFile) "%.2f МБ".format(file.length() / 1048576.0) else "—"
+                                    val durLabel = if (tr.durationMs > 0L) formatMs(tr.durationMs) else "—"
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(file.name, color = pal.textColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                "${file.parent ?: ""} • $durLabel • $sizeMb",
+                                                color = pal.textColor.copy(alpha = 0.56f),
+                                                fontSize = 10.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                         if (idx > 0) {
-                                            ActionButton("Удалить копию", pal) { c.deleteLocalTrackFile(tr) }
+                                            ActionButton("Скрыть", pal, primary = true) { c.hideLocalTrack(tr) }
+                                            ActionButton("Удалить файл", pal) { confirmDeleteTrack = tr }
+                                        } else {
+                                            PillBadge("Оригинал", pal.accentColor)
                                         }
                                     }
                                 }
@@ -1178,6 +1305,30 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
                 TextButton(onClick = { showDuplicates = false }) { Text("Закрыть", color = pal.accentColor) }
             }
         )
+        confirmDeleteTrack?.let { doomed ->
+            AlertDialog(
+                onDismissRequest = { confirmDeleteTrack = null },
+                containerColor = pal.cardColor,
+                titleContentColor = pal.textColor,
+                textContentColor = pal.textColor,
+                title = { Text("Удалить файл с диска навсегда?") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Файл будет безвозвратно удалён с компьютера:", fontSize = 12.sp)
+                        Text(doomed.path, color = Color(0xFFF87171), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        c.deleteLocalTrackFile(doomed)
+                        confirmDeleteTrack = null
+                    }) { Text("Удалить навсегда", color = Color(0xFFF87171), fontWeight = FontWeight.Bold) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmDeleteTrack = null }) { Text("Отмена") }
+                }
+            )
+        }
     }
 
     infoTrack?.let { target ->

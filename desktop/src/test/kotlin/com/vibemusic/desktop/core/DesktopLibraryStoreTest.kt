@@ -115,6 +115,27 @@ fun main() {
             "A local file without explicit provider identity must stay device-local"
         }
 
+        val cloudYt = DesktopTrackRecord(
+            id = "youtube:dQw4w9WgXcQ",
+            title = "Cloud track",
+            artist = "Artist",
+            provider = "youtube",
+            providerTrackId = "dQw4w9WgXcQ"
+        )
+        check(cloudYt.canReplay) {
+            "A cloud-synced track with provider+providerTrackId should be replayable"
+        }
+        val legacyYtId = DesktopTrackRecord(
+            id = "ytm:gDGF0SE0aVk@1797896529863@1797896752481",
+            title = "Алмазы",
+            artist = "5opka"
+        )
+        val derivedSnapshot = DesktopSyncTrackSnapshot.from(legacyYtId)
+            ?: error("YouTube ID prefix with stacked timestamps should derive sync identity")
+        check(derivedSnapshot.provider == "youtube" && derivedSnapshot.providerTrackId == "gDGF0SE0aVk") {
+            "Derived YouTube sync snapshot should strip stacked @timestamps"
+        }
+
         val userA = "11111111-1111-4111-8111-111111111111"
         val userB = "22222222-2222-4222-8222-222222222222"
         val bootstrap = DesktopLibrarySyncBootstrap.queueInitialSnapshot(expected, userA)

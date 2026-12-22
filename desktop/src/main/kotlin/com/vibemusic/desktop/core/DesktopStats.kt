@@ -28,6 +28,11 @@ data class TrackStat(
     val sampleRecord: DesktopTrackRecord
 )
 
+data class DeduplicatedHistoryItem(
+    val record: DesktopTrackRecord,
+    val playCount: Int
+)
+
 data class DesktopStatsSnapshot(
     val totalPlays: Int,
     val totalDurationMs: Long,
@@ -46,6 +51,18 @@ object DesktopStatsAggregator {
         option = RegexOption.IGNORE_CASE
     )
     private val bracketNoiseRegex = Regex("""\((?:feat\.?|ft\.?|featuring)\s+([^)]+)\)""", RegexOption.IGNORE_CASE)
+    private val titleTagNoiseRegex = Regex(
+        """[\(\[]\s*(?:official\s+(?:video|audio|music\s+video|visualizer|lyric\s+video)|lyrics?|visualizer|snippet|audio|video|hd|hq|4k|slowed(?:\s*\+\s*reverb)?|sped\s*up|prod\.?\s+[^)\]]+|feat\.?\s+[^)\]]+|ft\.?\s+[^)\]]+|featuring\s+[^)\]]+)\s*[\)\]]""",
+        RegexOption.IGNORE_CASE
+    )
+    private val artistAliases = mapOf(
+        "pyatyorka" to "5opka",
+        "pyaterka" to "5opka",
+        "5orka" to "5opka",
+        "piaterka" to "5opka",
+        "pyatorka" to "5opka",
+        "5opka" to "5opka"
+    )
     private val cyrillicMap = mapOf(
         'а' to "a", 'б' to "b", 'в' to "v", 'г' to "g", 'д' to "d",
         'е' to "e", 'ё' to "yo", 'ж' to "zh", 'з' to "z", 'и' to "i",
@@ -67,8 +84,50 @@ object DesktopStatsAggregator {
 
     fun normalizeArtistKey(name: String): String {
         val low = name.trim().lowercase()
-        val key = transliterateRuToEn(low).replace(Regex("[^a-z0-9]+"), "")
-        return key.ifBlank { low }
+        val rawKey = transliterateRuToEn(low).replace(Regex("[^a-z0-9]+"), "")
+        val resolved = artistAliases[rawKey] ?: rawKey
+        return resolved.ifBlank { low }
+    }
+
+    fun cleanTitleForKey(rawTitle: String, rawArtist: String = ""): String {
+        var cleaned = rawTitle.replace(titleTagNoiseRegex, " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        val dashMatch = Regex("""^(.+?)\s*[-–—]\s+(.+)$""").matchEntire(cleaned)
+        if (dashMatch != null) {
+            val prefix = dashMatch.groupValues[1].trim()
+            val rest = dashMatch.groupValues[2].trim()
+            val artistKeys = splitArtists(rawArtist).map(::normalizeArtistKey).toSet()
+            val prefixKeys = splitArtists(prefix).map(::normalizeArtistKey).toSet()
+            if (rest.isNotBlank() && prefixKeys.isNotEmpty() && artistKeys.any { it in prefixKeys }) {
+                cleaned = rest
+            }
+        }
+        return transliterateRuToEn(cleaned.lowercase())
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .trim()
+            .ifBlank { cleaned.lowercase().trim() }
+    }
+
+    private fun artistKeySet(rawArtist: String, rawTitle: String = ""): Set<String> =
+        splitArtists(rawArtist, rawTitle).map(::normalizeArtistKey).filter { it.isNotBlank() }.toSet()
+
+    fun canonicalTrackKey(title: String, artist: String): String {
+        val tKey = cleanTitleForKey(title, artist)
+        val aKeys = artistKeySet(artist, title).sorted().joinToString(",")
+        return "$tKey|$aKeys"
+    }
+
+    private fun sameTrackMatch(
+        titleKeyA: String,
+        artistsA: Set<String>,
+        titleKeyB: String,
+        artistsB: Set<String>
+    ): Boolean {
+        if (titleKeyA.isBlank() || titleKeyA != titleKeyB) return false
+        if (artistsA == artistsB) return true
+        if (artistsA.isEmpty() || artistsB.isEmpty()) return true
+        return artistsA.containsAll(artistsB) || artistsB.containsAll(artistsA)
     }
 
     /**
@@ -107,6 +166,53 @@ object DesktopStatsAggregator {
         return result
     }
 
+    private fun preferredDisplayRecord(primary: DesktopTrackRecord, secondary: DesktopTrackRecord): DesktopTrackRecord {
+        val pickArt = primary.artworkSource?.takeIf { it.isNotBlank() } ?: secondary.artworkSource
+        val pickLocal = primary.localPath?.takeIf { it.isNotBlank() } ?: secondary.localPath
+        val pickWeb = primary.webpageUrl?.takeIf { it.isNotBlank() } ?: secondary.webpageUrl
+        val pickProvider = primary.provider?.takeIf { it.isNotBlank() } ?: secondary.provider
+        val pickProviderId = primary.providerTrackId?.takeIf { it.isNotBlank() } ?: secondary.providerTrackId
+        val pickPlayedAt = max(primary.playedAt, secondary.playedAt)
+        val pickDuration = primary.durationMs.takeIf { it > 0L } ?: secondary.durationMs
+        return primary.copy(
+            artworkSource = pickArt,
+            localPath = pickLocal,
+            webpageUrl = pickWeb,
+            provider = pickProvider,
+            providerTrackId = pickProviderId,
+            playedAt = pickPlayedAt,
+            durationMs = pickDuration
+        )
+    }
+
+    /**
+     * Merges repeated / cross-provider plays (YouTube, SoundCloud, Chart, replays) into a
+     * single history entry per song while preserving play counts and the best artwork/link.
+     */
+    fun deduplicateHistory(history: List<DesktopTrackRecord>): List<DeduplicatedHistoryItem> {
+        if (history.isEmpty()) return emptyList()
+        data class Bucket(
+            val titleKey: String,
+            var artistKeys: Set<String>,
+            var record: DesktopTrackRecord,
+            var count: Int
+        )
+        val buckets = ArrayList<Bucket>()
+        for (rec in history.sortedByDescending { it.playedAt }) {
+            val tKey = cleanTitleForKey(rec.title, rec.artist)
+            val aKeys = artistKeySet(rec.artist, rec.title)
+            val existing = buckets.firstOrNull { sameTrackMatch(it.titleKey, it.artistKeys, tKey, aKeys) }
+            if (existing == null) {
+                buckets += Bucket(tKey, aKeys, rec, 1)
+            } else {
+                existing.count += 1
+                existing.artistKeys = existing.artistKeys + aKeys
+                existing.record = preferredDisplayRecord(existing.record, rec)
+            }
+        }
+        return buckets.map { DeduplicatedHistoryItem(it.record, it.count) }
+    }
+
     private data class MutableArtistAgg(
         var plays: Int = 0,
         var totalMs: Long = 0L,
@@ -115,6 +221,8 @@ object DesktopStatsAggregator {
 
     private data class MutableTrackAgg(
         val key: String,
+        val titleKey: String,
+        var artistKeys: Set<String>,
         var plays: Int = 0,
         var totalMs: Long = 0L,
         var sample: DesktopTrackRecord
@@ -150,7 +258,7 @@ object DesktopStatsAggregator {
 
         val hourly = IntArray(24)
         val artistAggs = HashMap<String, MutableArtistAgg>()
-        val trackAggs = HashMap<String, MutableTrackAgg>()
+        val trackAggs = ArrayList<MutableTrackAgg>()
         val activeDays = HashSet<LocalDate>()
         var totalDuration = 0L
 
@@ -178,11 +286,16 @@ object DesktopStatsAggregator {
                 agg.displayCounts[artistName] = (agg.displayCounts[artistName] ?: 0) + 1
             }
 
-            val trackKey = "${rec.title.trim().lowercase()}|${normalizeArtistKey(rec.artist)}"
-            val existingTrack = trackAggs[trackKey]
+            val titleKey = cleanTitleForKey(rec.title, rec.artist)
+            val aKeys = artistKeySet(rec.artist, rec.title)
+            val existingTrack = trackAggs.firstOrNull {
+                sameTrackMatch(it.titleKey, it.artistKeys, titleKey, aKeys)
+            }
             if (existingTrack == null) {
-                trackAggs[trackKey] = MutableTrackAgg(
-                    key = trackKey,
+                trackAggs += MutableTrackAgg(
+                    key = canonicalTrackKey(rec.title, rec.artist),
+                    titleKey = titleKey,
+                    artistKeys = aKeys,
                     plays = 1,
                     totalMs = dur,
                     sample = rec
@@ -190,15 +303,18 @@ object DesktopStatsAggregator {
             } else {
                 existingTrack.plays += 1
                 existingTrack.totalMs += dur
-                if (existingTrack.sample.artworkSource.isNullOrBlank() && !rec.artworkSource.isNullOrBlank()) {
-                    existingTrack.sample = rec
-                }
+                existingTrack.artistKeys = existingTrack.artistKeys + aKeys
+                existingTrack.sample = preferredDisplayRecord(existingTrack.sample, rec)
             }
         }
 
         val topArtists = artistAggs.values.map { agg ->
             val bestName = agg.displayCounts.entries
-                .maxByOrNull { (name, count) -> count * 10 + if (name != name.lowercase()) 1 else 0 }
+                .maxByOrNull { (name, count) ->
+                    val latinBonus = if (name.any { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }) 1 else 0
+                    val capBonus = if (name != name.lowercase()) 1 else 0
+                    count * 10 + capBonus + latinBonus
+                }
                 ?.key.orEmpty()
             ArtistStat(artist = bestName, plays = agg.plays, totalMs = agg.totalMs)
         }
@@ -206,7 +322,7 @@ object DesktopStatsAggregator {
             .sortedWith(compareByDescending<ArtistStat> { it.plays }.thenByDescending { it.totalMs }.thenBy { it.artist.lowercase() })
             .take(artistLimit.coerceAtLeast(0))
 
-        val topTracks = trackAggs.values.map { agg ->
+        val topTracks = trackAggs.map { agg ->
             TrackStat(
                 key = agg.key,
                 title = agg.sample.title.ifBlank { "Без названия" },

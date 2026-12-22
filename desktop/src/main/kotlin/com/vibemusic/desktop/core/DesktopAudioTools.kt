@@ -91,6 +91,16 @@ object DesktopM3uCodec {
 
 object DesktopDuplicateFinder {
 
+    private val samplePathMarkers = listOf(
+        "soundpack", "sample pack", "samples", "drumkit", "drum kit",
+        "one-shot", "oneshot", "sfx", "/fx/", "\\fx\\", "cymatics"
+    )
+
+    private fun isSamplePackPath(path: String): Boolean {
+        val low = path.lowercase()
+        return samplePathMarkers.any { marker -> low.contains(marker) }
+    }
+
     private fun norm(raw: String): String =
         raw.lowercase()
             .replace(Regex("""\([^)]*\)|\[[^\]]*]"""), " ")
@@ -99,11 +109,20 @@ object DesktopDuplicateFinder {
 
     /**
      * Groups local tracks with identical normalized title+artist and duration within 5 seconds.
-     * Only groups of size >= 2 are returned.
+     * Short audio clips (< minDurationMs) and sample/SFX packs are excluded so user sound kits
+     * are never suggested for deletion.
      */
-    fun findDuplicateGroups(tracks: List<LocalTrack>): List<List<LocalTrack>> {
-        if (tracks.size < 2) return emptyList()
-        val byKey = tracks.groupBy { "${norm(it.title)}|${norm(it.artist)}" }
+    fun findDuplicateGroups(
+        tracks: List<LocalTrack>,
+        minDurationMs: Long = 35_000L
+    ): List<List<LocalTrack>> {
+        val eligible = tracks.filter { track ->
+            if (isSamplePackPath(track.path)) return@filter false
+            if (minDurationMs > 0L && track.durationMs in 1L until minDurationMs) return@filter false
+            true
+        }
+        if (eligible.size < 2) return emptyList()
+        val byKey = eligible.groupBy { "${norm(it.title)}|${norm(it.artist)}" }
             .filterKeys { !it.startsWith("|") && !it.endsWith("|") }
         val result = mutableListOf<List<LocalTrack>>()
         for (bucket in byKey.values) {

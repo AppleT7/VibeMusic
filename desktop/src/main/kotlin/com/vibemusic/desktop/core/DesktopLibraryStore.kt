@@ -31,7 +31,9 @@ data class DesktopTrackRecord(
     val position: Long = 0L
 ) {
     val canReplay: Boolean
-        get() = (!localPath.isNullOrBlank() && File(localPath).isFile) || !webpageUrl.isNullOrBlank()
+        get() = (!localPath.isNullOrBlank() && File(localPath).isFile) ||
+            !webpageUrl.isNullOrBlank() ||
+            (!provider.isNullOrBlank() && !providerTrackId.isNullOrBlank())
 }
 
 @Serializable
@@ -63,9 +65,20 @@ data class DesktopSyncTrackSnapshot(
         get() = "$provider:$providerTrackId"
 
     companion object {
+        private val youtubeIdFromPrefixRegex = Regex("""^(?:yt|ytm):([A-Za-z0-9_-]{11})(?:@\d+)*$""")
+        private val youtubeIdFromUrlRegex = Regex("""(?:[?&]v=|youtu\.be/)([A-Za-z0-9_-]{11})""")
+
         fun from(record: DesktopTrackRecord): DesktopSyncTrackSnapshot? {
-            val provider = record.provider?.trim()?.lowercase().orEmpty()
-            val providerTrackId = record.providerTrackId?.trim().orEmpty()
+            var provider = record.provider?.trim()?.lowercase().orEmpty()
+            var providerTrackId = record.providerTrackId?.trim().orEmpty()
+            if (provider.isBlank() || providerTrackId.isBlank()) {
+                val derivedYt = youtubeIdFromPrefixRegex.matchEntire(record.id.trim())?.groupValues?.getOrNull(1)
+                    ?: record.webpageUrl?.let { youtubeIdFromUrlRegex.find(it)?.groupValues?.getOrNull(1) }
+                if (!derivedYt.isNullOrBlank()) {
+                    provider = "youtube"
+                    providerTrackId = derivedYt
+                }
+            }
             val valid = when (provider) {
                 "itunes" -> Regex("^[1-9][0-9]*$").matches(providerTrackId)
                 "apple_music" -> Regex("^[A-Za-z0-9._-]{1,512}$").matches(providerTrackId)

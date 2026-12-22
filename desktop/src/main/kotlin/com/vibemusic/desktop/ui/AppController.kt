@@ -164,6 +164,8 @@ class AppController {
     var busy by mutableStateOf(false)
     var busyLabel by mutableStateOf("")
     var librarySyncBusy by mutableStateOf(false)
+    private var autoSyncJob: Job? = null
+    private var authExpiredNotified = false
     var updateInfo by mutableStateOf<DesktopUpdateInfo?>(null)
     var updateBusy by mutableStateOf(false)
     var isCheckingUpdates by mutableStateOf(false)
@@ -293,6 +295,15 @@ class AppController {
                 refreshSessionTokens()
                 refreshCommunity()
                 refreshFriends()
+                syncLibrary(silent = true)
+            }
+        }
+        scope.launch {
+            while (true) {
+                delay(180_000L)
+                if (session != null && !librarySyncBusy) {
+                    syncLibrary(silent = true)
+                }
             }
         }
         if (settings.musicFolders.isNotEmpty()) {
@@ -913,7 +924,62 @@ class AppController {
         }
     }
 
-    fun findLocalDuplicates(): List<List<LocalTrack>> = DesktopDuplicateFinder.findDuplicateGroups(library)
+    fun findLocalDuplicates(): List<List<LocalTrack>> =
+        DesktopDuplicateFinder.findDuplicateGroups(
+            tracks = library,
+            minDurationMs = settings.minTrackDurationSec.coerceAtLeast(35) * 1000L
+        )
+
+    fun setMinTrackDurationSec(sec: Int) {
+        val clean = sec.coerceIn(0, 180)
+        updateSettings { it.copy(minTrackDurationSec = clean) }
+        scanLibrary(silent = true)
+        notify(
+            if (clean == 0) "Фильтр коротких звуков выключен"
+            else "Скрываем звуки короче ${clean}с"
+        )
+    }
+
+    fun hideLocalTrack(track: LocalTrack) {
+        val canon = runCatching { File(track.path).canonicalPath }.getOrDefault(track.path)
+        updateSettings { current ->
+            val next = (current.hiddenTrackPaths + listOf(track.path, canon)).distinct()
+            current.copy(hiddenTrackPaths = next)
+        }
+        library = library.filterNot { it.id == track.id || it.path == track.path }
+        notify("Скрыто из медиатеки (файл на диске сохранён)")
+    }
+
+    fun clearHiddenTracks() {
+        updateSettings { it.copy(hiddenTrackPaths = emptyList()) }
+        scanLibrary(silent = true)
+        notify("Скрытые файлы снова доступны при сканировании")
+    }
+
+    fun setExcludeProductionFolders(enabled: Boolean) {
+        updateSettings { it.copy(excludeProductionFolders = enabled) }
+        scanLibrary(silent = true)
+        notify(
+            if (enabled) "Папки битов, китов, сэмплов и DAW скрыты"
+            else "Автоисключение папок битов и сэмплов выключено"
+        )
+    }
+
+    fun addExcludedFolder(path: String) {
+        val canon = runCatching { File(path).canonicalPath }.getOrDefault(path)
+        updateSettings { current ->
+            current.copy(excludedFolders = (current.excludedFolders + canon).distinct())
+        }
+        scanLibrary(silent = true)
+        notify("Папка исключена из медиатеки: ${File(canon).name}")
+    }
+
+    fun removeExcludedFolder(path: String) {
+        updateSettings { current ->
+            current.copy(excludedFolders = current.excludedFolders.filterNot { it == path })
+        }
+        scanLibrary(silent = true)
+    }
 
     fun deleteLocalTrackFile(track: LocalTrack) {
         scope.launch {
@@ -1052,7 +1118,19 @@ class AppController {
         }
         scope.launch {
             if (!silent) { busy = true; busyLabel = "Сканирую музыку…" }
-            val result = withContext(Dispatchers.IO) { LibraryScanner.scan(folders) }
+            val minDurMs = settings.minTrackDurationSec.coerceAtLeast(0) * 1000L
+            val hidden = settings.hiddenTrackPaths.toSet()
+            val excludeProd = settings.excludeProductionFolders
+            val exclFolders = settings.excludedFolders.toSet()
+            val result = withContext(Dispatchers.IO) {
+                LibraryScanner.scan(
+                    folders = folders,
+                    minDurationMs = minDurMs,
+                    hiddenPaths = hidden,
+                    excludeProductionFolders = excludeProd,
+                    excludedFolders = exclFolders
+                )
+            }
             library = result
             if (!silent) {
                 busy = false
@@ -1103,7 +1181,7 @@ class AppController {
                         discovery.search(config, query, provider)
                     } else {
                         Result.failure(IllegalStateException(
-                            "Мульти-поиск не настроен. Проверьте подключение Supabase в параметрах приложения."
+                            "Поиск временно недоступен. Проверьте подключение к интернету."
                         ))
                     }
                 }
@@ -1127,7 +1205,7 @@ class AppController {
 
         if (!cfg.isConfigured) {
             communityLoading = false
-            communityError = "Адрес Supabase или publishable/anon key не настроен. Откройте настройки и проверьте подключение."
+            communityError = "Сервис сообщества временно недоступен. Проверьте подключение к интернету."
             return
         }
 
@@ -1154,16 +1232,25 @@ class AppController {
 
     fun refreshCommunity() = loadCommunity()
 
-    /** Manual sync only. Local playback and editing remain available offline. */
-    fun syncLibrary() {
+    private fun scheduleAutoSync(delayMs: Long = 2_500L) {
+        if (session == null) return
+        autoSyncJob?.cancel()
+        autoSyncJob = scope.launch {
+            delay(delayMs)
+            syncLibrary(silent = true)
+        }
+    }
+
+    /** Syncs favorites, playlists and history with the user's cloud account. */
+    fun syncLibrary(silent: Boolean = false) {
         val account = session
         if (account == null) {
-            notify("Войдите в аккаунт VibeMusic, чтобы синхронизировать библиотеку", true)
+            if (!silent) notify("Войдите в аккаунт VibeMusic, чтобы синхронизировать библиотеку", true)
             return
         }
         val config = prefs.supabaseConfig()
         if (!config.isConfigured) {
-            notify("Supabase не настроен в параметрах приложения", true)
+            if (!silent) notify("Синхронизация временно недоступна. Проверьте интернет.", true)
             return
         }
         if (librarySyncBusy) return
@@ -1177,7 +1264,7 @@ class AppController {
                     config.anonKey,
                     account.refreshToken
                 ).getOrThrow()
-                require(tokens.first.isNotBlank()) { "Supabase не вернул новый access token" }
+                require(tokens.first.isNotBlank()) { "Не удалось обновить сессию аккаунта" }
                 check(session?.userId == account.userId) {
                     "Аккаунт изменился до начала синхронизации. Повторите операцию."
                 }
@@ -1223,13 +1310,17 @@ class AppController {
                 val merged = DesktopLibrarySyncMerge.merge(baseline, latest, result.data)
                     .copy(syncStates = latest.syncStates)
                 collection = libraryStore.save(merged)
-                notify(
-                    "Синхронизация завершена: отправлено ${result.pushed}, " +
-                        "получено ${result.applied}, локальных без стабильного ID: ${result.skippedLocalOnly}"
-                )
+                if (!silent) {
+                    notify(
+                        "Синхронизация завершена: отправлено ${result.pushed}, " +
+                            "получено ${result.applied}, локальных без облачной привязки: ${result.skippedLocalOnly}"
+                    )
+                }
             } catch (failure: Throwable) {
                 collection = libraryStore.load()
-                notify(failure.message ?: "Не удалось синхронизировать медиатеку", true)
+                if (!silent) {
+                    notify(failure.message ?: "Не удалось синхронизировать медиатеку", true)
+                }
             } finally {
                 librarySyncBusy = false
             }
@@ -1250,6 +1341,9 @@ class AppController {
                 notify("Не удалось сохранить медиатеку: ${it.message}", true)
                 collection
             }
+        if (session != null && mutations.isNotEmpty()) {
+            scheduleAutoSync()
+        }
     }
 
     private fun favoriteMutation(record: DesktopTrackRecord, operation: String): DesktopSyncMutation? {
@@ -1329,19 +1423,36 @@ class AppController {
         } else raw
     }
 
-    private fun DesktopTrackRecord.toPlayItem() = PlayItem(
-        id = id,
-        title = title,
-        artist = artist,
-        artworkUrl = artworkSource?.takeIf { it.startsWith("http://") || it.startsWith("https://") },
-        localPath = localPath,
-        localArtworkPath = artworkSource?.takeUnless { it.startsWith("http://") || it.startsWith("https://") },
-        webpageUrl = webpageUrl,
-        source = source,
-        durationMs = durationMs,
-        provider = provider,
-        providerTrackId = providerTrackId
-    )
+    private fun DesktopTrackRecord.toPlayItem(): PlayItem {
+        val localExists = !localPath.isNullOrBlank() && File(localPath).isFile
+        val resolvedProvider = provider?.trim()?.lowercase().orEmpty()
+        val resolvedProviderId = providerTrackId?.trim().orEmpty()
+        val fallbackStream = if (!localExists && resolvedProvider == "community" && resolvedProviderId.isNotBlank()) {
+            community.firstOrNull { it.id.equals(resolvedProviderId, ignoreCase = true) }?.audioUrl
+        } else null
+        val fallbackWeb = when {
+            !webpageUrl.isNullOrBlank() -> webpageUrl
+            localExists || !fallbackStream.isNullOrBlank() -> null
+            resolvedProvider in setOf("youtube", "youtube_music") && resolvedProviderId.isNotBlank() ->
+                "https://www.youtube.com/watch?v=$resolvedProviderId"
+            title.isNotBlank() -> "ytsearch1:${artist} ${title}".trim()
+            else -> null
+        }
+        return PlayItem(
+            id = id,
+            title = title,
+            artist = artist,
+            artworkUrl = artworkSource?.takeIf { it.startsWith("http://") || it.startsWith("https://") },
+            streamUrl = fallbackStream,
+            localPath = localPath,
+            localArtworkPath = artworkSource?.takeUnless { it.startsWith("http://") || it.startsWith("https://") },
+            webpageUrl = fallbackWeb,
+            source = source,
+            durationMs = durationMs,
+            provider = provider,
+            providerTrackId = providerTrackId
+        )
+    }
 
     fun isFavorite(trackId: String): Boolean = collection.favorites.any { it.id == trackId }
 
@@ -1487,7 +1598,7 @@ class AppController {
     fun playSavedTrack(track: DesktopTrackRecord) {
         val item = track.toPlayItem()
         val localExists = !item.localPath.isNullOrBlank() && File(item.localPath).isFile
-        if (!localExists && item.webpageUrl.isNullOrBlank()) {
+        if (!localExists && item.streamUrl.isNullOrBlank() && item.webpageUrl.isNullOrBlank()) {
             notify("Источник трека больше недоступен. Найдите его заново или добавьте локальный файл.", true)
             return
         }
@@ -1496,7 +1607,9 @@ class AppController {
 
     fun playSavedQueue(tracks: List<DesktopTrackRecord>) {
         val items = tracks.map { it.toPlayItem() }.filter { item ->
-            (!item.localPath.isNullOrBlank() && File(item.localPath).isFile) || !item.webpageUrl.isNullOrBlank()
+            (!item.localPath.isNullOrBlank() && File(item.localPath).isFile) ||
+                !item.streamUrl.isNullOrBlank() ||
+                !item.webpageUrl.isNullOrBlank()
         }
         if (items.isEmpty()) {
             notify("В этой подборке нет доступных для воспроизведения треков", true)
@@ -1534,9 +1647,11 @@ class AppController {
 
     private fun recordPlay(item: PlayItem) {
         // History is an event list: every start receives its own stable event UUID.
+        // Strip any trailing @<timestamp> suffix so replaying from history never stacks IDs.
         val timestamp = System.currentTimeMillis()
+        val baseId = item.id.replace(Regex("""(?:@\d+)+$"""), "")
         val record = item.toRecord().copy(
-            id = "${item.id}@${timestamp}",
+            id = "${baseId}@${timestamp}",
             eventId = DesktopLibraryIds.newUuid(),
             playedAt = timestamp
         )
@@ -1607,20 +1722,40 @@ class AppController {
         }
     }
 
-    fun playChart(entry: ChartEntry) {
-        val preview = entry.previewUrl?.takeIf { it.isNotBlank() }
-        val item = PlayItem(
-            id = "chart:${entry.title}:${entry.artist}",
-            title = entry.title, artist = entry.artist,
-            artworkUrl = entry.artworkUrl,
+    private fun ChartEntry.toPlayItem(): PlayItem {
+        val preview = previewUrl?.takeIf { it.isNotBlank() }
+        val stableId = if (!provider.isNullOrBlank() && !providerTrackId.isNullOrBlank()) {
+            "${provider.lowercase()}:$providerTrackId"
+        } else {
+            "chart:$title:$artist"
+        }
+        return PlayItem(
+            id = stableId,
+            title = title,
+            artist = artist,
+            artworkUrl = artworkUrl,
             streamUrl = preview,
-            webpageUrl = "ytsearch1:${entry.artist} ${entry.title}",
-            source = "Чарт ${entry.region}",
+            webpageUrl = "ytsearch1:$artist $title",
+            source = "Чарт $region",
             durationMs = 0L,
-            provider = entry.provider,
-            providerTrackId = entry.providerTrackId
+            provider = provider,
+            providerTrackId = providerTrackId
         )
-        playQueue(listOf(item), 0)
+    }
+
+    fun isChartFavorite(entry: ChartEntry): Boolean {
+        val item = entry.toPlayItem()
+        return collection.favorites.any {
+            it.id == item.id ||
+                (!item.provider.isNullOrBlank() && !item.providerTrackId.isNullOrBlank() &&
+                    it.provider == item.provider && it.providerTrackId == item.providerTrackId)
+        }
+    }
+
+    fun toggleFavoriteChart(entry: ChartEntry) = toggleFavorite(entry.toPlayItem())
+
+    fun playChart(entry: ChartEntry) {
+        playQueue(listOf(entry.toPlayItem()), 0)
     }
 
     fun openSource(track: OnlineTrack) {
@@ -2212,7 +2347,7 @@ class AppController {
         if (!cfg.isConfigured) {
             busy = false
             busyLabel = ""
-            notify("Вход через Google временно недоступен. Проверьте подключение Supabase.", true)
+            notify("Вход через Google временно недоступен. Проверьте подключение к интернету.", true)
             return
         }
 
@@ -2358,11 +2493,13 @@ class AppController {
     }
 
     private fun applySession(s: AuthSession) {
+        authExpiredNotified = false
         session = s
         prefs.saveSession(s)
         notify("Вход выполнен: ${s.displayName} (${s.publicId})")
         refreshCommunity()
         refreshFriends()
+        syncLibrary(silent = true)
     }
 
     fun logout() {
@@ -2543,9 +2680,22 @@ class AppController {
         val cfg = prefs.supabaseConfig()
         if (!cfg.isConfigured || current.refreshToken.isBlank()) return current
         val result = supabase.refreshSession(cfg.url, cfg.anonKey, current.refreshToken)
+        result.exceptionOrNull()?.let { err ->
+            val msg = err.message.orEmpty()
+            if (!authExpiredNotified && (
+                    msg.contains("refresh_token_not_found", ignoreCase = true) ||
+                        msg.contains("Invalid Refresh Token", ignoreCase = true) ||
+                        msg.contains("invalid_grant", ignoreCase = true)
+                    )
+            ) {
+                authExpiredNotified = true
+                notify("Сессия аккаунта устарела — войдите заново для синхронизации", true)
+            }
+        }
         return result.getOrNull()?.let { (access, refresh) ->
             if (access.isBlank()) current
             else {
+                authExpiredNotified = false
                 val updated = current.copy(
                     accessToken = access,
                     refreshToken = refresh.ifBlank { current.refreshToken }

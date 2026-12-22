@@ -377,6 +377,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isLibrarySyncing = MutableStateFlow(false)
     val isLibrarySyncing: StateFlow<Boolean> = _isLibrarySyncing.asStateFlow()
+    private var autoSyncJob: Job? = null
 
     private val _socialError = MutableStateFlow<String?>(null)
     val socialError: StateFlow<String?> = _socialError.asStateFlow()
@@ -457,6 +458,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (_isOnline.value) {
             loadCharts()
+            val acc = accountState.value
+            if (acc.isCloudAccount && acc.isCloudConfigured) {
+                scheduleAutoSync(delayMs = 1_500L)
+            }
         }
         viewModelScope.launch {
             var lastInspectedUri: String? = null
@@ -607,6 +612,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (existing != null) {
                 repository.toggleFavorite(existing)
+                scheduleAutoSync()
                 return@launch
             }
 
@@ -638,6 +644,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }.onSuccess { saved ->
                     _downloadProgress.value = _downloadProgress.value - remoteItem.videoId
                     repository.setFavorite(saved.id, true)
+                    scheduleAutoSync()
                     _messages.tryEmit("В «Любимых» и скачано: ${saved.title}")
                 }.onFailure {
                     _downloadProgress.value = _downloadProgress.value - remoteItem.videoId
@@ -652,6 +659,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun markAllAsFavorites() {
         viewModelScope.launch {
             repository.markAllAsFavorites()
+            scheduleAutoSync()
             _messages.tryEmit("Все треки добавлены в «Любимые»")
         }
     }
@@ -1333,6 +1341,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (name.isBlank()) return
         viewModelScope.launch {
             repository.createPlaylist(name, description)
+            scheduleAutoSync()
             _messages.tryEmit("Плейлист «${name.trim()}» создан")
         }
     }
@@ -1341,12 +1350,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (newName.isBlank()) return
         viewModelScope.launch {
             repository.renamePlaylist(playlist, newName)
+            scheduleAutoSync()
         }
     }
 
     fun deletePlaylist(playlist: PlaylistEntity) {
         viewModelScope.launch {
             repository.deletePlaylist(playlist)
+            scheduleAutoSync()
             _messages.tryEmit("Плейлист «${playlist.name}» удалён")
         }
     }
@@ -1354,6 +1365,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun addTrackToPlaylist(playlistId: Long, track: TrackEntity) {
         viewModelScope.launch {
             repository.addTrackToPlaylist(playlistId, track.id)
+            scheduleAutoSync()
             _messages.tryEmit("Добавлено в плейлист")
         }
     }
@@ -1361,6 +1373,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun removeTrackFromPlaylist(playlistId: Long, trackId: Long) {
         viewModelScope.launch {
             repository.removeTrackFromPlaylist(playlistId, trackId)
+            scheduleAutoSync()
         }
     }
 
@@ -1967,6 +1980,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             _messages.tryEmit("Добавлено в любимые: ${ids.size}")
+            scheduleAutoSync()
         }
     }
 
@@ -1976,6 +1990,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 repository.addTrackToPlaylist(playlistId, id)
             }
             _messages.tryEmit("Добавлено в плейлист: ${ids.size}")
+            scheduleAutoSync()
         }
     }
 
@@ -2250,16 +2265,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportProfileCode(): String = socialRepository.exportProfileCode()
 
-    fun syncLibrary() {
+    private fun scheduleAutoSync(delayMs: Long = 2_500L) {
+        val account = accountState.value
+        if (!account.isCloudAccount || !account.isCloudConfigured || !_isOnline.value) return
+        autoSyncJob?.cancel()
+        autoSyncJob = viewModelScope.launch {
+            delay(delayMs)
+            syncLibrary(silent = true)
+        }
+    }
+
+    fun syncLibrary() = syncLibrary(silent = false)
+
+    fun syncLibrary(silent: Boolean) {
         if (_isLibrarySyncing.value) return
         viewModelScope.launch {
             val account = accountState.value
             if (!account.isCloudAccount || !account.isCloudConfigured) {
-                _messages.tryEmit("Сначала войдите в облачный аккаунт и настройте Supabase")
+                if (!silent) _messages.tryEmit("Сначала войдите в облачный аккаунт и настройте Supabase")
                 return@launch
             }
             if (!_isOnline.value) {
-                _messages.tryEmit("Для синхронизации медиатеки нужно подключение к интернету")
+                if (!silent) _messages.tryEmit("Для синхронизации медиатеки нужно подключение к интернету")
                 return@launch
             }
 
@@ -2267,30 +2294,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 socialRepository.syncLibraryOnce()
                     .onSuccess { summary ->
-                        val details = mutableListOf(
-                            "отправлено ${summary.pushed}",
-                            "получено ${summary.applied}"
-                        )
-                        if (summary.pushQueueRemaining) details += "часть очереди ещё ожидает отправки"
-                        if (summary.blockedOperations > 0) {
-                            details += "заблокировано операций: ${summary.blockedOperations}"
+                        if (!silent) {
+                            val details = mutableListOf(
+                                "отправлено ${summary.pushed}",
+                                "получено ${summary.applied}"
+                            )
+                            if (summary.pushQueueRemaining) details += "часть очереди ещё ожидает отправки"
+                            if (summary.blockedOperations > 0) {
+                                details += "заблокировано операций: ${summary.blockedOperations}"
+                            }
+                            if (summary.pullLimitReached) details += "получение продолжится при следующем запуске"
+                            _messages.tryEmit("Синхронизация медиатеки: ${details.joinToString(", ")}")
                         }
-                        if (summary.pullLimitReached) details += "получение продолжится при следующем запуске"
-                        _messages.tryEmit("Синхронизация медиатеки: ${details.joinToString(", ")}")
                     }
                     .onFailure { failure ->
-                        _messages.tryEmit(
-                            "Не удалось синхронизировать медиатеку: " +
-                                (failure.localizedMessage ?: "ошибка сети или сервера")
-                        )
+                        if (!silent) {
+                            _messages.tryEmit(
+                                "Не удалось синхронизировать медиатеку: " +
+                                    (failure.localizedMessage ?: "ошибка сети или сервера")
+                            )
+                        }
                     }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
-                _messages.tryEmit(
-                    "Не удалось синхронизировать медиатеку: " +
-                        (failure.localizedMessage ?: "неизвестная ошибка")
-                )
+                if (!silent) {
+                    _messages.tryEmit(
+                        "Не удалось синхронизировать медиатеку: " +
+                            (failure.localizedMessage ?: "неизвестная ошибка")
+                    )
+                }
             } finally {
                 _isLibrarySyncing.value = false
             }
@@ -2403,6 +2436,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _pendingConfirmationEmail.value = null
                     val pub = accountState.value.publicId
                     _messages.tryEmit("Вход через Google выполнен${if (pub.isNotBlank()) " ($pub)" else ""}")
+                    scheduleAutoSync(delayMs = 800L)
                 }
                 .onFailure { err -> _socialError.value = err.localizedMessage ?: "Ошибка входа через Google" }
             _isSocialLoading.value = false
@@ -2420,6 +2454,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _pendingOtpIsLogin.value = false
                     val pub = accountState.value.publicId
                     _messages.tryEmit(if (isLogin) "Вход подтверждён! Ваш ID: $pub" else "Почта подтверждена! Ваш ID: $pub")
+                    scheduleAutoSync(delayMs = 800L)
                 }
                 .onFailure { err -> _socialError.value = err.localizedMessage ?: "Неверный код подтверждения" }
             _isSocialLoading.value = false
@@ -2435,6 +2470,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _pendingConfirmationEmail.value = null
                     val pub = accountState.value.publicId
                     _messages.tryEmit("Вход через Google выполнен! ID: $pub")
+                    scheduleAutoSync(delayMs = 800L)
                 }
                 .onFailure { err -> _socialError.value = err.localizedMessage ?: "Ошибка входа через Google" }
             _isSocialLoading.value = false
