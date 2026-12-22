@@ -1180,6 +1180,7 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
     var editingTrack by remember { mutableStateOf<com.vibemusic.desktop.core.LocalTrack?>(null) }
     var infoTrack by remember { mutableStateOf<com.vibemusic.desktop.core.LocalTrack?>(null) }
     var trimTrack by remember { mutableStateOf<com.vibemusic.desktop.core.LocalTrack?>(null) }
+    var trackToDelete by remember { mutableStateOf<com.vibemusic.desktop.core.LocalTrack?>(null) }
     var trimStart by remember { mutableStateOf(0f) }
     var trimEnd by remember { mutableStateOf(30f) }
     var editTitle by remember { mutableStateOf("") }
@@ -1299,6 +1300,7 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                                 FavoriteHeartButton(c.isFavorite(track), pal, size = 32.dp, iconSize = 18.dp) { c.toggleFavorite(track) }
                                 ActionButton("Слушать", pal, primary = true) { c.playLocalQueue(track) }
+                                ActionButton("Удалить", pal) { trackToDelete = track }
                             }
                         }
                     }
@@ -1378,6 +1380,8 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
                                 editAlbum = track.album
                             }
                             Spacer(Modifier.width(6.dp))
+                            ActionButton("Удалить", pal) { trackToDelete = track }
+                            Spacer(Modifier.width(6.dp))
                             FavoriteHeartButton(c.isFavorite(track), pal, size = 32.dp, iconSize = 18.dp) { c.toggleFavorite(track) }
                             Spacer(Modifier.width(6.dp))
                             Icon(Icons.Default.PlayArrow, null, tint = pal.accentColor, modifier = Modifier.size(24.dp))
@@ -1386,6 +1390,38 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
                 }
             }
         }
+    }
+
+    trackToDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { trackToDelete = null },
+            containerColor = pal.cardColor,
+            titleContentColor = pal.textColor,
+            textContentColor = pal.textColor,
+            title = { Text("Удалить трек «${target.title}»?") },
+            text = {
+                Text(
+                    "Можно просто скрыть трек из медиатеки или удалить файл с диска (${java.io.File(target.path).name}).",
+                    color = pal.textColor.copy(alpha = 0.8f),
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        c.hideLocalTrack(target)
+                        trackToDelete = null
+                    }) { Text("Скрыть из медиатеки", color = pal.accentColor) }
+                    TextButton(onClick = {
+                        c.deleteLocalTrackFile(target)
+                        trackToDelete = null
+                    }) { Text("Удалить файл с диска", color = Color(0xFFFF6B6B), fontWeight = FontWeight.Bold) }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { trackToDelete = null }) { Text("Отмена") }
+            }
+        )
     }
 
     if (showBatchPlaylistPicker) {

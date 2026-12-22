@@ -290,6 +290,7 @@ object DesktopLibraryDeduplicator {
     private val youtubeIdRegex = Regex("^[A-Za-z0-9_-]{11}$")
     private val parensRegex = Regex("""\([^)]*\)|\[[^\]]*]""")
     private val nonAlnumRegex = Regex("""[^\p{L}\p{N}]+""")
+    private val dirtyTitleSuffixRegex = Regex("""(?i)\s*\((?:hitmo\.net|official[^)]*|премьера[^)]*)\)|\s*\[(?:official[^\]]*)\]""")
     private val genericArtists = setOf(
         "", "unknown", "unknown artist", "неизвестный исполнитель", "неизвестен", "various artists"
     )
@@ -299,7 +300,21 @@ object DesktopLibraryDeduplicator {
         "5орка" to "5opka",
         "5opka" to "5opka",
         "меллшер" to "mellsher",
-        "mellsher" to "mellsher"
+        "мелшер" to "mellsher",
+        "mellsher" to "mellsher",
+        "токсис" to "toxis",
+        "toxi$" to "toxis",
+        "моргенштерн" to "morgenshtern",
+        "morgenstern" to "morgenshtern",
+        "кизару" to "kizaru",
+        "kizary" to "kizaru",
+        "макан" to "macan",
+        "мияги" to "miyagi",
+        "мийаги" to "miyagi",
+        "скриптонит" to "skryptonite",
+        "баста" to "basta",
+        "лсп" to "lsp",
+        "фараон" to "pharaoh"
     )
 
     fun canonicalProviderKey(provider: String?, providerTrackId: String?): String? {
@@ -313,35 +328,78 @@ object DesktopLibraryDeduplicator {
         }
     }
 
+    private fun normalizeUnicodePunct(raw: String): String =
+        raw.replace('⧸', '/')
+            .replace('／', '/')
+            .replace('＊', '*')
+            .replace('？', '?')
+            .replace("\uFFFC", "")
+            .replace("\u200B", "")
+
+    private fun cleanTitleForDisplay(raw: String): String =
+        normalizeUnicodePunct(raw)
+            .replace(dirtyTitleSuffixRegex, "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+
     private fun normalizePart(raw: String): String {
-        val base = parensRegex.replace(raw.lowercase(), " ")
+        val normalized = normalizeUnicodePunct(raw).lowercase()
+        val base = parensRegex.replace(normalized, " ")
         val compact = nonAlnumRegex.replace(base, "")
         return artistAliases[compact] ?: compact
     }
 
     private fun isGenericArtist(artist: String): Boolean {
-        val clean = artist.trim().lowercase()
+        val clean = normalizeUnicodePunct(artist).trim().lowercase()
         return clean in genericArtists || normalizePart(clean).isBlank()
     }
 
+    fun normalizedTitleKey(title: String, artist: String = ""): String {
+        var working = normalizeUnicodePunct(title).trim()
+        if (artist.isNotBlank() && !isGenericArtist(artist)) {
+            val prefix = Regex("^" + Regex.escape(normalizeUnicodePunct(artist).trim()) + """\s*[-—–]\s*""", RegexOption.IGNORE_CASE)
+            working = working.replace(prefix, "").trim()
+        }
+        return normalizePart(working)
+    }
+
     fun normalizedMetaKey(title: String, artist: String): String {
-        val normTitle = normalizePart(title)
+        val normTitle = normalizedTitleKey(title, artist)
         if (normTitle.isBlank()) return ""
         val normArtist = normalizePart(artist)
         return "$normArtist|$normTitle"
     }
+
+    private fun durationsCompatible(aMs: Long, bMs: Long): Boolean =
+        aMs <= 0L || bMs <= 0L || kotlin.math.abs(aMs - bMs) <= 12_000L
 
     fun sameTrack(a: DesktopTrackRecord, b: DesktopTrackRecord): Boolean {
         if (a.id.isNotBlank() && a.id == b.id) return true
         val provA = canonicalProviderKey(a.provider, a.providerTrackId)
         val provB = canonicalProviderKey(b.provider, b.providerTrackId)
         if (provA != null && provB != null && provA == provB) return true
-        if (!isGenericArtist(a.artist) && !isGenericArtist(b.artist)) {
+        val aGeneric = isGenericArtist(a.artist)
+        val bGeneric = isGenericArtist(b.artist)
+        if (!aGeneric && !bGeneric) {
             val metaA = normalizedMetaKey(a.title, a.artist)
             val metaB = normalizedMetaKey(b.title, b.artist)
             if (metaA.isNotBlank() && metaA == metaB) return true
+        } else {
+            val titleA = normalizedTitleKey(a.title, a.artist)
+            val titleB = normalizedTitleKey(b.title, b.artist)
+            if (titleA.isNotBlank() && titleA == titleB && durationsCompatible(a.durationMs, b.durationMs)) {
+                return true
+            }
         }
         return false
+    }
+
+    private fun titleDirtinessScore(title: String): Int {
+        var score = 0
+        if (dirtyTitleSuffixRegex.containsMatchIn(title)) score += 3
+        if (title.contains('⧸') || title.contains('／') || title.contains('＊')) score += 2
+        if (title.isBlank()) score += 10
+        return score
     }
 
     private fun mergeTwo(primary: DesktopTrackRecord, secondary: DesktopTrackRecord): DesktopTrackRecord {
@@ -365,9 +423,16 @@ object DesktopLibraryDeduplicator {
             secondary.source.isNotBlank() && secondary.source != "Облачная библиотека" -> secondary.source
             else -> primary.source.ifBlank { secondary.source }
         }
+        val chosenTitle = when {
+            titleDirtinessScore(primary.title) <= titleDirtinessScore(secondary.title) ->
+                primary.title.ifBlank { secondary.title }
+            else -> secondary.title.ifBlank { primary.title }
+        }.let(::cleanTitleForDisplay).ifBlank { primary.title.ifBlank { secondary.title } }
+        val chosenArtist = if (!isGenericArtist(primary.artist)) primary.artist
+            else secondary.artist.takeIf { !isGenericArtist(it) } ?: primary.artist.ifBlank { secondary.artist }
         return primary.copy(
-            title = primary.title.ifBlank { secondary.title },
-            artist = if (!isGenericArtist(primary.artist)) primary.artist else secondary.artist.ifBlank { primary.artist },
+            title = chosenTitle,
+            artist = chosenArtist,
             album = primary.album.ifBlank { secondary.album },
             durationMs = if (primary.durationMs > 0L) primary.durationMs else secondary.durationMs,
             artworkSource = chosenArt,
@@ -383,11 +448,18 @@ object DesktopLibraryDeduplicator {
         )
     }
 
-    private fun enrichWithLocal(record: DesktopTrackRecord, localByMeta: Map<String, LocalTrack>): DesktopTrackRecord {
+    private fun enrichWithLocal(
+        record: DesktopTrackRecord,
+        localByMeta: Map<String, LocalTrack>,
+        localByTitle: Map<String, List<LocalTrack>>
+    ): DesktopTrackRecord {
         if (!record.localPath.isNullOrBlank() && File(record.localPath).isFile) return record
-        if (isGenericArtist(record.artist)) return record
-        val key = normalizedMetaKey(record.title, record.artist)
-        val match = localByMeta[key] ?: return record
+        val metaMatch = if (!isGenericArtist(record.artist)) {
+            localByMeta[normalizedMetaKey(record.title, record.artist)]
+        } else null
+        val match = metaMatch ?: localByTitle[normalizedTitleKey(record.title, record.artist)]
+            ?.firstOrNull { durationsCompatible(record.durationMs, it.durationMs) }
+            ?: return record
         return record.copy(
             localPath = match.path,
             artworkSource = record.artworkSource?.takeIf { it.isNotBlank() } ?: match.artworkPath,
@@ -403,9 +475,12 @@ object DesktopLibraryDeduplicator {
         val localByMeta = localTracks
             .filterNot { isGenericArtist(it.artist) }
             .associateBy { normalizedMetaKey(it.title, it.artist) }
+        val localByTitle = localTracks
+            .filter { normalizedTitleKey(it.title, it.artist).isNotBlank() }
+            .groupBy { normalizedTitleKey(it.title, it.artist) }
         val result = mutableListOf<DesktopTrackRecord>()
         for (raw in records) {
-            val enriched = enrichWithLocal(raw, localByMeta)
+            val enriched = enrichWithLocal(raw, localByMeta, localByTitle)
             val idx = result.indexOfFirst { sameTrack(it, enriched) }
             if (idx >= 0) {
                 result[idx] = mergeTwo(result[idx], enriched)

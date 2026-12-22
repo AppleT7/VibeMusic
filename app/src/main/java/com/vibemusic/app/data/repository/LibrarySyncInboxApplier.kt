@@ -95,7 +95,16 @@ class LibrarySyncInboxApplier(private val db: AppDatabase) {
                     val sameTitleAndArtist = (candidate.source == TrackSource.DOWNLOADED || candidate.source == TrackSource.LOCAL) &&
                         candidate.title.trim().equals(title, ignoreCase = true) &&
                         candidate.artist.trim().equals(artist, ignoreCase = true)
-                    sameYtVideoId || sameTitleAndArtist
+                    val candArtistTrim = candidate.artist.trim().lowercase()
+                    val candArtistGeneric = candArtistTrim.isBlank() ||
+                        candArtistTrim in setOf("неизвестный исполнитель", "<unknown>", "unknown", "unknown artist")
+                    val durationCompatible = duration <= 0L || candidate.durationMs <= 0L ||
+                        kotlin.math.abs(candidate.durationMs - duration) <= 12_000L
+                    val sameLocalGenericArtist = candidate.source == TrackSource.LOCAL &&
+                        candArtistGeneric &&
+                        candidate.title.trim().equals(title, ignoreCase = true) &&
+                        durationCompatible
+                    sameYtVideoId || sameTitleAndArtist || sameLocalGenericArtist
                 }
             }
         } else null

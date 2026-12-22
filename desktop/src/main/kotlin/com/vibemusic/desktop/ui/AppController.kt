@@ -67,6 +67,7 @@ import com.vibemusic.desktop.net.ChartsClient
 import com.vibemusic.desktop.net.DesktopStreamResolver
 import com.vibemusic.desktop.net.MusicDiscoveryClient
 import com.vibemusic.desktop.net.DesktopLibrarySyncClient
+import com.vibemusic.desktop.net.DesktopSyncIdentityBackfill
 import com.vibemusic.desktop.net.EmailDomainValidator
 import com.vibemusic.desktop.net.LyricsClient
 import com.vibemusic.desktop.net.SyncedLyricLine
@@ -152,6 +153,7 @@ class AppController {
     private val librarySyncClient = DesktopLibrarySyncClient()
     val charts = ChartsClient()
     val discovery = MusicDiscoveryClient()
+    private val syncBackfill = DesktopSyncIdentityBackfill(discovery)
     val lyrics = LyricsClient()
     val ytdlp = YtDlpService()
     val audio = DesktopAudioEngine()
@@ -174,6 +176,8 @@ class AppController {
     var busy by mutableStateOf(false)
     var busyLabel by mutableStateOf("")
     var librarySyncBusy by mutableStateOf(false)
+    var librarySyncStatus by mutableStateOf<String?>(null)
+        private set
     private var autoSyncJob: Job? = null
     private val tokenRefreshMutex = Mutex()
     private var authExpiredNotified = false
@@ -1140,6 +1144,25 @@ class AppController {
         scanLibrary(silent = true)
     }
 
+    private fun cleanupDeletedLocalPathFromCollection(deletedPath: String) {
+        fun isCloudBacked(rec: DesktopTrackRecord): Boolean =
+            (!rec.provider.isNullOrBlank() && !rec.providerTrackId.isNullOrBlank()) ||
+                !rec.webpageUrl.isNullOrBlank()
+
+        fun transform(list: List<DesktopTrackRecord>): List<DesktopTrackRecord> =
+            list.mapNotNull { rec ->
+                if (rec.localPath != deletedPath) rec
+                else if (isCloudBacked(rec)) rec.copy(localPath = null)
+                else null
+            }
+
+        val nextFavs = transform(collection.favorites)
+        val nextPlaylists = collection.playlists.map { pl -> pl.copy(tracks = transform(pl.tracks)) }
+        if (nextFavs != collection.favorites || nextPlaylists != collection.playlists) {
+            saveCollection(collection.copy(favorites = nextFavs, playlists = nextPlaylists))
+        }
+    }
+
     fun deleteLocalTrackFile(track: LocalTrack) {
         scope.launch {
             val deleted = withContext(Dispatchers.IO) {
@@ -1147,11 +1170,65 @@ class AppController {
             }
             if (deleted) {
                 library = library.filterNot { it.id == track.id }
+                cleanupDeletedLocalPathFromCollection(track.path)
                 notify("Файл удалён: ${File(track.path).name}")
             } else {
                 notify("Не удалось удалить файл", true)
             }
         }
+    }
+
+    fun downloadSavedTrack(track: DesktopTrackRecord) {
+        if (!track.localPath.isNullOrBlank() && File(track.localPath).isFile) {
+            notify("Трек уже скачан на ПК")
+            return
+        }
+        downloadOnline(
+            OnlineTrack(
+                id = track.id,
+                title = track.title,
+                artist = track.artist,
+                album = track.album,
+                artworkUrl = track.artworkSource?.takeIf { it.startsWith("http") },
+                streamUrl = null,
+                durationMs = track.durationMs,
+                source = track.source,
+                webpageUrl = track.webpageUrl,
+                provider = track.provider,
+                providerTrackId = track.providerTrackId
+            )
+        )
+    }
+
+    fun deleteSavedTrackFile(track: DesktopTrackRecord) {
+        val path = track.localPath?.takeIf { it.isNotBlank() } ?: return
+        scope.launch {
+            val file = File(path)
+            val deleted = withContext(Dispatchers.IO) {
+                if (!file.exists()) true else runCatching { file.delete() }.getOrDefault(false)
+            }
+            if (deleted) {
+                library = library.filterNot { it.path == path }
+                cleanupDeletedLocalPathFromCollection(path)
+                notify("Файл удалён: ${file.name}")
+            } else {
+                notify("Не удалось удалить файл", true)
+            }
+        }
+    }
+
+    fun deduplicateCollection(silent: Boolean = false): Int {
+        val before = collection.favorites.size + collection.playlists.sumOf { it.tracks.size }
+        val deduped = com.vibemusic.desktop.core.DesktopLibraryDeduplicator.deduplicate(collection, library)
+        val after = deduped.favorites.size + deduped.playlists.sumOf { it.tracks.size }
+        val removed = (before - after).coerceAtLeast(0)
+        if (removed > 0) {
+            saveCollection(deduped)
+            if (!silent) notify("Удалено дубликатов: $removed")
+        } else if (!silent) {
+            notify("Дубликатов не найдено")
+        }
+        return removed
     }
 
     fun downloadCurrentTrack() {
@@ -1483,7 +1560,21 @@ class AppController {
 
         scope.launch {
             librarySyncBusy = true
+            librarySyncStatus = "Подготовка библиотеки…"
             try {
+                val prepared = syncBackfill.prepareAndReconcile(
+                    data = libraryStore.load(),
+                    userId = account.userId,
+                    localTracks = library,
+                    config = config,
+                    forceRetryMisses = !silent,
+                    onProgress = { status -> librarySyncStatus = status }
+                )
+                if (session?.userId == account.userId) {
+                    collection = libraryStore.save(prepared)
+                }
+                librarySyncStatus = "Синхронизация с облаком…"
+
                 suspend fun runSyncOnce(active: AuthSession): Pair<DesktopLibraryData, com.vibemusic.desktop.net.DesktopSyncOutcome> {
                     val baseline = libraryStore.load()
                     val baselineQueueIds = baseline.syncStates[active.userId]?.queue
@@ -1556,6 +1647,7 @@ class AppController {
                 }
             } finally {
                 librarySyncBusy = false
+                librarySyncStatus = null
             }
         }
     }
@@ -1720,6 +1812,9 @@ class AppController {
         }
         val mutation = favoriteMutation(existing ?: record, if (removing) "delete" else "upsert")
         saveCollection(collection.copy(favorites = next), listOfNotNull(mutation))
+        if (!removing && session != null && mutation == null) {
+            scheduleAutoSync()
+        }
         notify(if (removing) "Удалено из избранного" else "Добавлено в избранное")
     }
 
@@ -1834,13 +1929,19 @@ class AppController {
 
     fun batchAddLocalTracksToPlaylist(playlistId: String, tracks: List<LocalTrack>) {
         val target = collection.playlists.firstOrNull { it.id == playlistId } ?: return
-        val existingIds = target.tracks.mapTo(mutableSetOf()) { it.id }
+        val existing = target.tracks.toMutableList()
         val basePos = target.tracks.size
-        val additions = tracks.distinctBy { it.id }.filterNot { it.id in existingIds }.mapIndexed { idx, track ->
-            track.toRecord().copy(
-                membershipId = DesktopLibraryIds.newUuid(),
-                position = (basePos + idx) * 1024L
-            )
+        val additions = mutableListOf<DesktopTrackRecord>()
+        tracks.distinctBy { it.id }.forEach { track ->
+            val candidate = track.toRecord()
+            if (existing.none { com.vibemusic.desktop.core.DesktopLibraryDeduplicator.sameTrack(it, candidate) }) {
+                val item = candidate.copy(
+                    membershipId = DesktopLibraryIds.newUuid(),
+                    position = (basePos + additions.size) * 1024L
+                )
+                existing += item
+                additions += item
+            }
         }
         if (additions.isEmpty()) {
             notify("Все выбранные треки уже есть в «${target.name}»")
@@ -1860,13 +1961,18 @@ class AppController {
 
     fun batchAddRecordsToPlaylist(playlistId: String, tracks: List<DesktopTrackRecord>) {
         val target = collection.playlists.firstOrNull { it.id == playlistId } ?: return
-        val existingIds = target.tracks.mapTo(mutableSetOf()) { it.id }
+        val existing = target.tracks.toMutableList()
         val basePos = target.tracks.size
-        val additions = tracks.distinctBy { it.id }.filterNot { it.id in existingIds }.mapIndexed { idx, track ->
-            track.copy(
-                membershipId = DesktopLibraryIds.newUuid(),
-                position = (basePos + idx) * 1024L
-            )
+        val additions = mutableListOf<DesktopTrackRecord>()
+        tracks.distinctBy { it.id }.forEach { track ->
+            if (existing.none { com.vibemusic.desktop.core.DesktopLibraryDeduplicator.sameTrack(it, track) }) {
+                val item = track.copy(
+                    membershipId = DesktopLibraryIds.newUuid(),
+                    position = (basePos + additions.size) * 1024L
+                )
+                existing += item
+                additions += item
+            }
         }
         if (additions.isEmpty()) {
             notify("Все выбранные треки уже есть в «${target.name}»")
@@ -1885,14 +1991,28 @@ class AppController {
     }
 
     fun batchFavoriteLocalTracks(tracks: List<LocalTrack>) {
-        val existingIds = collection.favorites.mapTo(mutableSetOf()) { it.id }
-        val additions = tracks.distinctBy { it.id }.filterNot { it.id in existingIds }.map { it.toRecord() }
+        val existing = collection.favorites.toMutableList()
+        val additions = mutableListOf<DesktopTrackRecord>()
+        tracks.distinctBy { it.id }.forEach { track ->
+            val candidate = track.toRecord()
+            if (existing.none { com.vibemusic.desktop.core.DesktopLibraryDeduplicator.sameTrack(it, candidate) }) {
+                existing += candidate
+                additions += candidate
+            }
+        }
         if (additions.isEmpty()) {
             notify("Все выбранные треки уже в «Любимых»")
             return
         }
         val mutations = additions.mapNotNull { favoriteMutation(it, "upsert") }
-        saveCollection(collection.copy(favorites = additions + collection.favorites), mutations)
+        val deduped = com.vibemusic.desktop.core.DesktopLibraryDeduplicator.deduplicate(
+            collection.copy(favorites = additions + collection.favorites),
+            library
+        )
+        saveCollection(deduped, mutations)
+        if (session != null && mutations.isEmpty()) {
+            scheduleAutoSync()
+        }
         notify("Добавлено в «Любимые»: ${additions.size}")
     }
 

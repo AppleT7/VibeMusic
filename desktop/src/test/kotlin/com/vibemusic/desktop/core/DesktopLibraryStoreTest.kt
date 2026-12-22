@@ -404,5 +404,125 @@ fun main() {
     check(mergedFav.localPath == tmpLocal.absolutePath) { "Cloud favorite should link matching local file path" }
     check(mergedFav.provider == "youtube_music" && mergedFav.providerTrackId == "gDGF0SE0aVk") { "Cloud favorite must keep provider identity" }
 
+    // Generic-artist local track merges with artist-enriched cloud track when normalized title & duration match
+    val cloudAfterDark = DesktopTrackRecord(
+        id = "youtube_music:Cl5Vkd4N03Q",
+        title = "After Dark",
+        artist = "Mr.Kitty",
+        durationMs = 259_147L,
+        source = "Облачная библиотека",
+        provider = "youtube_music",
+        providerTrackId = "Cl5Vkd4N03Q"
+    )
+    val localAfterDark = DesktopTrackRecord(
+        id = "local:after-dark",
+        title = "After Dark",
+        artist = "Неизвестный исполнитель",
+        durationMs = 259_000L,
+        localPath = tmpLocal.absolutePath,
+        source = "Локальная библиотека"
+    )
+    val mergedGeneric = DesktopLibraryDeduplicator.deduplicate(
+        DesktopLibraryData(favorites = listOf(cloudAfterDark, localAfterDark))
+    )
+    check(mergedGeneric.favorites.size == 1) { "Generic-artist local duplicate must merge with cloud track" }
+    check(mergedGeneric.favorites.first().artist == "Mr.Kitty") { "Merged track must keep real cloud artist" }
+    check(mergedGeneric.favorites.first().localPath == tmpLocal.absolutePath) { "Merged track must preserve localPath" }
+    check(mergedGeneric.favorites.first().providerTrackId == "Cl5Vkd4N03Q") { "Merged track must keep provider ID" }
+
+    // Unicode slash normalization (Blood ⧸⧸ Water vs Blood // Water)
+    val cloudBlood = DesktopTrackRecord(
+        id = "youtube_music:fI69eQnMIvo",
+        title = "Blood // Water",
+        artist = "grandson",
+        durationMs = 216_721L,
+        provider = "youtube_music",
+        providerTrackId = "fI69eQnMIvo"
+    )
+    val localBlood = DesktopTrackRecord(
+        id = "local:blood",
+        title = "Blood ⧸⧸ Water",
+        artist = "Неизвестный исполнитель",
+        durationMs = 217_000L,
+        localPath = tmpLocal.absolutePath
+    )
+    val mergedBlood = DesktopLibraryDeduplicator.deduplicate(
+        DesktopLibraryData(favorites = listOf(localBlood, cloudBlood))
+    )
+    check(mergedBlood.favorites.size == 1) { "Unicode slash duplicate must merge into 1 record" }
+    check(mergedBlood.favorites.first().artist == "grandson") { "Merged Blood // Water must keep grandson" }
+    check(mergedBlood.favorites.first().title == "Blood // Water") { "Merged Blood // Water must keep clean title" }
+
+    // Different duration songs with same title and generic artist must NOT merge
+    val shortSameTitle = DesktopTrackRecord(id = "local:s1", title = "Intro", artist = "Неизвестный исполнитель", durationMs = 120_000L)
+    val longSameTitle = DesktopTrackRecord(id = "local:s2", title = "Intro", artist = "Some Artist", durationMs = 240_000L)
+    val nonMerged = DesktopLibraryDeduplicator.deduplicate(
+        DesktopLibraryData(favorites = listOf(shortSameTitle, longSameTitle))
+    )
+    check(nonMerged.favorites.size == 2) { "Tracks with same title but very different durations must not merge" }
+
+    // DesktopCatalogMatcher: strips (hitmo.net), matches OG Buda & ROSE/Bruno Mars, rejects unrelated tracks
+    val match101 = com.vibemusic.desktop.net.DesktopCatalogMatcher.pickBestMatch(
+        trackTitle = "101 причина (hitmo.net)",
+        trackArtist = "VILLIAN, OG Buda",
+        trackDurationMs = 148_000L,
+        candidates = listOf(
+            com.vibemusic.desktop.net.DesktopCatalogMatcher.MatchCandidate(
+                provider = "youtube_music",
+                providerTrackId = "abcdefghijk",
+                title = "101 причина",
+                artist = "VILLIAN, OG Buda",
+                durationMs = 149_000L
+            ),
+            com.vibemusic.desktop.net.DesktopCatalogMatcher.MatchCandidate(
+                provider = "youtube_music",
+                providerTrackId = "12345678901",
+                title = "Другой трек",
+                artist = "Random Artist",
+                durationMs = 149_000L
+            )
+        )
+    )
+    check(match101?.providerTrackId == "abcdefghijk") { "Matcher must match VILLIAN, OG Buda - 101 причина (hitmo.net)" }
+
+    val matchApt = com.vibemusic.desktop.net.DesktopCatalogMatcher.pickBestMatch(
+        trackTitle = "APT",
+        trackArtist = "ROSE & Bruno Mars",
+        trackDurationMs = 170_000L,
+        candidates = listOf(
+            com.vibemusic.desktop.net.DesktopCatalogMatcher.MatchCandidate(
+                provider = "youtube_music",
+                providerTrackId = "ekr2nIex040",
+                title = "APT.",
+                artist = "ROSÉ & Bruno Mars",
+                durationMs = 169_800L
+            ),
+            com.vibemusic.desktop.net.DesktopCatalogMatcher.MatchCandidate(
+                provider = "youtube",
+                providerTrackId = "slowed12345",
+                title = "APT. (slowed + reverb)",
+                artist = "ROSÉ & Bruno Mars",
+                durationMs = 210_000L
+            )
+        )
+    )
+    check(matchApt?.providerTrackId == "ekr2nIex040") { "Matcher must prefer canonical APT. over slowed version" }
+
+    val rejectUnrelated = com.vibemusic.desktop.net.DesktopCatalogMatcher.pickBestMatch(
+        trackTitle = "Double Cup",
+        trackArtist = "Неизвестный исполнитель",
+        trackDurationMs = 160_000L,
+        candidates = listOf(
+            com.vibemusic.desktop.net.DesktopCatalogMatcher.MatchCandidate(
+                provider = "youtube_music",
+                providerTrackId = "zzzzzzzzzzz",
+                title = "Completely Different Song",
+                artist = "Someone Else",
+                durationMs = 160_000L
+            )
+        )
+    )
+    check(rejectUnrelated == null) { "Matcher must reject unrelated candidates" }
+
     println("DesktopLibraryStore and sync metadata checks passed.")
 }

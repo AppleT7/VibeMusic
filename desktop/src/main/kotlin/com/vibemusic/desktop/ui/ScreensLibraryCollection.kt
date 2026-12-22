@@ -17,10 +17,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,12 +58,29 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
     var selectedFavoriteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var addDialogSelectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var playlistName by remember { mutableStateOf("") }
+    var collectionQuery by remember { mutableStateOf("") }
+    var trackToDeleteFile by remember { mutableStateOf<DesktopTrackRecord?>(null) }
 
     val uniqueHistory = remember(c.collection.history) {
         DesktopStatsAggregator.deduplicateHistory(c.collection.history)
     }
+    val q = remember(collectionQuery) { collectionQuery.trim().lowercase() }
+    val matchesQuery: (DesktopTrackRecord) -> Boolean = remember(q) {
+        { t ->
+            q.isBlank() ||
+                t.title.contains(q, ignoreCase = true) ||
+                t.artist.contains(q, ignoreCase = true) ||
+                t.album.contains(q, ignoreCase = true)
+        }
+    }
+    val filteredFavorites = remember(c.collection.favorites, q) {
+        if (q.isBlank()) c.collection.favorites else c.collection.favorites.filter(matchesQuery)
+    }
+    val filteredHistory = remember(uniqueHistory, q) {
+        if (q.isBlank()) uniqueHistory else uniqueHistory.filter { matchesQuery(it.record) }
+    }
 
-    Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -69,30 +91,55 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
             FilterChip(selected = tab == "history", onClick = { tab = "history" }, label = { Text("История • ${uniqueHistory.size}") })
             Spacer(Modifier.weight(1f))
             ActionButton(
+                "Удалить дубликаты",
+                pal,
+                enabled = c.collection.favorites.size >= 2 || c.collection.playlists.any { it.tracks.size >= 2 }
+            ) { c.deduplicateCollection() }
+            ActionButton(
                 if (c.librarySyncBusy) "Синхронизация…" else "↻ Синхронизировать",
                 pal,
                 enabled = !c.librarySyncBusy
             ) { c.syncLibrary() }
         }
+        OutlinedTextField(
+            value = collectionQuery,
+            onValueChange = { collectionQuery = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = { Text("Поиск в коллекции по названию, артисту или альбому") },
+            leadingIcon = { Icon(Icons.Default.Search, null) },
+            trailingIcon = if (collectionQuery.isNotBlank()) {
+                {
+                    IconButton(onClick = { collectionQuery = "" }) {
+                        Icon(Icons.Default.Close, contentDescription = "Очистить")
+                    }
+                }
+            } else null,
+            shape = RoundedCornerShape(12.dp)
+        )
         Text(
-            if (c.session != null) "Избранное, плейлисты и история синхронизируются автоматически с вашим аккаунтом."
+            if (c.librarySyncBusy && !c.librarySyncStatus.isNullOrBlank()) c.librarySyncStatus!!
+            else if (c.session != null) "Избранное, плейлисты и история синхронизируются автоматически с вашим аккаунтом."
             else "Войдите в аккаунт, чтобы синхронизировать избранное, плейлисты и историю.",
-            color = pal.textColor.copy(alpha = 0.55f),
+            color = if (c.librarySyncBusy) pal.accentColor else pal.textColor.copy(alpha = 0.55f),
             fontSize = 11.sp
         )
 
         when (tab) {
             "favorites" -> {
-                val favIds = remember(c.collection.favorites) { c.collection.favorites.map { it.id }.toSet() }
+                val favIds = remember(filteredFavorites) { filteredFavorites.map { it.id }.toSet() }
                 val allFavSelected = favIds.isNotEmpty() && favIds.all { it in selectedFavoriteIds }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    SectionTitle("♥ Любимые", pal)
+                    SectionTitle(
+                        if (q.isNotBlank()) "♥ Любимые (${filteredFavorites.size} из ${c.collection.favorites.size})" else "♥ Любимые",
+                        pal
+                    )
                     Spacer(Modifier.weight(1f))
-                    if (c.collection.favorites.isNotEmpty()) {
+                    if (filteredFavorites.isNotEmpty()) {
                         ActionButton(if (allFavSelected) "Снять все" else "Выделить все", pal) {
                             selectedFavoriteIds = if (allFavSelected) emptySet() else favIds
                         }
@@ -102,19 +149,20 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                             }
                         }
                     }
-                    ActionButton("▶ Слушать всё", pal, primary = true, enabled = c.collection.favorites.isNotEmpty()) {
-                        c.playSavedQueue(c.collection.favorites)
+                    ActionButton("▶ Слушать всё", pal, primary = true, enabled = filteredFavorites.isNotEmpty()) {
+                        c.playSavedQueue(filteredFavorites)
                     }
                 }
-                if (c.collection.favorites.isEmpty()) {
+                if (filteredFavorites.isEmpty()) {
                     CollectionEmptyState(
-                        title = "Здесь пока пусто",
-                        subtitle = "Все лайкнутые треки автоматически попадают в плейлист «♥ Любимые» и синхронизируются между устройствами.",
+                        title = if (q.isNotBlank()) "Ничего не найдено" else "Здесь пока пусто",
+                        subtitle = if (q.isNotBlank()) "Попробуйте изменить запрос поиска."
+                        else "Все лайкнутые треки автоматически попадают в плейлист «♥ Любимые» и синхронизируются между устройствами.",
                         pal = pal
                     )
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        itemsIndexed(c.collection.favorites, key = { idx, track -> "${idx}:${track.id}" }) { _, track ->
+                        itemsIndexed(filteredFavorites, key = { idx, track -> "${idx}:${track.id}" }) { _, track ->
                             val isSelected = track.id in selectedFavoriteIds
                             CollectionTrackRow(
                                 track = track,
@@ -126,6 +174,7 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                                 onQueue = { c.enqueueSavedTrack(track) },
                                 secondaryAction = "Убрать",
                                 onSecondary = { c.removeFavorite(track.id) },
+                                onRequestDeleteFile = { trackToDeleteFile = it },
                                 selectable = true,
                                 selected = isSelected,
                                 onToggleSelect = {
@@ -194,7 +243,7 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                         val isFavoritesPlaylist = selectedPlaylistId == FAVORITES_PLAYLIST_ID
                         val selected = if (isFavoritesPlaylist) null else c.collection.playlists.firstOrNull { it.id == selectedPlaylistId }
                         if (isFavoritesPlaylist) {
-                            val favIds = remember(c.collection.favorites) { c.collection.favorites.map { it.id }.toSet() }
+                            val favIds = remember(filteredFavorites) { filteredFavorites.map { it.id }.toSet() }
                             val allFavSelected = favIds.isNotEmpty() && favIds.all { it in selectedFavoriteIds }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -202,10 +251,13 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Column(Modifier.weight(1f)) {
-                                    SectionTitle("♥ Любимые", pal)
+                                    SectionTitle(
+                                        if (q.isNotBlank()) "♥ Любимые (${filteredFavorites.size} из ${c.collection.favorites.size})" else "♥ Любимые",
+                                        pal
+                                    )
                                     Text("${c.collection.favorites.size} трек(ов) • все лайкнутые треки • автосинхронизация", color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp)
                                 }
-                                if (c.collection.favorites.isNotEmpty()) {
+                                if (filteredFavorites.isNotEmpty()) {
                                     ActionButton(if (allFavSelected) "Снять все" else "Выделить все", pal) {
                                         selectedFavoriteIds = if (allFavSelected) emptySet() else favIds
                                     }
@@ -215,19 +267,20 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                                         }
                                     }
                                 }
-                                ActionButton("▶ Слушать", pal, primary = true, enabled = c.collection.favorites.isNotEmpty()) {
-                                    c.playSavedQueue(c.collection.favorites)
+                                ActionButton("▶ Слушать", pal, primary = true, enabled = filteredFavorites.isNotEmpty()) {
+                                    c.playSavedQueue(filteredFavorites)
                                 }
                             }
-                            if (c.collection.favorites.isEmpty()) {
+                            if (filteredFavorites.isEmpty()) {
                                 CollectionEmptyState(
-                                    title = "В «Любимых» пока пусто",
-                                    subtitle = "Ставьте ♥ на любом треке — он автоматически появится здесь и на всех устройствах.",
+                                    title = if (q.isNotBlank()) "Ничего не найдено" else "В «Любимых» пока пусто",
+                                    subtitle = if (q.isNotBlank()) "Попробуйте изменить запрос поиска."
+                                    else "Ставьте ♥ на любом треке — он автоматически появится здесь и на всех устройствах.",
                                     pal = pal
                                 )
                             } else {
                                 LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    itemsIndexed(c.collection.favorites, key = { idx, track -> "${idx}:${track.id}" }) { _, track ->
+                                    itemsIndexed(filteredFavorites, key = { idx, track -> "${idx}:${track.id}" }) { _, track ->
                                         val isSelected = track.id in selectedFavoriteIds
                                         CollectionTrackRow(
                                             track = track,
@@ -239,6 +292,7 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                                             onQueue = { c.enqueueSavedTrack(track) },
                                             secondaryAction = "Убрать",
                                             onSecondary = { c.removeFavorite(track.id) },
+                                            onRequestDeleteFile = { trackToDeleteFile = it },
                                             selectable = true,
                                             selected = isSelected,
                                             onToggleSelect = {
@@ -255,13 +309,20 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                                 pal = pal
                             )
                         } else {
+                            val filteredPlaylistTracks = remember(selected.tracks, q) {
+                                if (q.isBlank()) selected.tracks else selected.tracks.filter(matchesQuery)
+                            }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Column(Modifier.weight(1f)) {
                                     SectionTitle(selected.name, pal)
-                                    Text("${selected.tracks.size} трек(ов)", color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp)
+                                    Text(
+                                        if (q.isNotBlank()) "${filteredPlaylistTracks.size} из ${selected.tracks.size} трек(ов)"
+                                        else "${selected.tracks.size} трек(ов)",
+                                        color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp
+                                    )
                                 }
-                                ActionButton("▶ Слушать", pal, primary = true, enabled = selected.tracks.isNotEmpty()) {
-                                    c.playSavedQueue(selected.tracks)
+                                ActionButton("▶ Слушать", pal, primary = true, enabled = filteredPlaylistTracks.isNotEmpty()) {
+                                    c.playSavedQueue(filteredPlaylistTracks)
                                 }
                                 Spacer(Modifier.width(6.dp))
                                 ActionButton("+ Добавить треки", pal, primary = true) {
@@ -280,15 +341,16 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                                     selectedPlaylistId = FAVORITES_PLAYLIST_ID
                                 }
                             }
-                            if (selected.tracks.isEmpty()) {
+                            if (filteredPlaylistTracks.isEmpty()) {
                                 CollectionEmptyState(
-                                    title = "Плейлист пуст",
-                                    subtitle = "Добавьте треки из локальной библиотеки или из «♥ Любимых».",
+                                    title = if (q.isNotBlank()) "Ничего не найдено" else "Плейлист пуст",
+                                    subtitle = if (q.isNotBlank()) "Попробуйте изменить запрос поиска."
+                                    else "Добавьте треки из локальной библиотеки или из «♥ Любимых».",
                                     pal = pal
                                 )
                             } else {
                                 LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    itemsIndexed(selected.tracks, key = { idx, track -> "${idx}:${track.id}" }) { _, track ->
+                                    itemsIndexed(filteredPlaylistTracks, key = { idx, track -> "${idx}:${track.id}" }) { _, track ->
                                         CollectionTrackRow(
                                             track = track,
                                             c = c,
@@ -298,7 +360,8 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                                             primaryEnabled = track.canReplay,
                                             onQueue = { c.enqueueSavedTrack(track) },
                                             secondaryAction = "Убрать",
-                                            onSecondary = { c.removeTrackFromPlaylist(selected.id, track.id) }
+                                            onSecondary = { c.removeTrackFromPlaylist(selected.id, track.id) },
+                                            onRequestDeleteFile = { trackToDeleteFile = it }
                                         )
                                     }
                                 }
@@ -312,19 +375,24 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f)) {
                         SectionTitle("История прослушивания", pal)
-                        Text("Уникальные треки без дубликатов (${uniqueHistory.size}).", color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp)
+                        Text(
+                            if (q.isNotBlank()) "Найдено ${filteredHistory.size} из ${uniqueHistory.size} треков."
+                            else "Уникальные треки без дубликатов (${uniqueHistory.size}).",
+                            color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp
+                        )
                     }
                     ActionButton("Очистить историю", pal, enabled = c.collection.history.isNotEmpty()) { c.clearHistory() }
                 }
-                if (uniqueHistory.isEmpty()) {
+                if (filteredHistory.isEmpty()) {
                     CollectionEmptyState(
-                        title = "История пока пуста",
-                        subtitle = "Здесь появятся треки после начала воспроизведения.",
+                        title = if (q.isNotBlank()) "Ничего не найдено" else "История пока пуста",
+                        subtitle = if (q.isNotBlank()) "Попробуйте изменить запрос поиска."
+                        else "Здесь появятся треки после начала воспроизведения.",
                         pal = pal
                     )
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        itemsIndexed(uniqueHistory, key = { idx, item -> "${idx}:${item.record.id}" }) { _, item ->
+                        itemsIndexed(filteredHistory, key = { idx, item -> "${idx}:${item.record.id}" }) { _, item ->
                             val track = item.record
                             CollectionTrackRow(
                                 track = track,
@@ -336,6 +404,7 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                                 onQueue = { c.enqueueSavedTrack(track) },
                                 secondaryAction = "",
                                 onSecondary = {},
+                                onRequestDeleteFile = { trackToDeleteFile = it },
                                 badgeText = if (item.playCount > 1) "${item.playCount}×" else null
                             )
                         }
@@ -343,6 +412,38 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                 }
             }
         }
+    }
+
+    trackToDeleteFile?.let { target ->
+        val fileName = target.localPath?.let { java.io.File(it).name } ?: target.title
+        val isCloudBacked = (!target.provider.isNullOrBlank() && !target.providerTrackId.isNullOrBlank()) || !target.webpageUrl.isNullOrBlank()
+        AlertDialog(
+            onDismissRequest = { trackToDeleteFile = null },
+            containerColor = pal.cardColor,
+            titleContentColor = pal.textColor,
+            textContentColor = pal.textColor,
+            title = { Text("Удалить файл с диска?") },
+            text = {
+                Text(
+                    buildString {
+                        append("Файл «$fileName» будет удалён с компьютера.")
+                        if (isCloudBacked) append("\nТрек останется в коллекции для онлайн-прослушивания.")
+                        else append("\nТрек также будет убран из коллекции.")
+                    },
+                    color = pal.textColor.copy(alpha = 0.8f),
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    c.deleteSavedTrackFile(target)
+                    trackToDeleteFile = null
+                }) { Text("Удалить файл", color = Color(0xFFFF6B6B), fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { trackToDeleteFile = null }) { Text("Отмена") }
+            }
+        )
     }
 
     if (showCreatePlaylist) {
@@ -527,11 +628,15 @@ private fun CollectionTrackRow(
     onQueue: () -> Unit,
     secondaryAction: String,
     onSecondary: () -> Unit,
+    onRequestDeleteFile: (DesktopTrackRecord) -> Unit = {},
     badgeText: String? = null,
     selectable: Boolean = false,
     selected: Boolean = false,
     onToggleSelect: () -> Unit = {}
 ) {
+    val hasLocalFile = remember(track.localPath) {
+        !track.localPath.isNullOrBlank() && java.io.File(track.localPath).isFile
+    }
     Row(
         Modifier.fillMaxWidth()
             .background(if (selected) pal.accentColor.copy(alpha = 0.14f) else pal.cardColor, RoundedCornerShape(12.dp))
@@ -568,11 +673,17 @@ private fun CollectionTrackRow(
         }
         FavoriteHeartButton(c.isFavorite(track), pal, size = 32.dp, iconSize = 18.dp) { c.toggleFavorite(track) }
         Spacer(Modifier.width(4.dp))
+        if (hasLocalFile) {
+            ActionButton("Удалить файл", pal) { onRequestDeleteFile(track) }
+        } else {
+            ActionButton("Скачать", pal, enabled = primaryEnabled) { c.downloadSavedTrack(track) }
+        }
+        Spacer(Modifier.width(5.dp))
         ActionButton("В очередь", pal, enabled = primaryEnabled, onClick = onQueue)
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(5.dp))
         ActionButton(primaryAction, pal, enabled = primaryEnabled, primary = true, onClick = onPrimary)
         if (secondaryAction.isNotBlank()) {
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(5.dp))
             ActionButton(secondaryAction, pal, onClick = onSecondary)
         }
     }
