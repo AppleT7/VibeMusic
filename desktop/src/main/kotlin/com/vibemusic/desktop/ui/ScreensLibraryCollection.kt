@@ -93,6 +93,7 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                         itemsIndexed(c.collection.favorites, key = { idx, track -> "${idx}:${track.id}" }) { _, track ->
                             CollectionTrackRow(
                                 track = track,
+                                c = c,
                                 pal = pal,
                                 primaryAction = "▶ Слушать",
                                 onPrimary = { c.playSavedTrack(track) },
@@ -179,6 +180,7 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                                     itemsIndexed(selected.tracks, key = { idx, track -> "${idx}:${track.id}" }) { _, track ->
                                         CollectionTrackRow(
                                             track = track,
+                                            c = c,
                                             pal = pal,
                                             primaryAction = "▶ Слушать",
                                             onPrimary = { c.playSavedTrack(track) },
@@ -215,6 +217,7 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                             val track = item.record
                             CollectionTrackRow(
                                 track = track,
+                                c = c,
                                 pal = pal,
                                 primaryAction = if (track.canReplay) "▶ Повторить" else "Недоступно",
                                 onPrimary = { c.playSavedTrack(track) },
@@ -322,6 +325,7 @@ private fun PlaylistListRow(
 @Composable
 private fun CollectionTrackRow(
     track: DesktopTrackRecord,
+    c: AppController,
     pal: VibePalette,
     primaryAction: String,
     onPrimary: () -> Unit,
@@ -341,12 +345,12 @@ private fun CollectionTrackRow(
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(track.title, color = pal.textColor, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
-            Text(
-                "${track.artist}${if (track.album.isNotBlank()) " • ${track.album}" else ""}",
+            ClickableArtistsText(
+                rawArtist = track.artist,
                 color = pal.textColor.copy(alpha = 0.62f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                fontSize = 11.sp
+                fontSize = 11.sp,
+                onArtistClick = { c.openSingleArtist(it) },
+                suffix = if (track.album.isNotBlank()) " • ${track.album}" else ""
             )
             if (!track.canReplay) {
                 Text("Файл или источник недоступен", color = Color(0xFFFBBF24), fontSize = 10.sp)

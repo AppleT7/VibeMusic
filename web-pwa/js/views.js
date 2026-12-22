@@ -23,6 +23,16 @@
     return `<div class="${cls}">${icon('music')}</div>`;
   }
 
+  function renderClickableArtists(rawArtist) {
+    const text = String(rawArtist || '');
+    const parts = (VM.splitArtists ? VM.splitArtists(text) : []).filter(Boolean);
+    if (!parts.length) return esc(text);
+    return '<span class="artist-links">' + parts.map((name) =>
+      `<button type="button" class="artist-link" data-action="open-artist" data-artist="${esc(name)}">${esc(name)}</button>`
+    ).join(', ') + '</span>';
+  }
+  views.renderClickableArtists = renderClickableArtists;
+
   function isCurrent(trackId) {
     return !!(VM.player.current && VM.player.current.id === trackId);
   }
@@ -57,7 +67,7 @@
       ${artworkHtml(t.artworkUrl, 'artwork')}
       <div class="track-meta">
         <div class="track-title">${esc(t.title)}</div>
-        <div class="track-artist">${esc(t.artist)}${t.album ? ' • ' + esc(t.album) : ''}</div>
+        <div class="track-artist">${renderClickableArtists(t.artist)}${t.album ? ' • ' + esc(t.album) : ''}</div>
         ${opts.sub ? `<div class="track-sub">${esc(opts.sub)}</div>` : ''}
       </div>
       <div class="track-actions">
@@ -1026,7 +1036,7 @@
         <div class="player-art-wrap"><div class="player-art">${art}</div></div>
         ${vizHtml(VM.state.theme.visualizer, p.playing, cur.artworkUrl)}
         <div class="player-title">${esc(cur.title)}</div>
-        <div class="player-artist">${esc(cur.artist)}${cur.album ? ' • ' + esc(cur.album) : ''}${cur.source ? ' • ' + esc(cur.source) : ''}</div>
+        <div class="player-artist">${renderClickableArtists(cur.artist)}${cur.album ? ' • ' + esc(cur.album) : ''}${cur.source ? ' • ' + esc(cur.source) : ''}</div>
         <div class="player-progress">
           <input type="range" class="js-seek" min="0" max="100" step="0.1" value="0" data-player-seek aria-label="Позиция">
           <div class="player-times"><span class="js-time-cur">0:00</span><span class="js-time-dur">0:00</span></div>

@@ -1285,7 +1285,8 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                     } else {
                                         vm.blockArtist(art)
                                     }
-                                }
+                                },
+                                onOpenArtist = { openArtistSmart(it) }
                             )
                         }
                         target == BottomTab.SEARCH.name -> {

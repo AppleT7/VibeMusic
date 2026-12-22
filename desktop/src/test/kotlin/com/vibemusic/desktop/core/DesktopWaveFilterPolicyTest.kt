@@ -61,5 +61,18 @@ fun main() {
         online("ru-track", "Новая песня", "Исполнитель"), index, emptySet(), DesktopWaveLanguage.RUSSIAN
     ))
 
+    // Multi-artist collab splitting & session nonce rotation
+    val collabSeed = listOf(local("c1", "XXL", "5opka, MellSher"))
+    val s1 = DesktopWaveFilterPolicy.buildQueries(
+        collabSeed, emptyList(), DesktopWaveMood.ANY, DesktopWaveCharacter.MIX,
+        DesktopWaveLanguage.ALL, 0, Random(7), sessionNonce = 1
+    )
+    val s2 = DesktopWaveFilterPolicy.buildQueries(
+        collabSeed, emptyList(), DesktopWaveMood.ANY, DesktopWaveCharacter.MIX,
+        DesktopWaveLanguage.ALL, 0, Random(7), sessionNonce = 4
+    )
+    check(s1.any { it.contains("5opka") } || s1.any { it.contains("MellSher") })
+    check(s1 != s2)
+
     println("DesktopWaveFilterPolicy checks passed.")
 }

@@ -748,7 +748,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setWaveSeedTracks(tracks: List<TrackEntity>) {
-        _waveSeedTracks.value = tracks.distinctBy { it.id.takeIf { id -> id > 0 } ?: it.uri.hashCode().toLong() }.take(5)
+        _waveSeedTracks.value = tracks.distinctBy { it.id.takeIf { id -> id > 0 } ?: it.uri.hashCode().toLong() }
         waveBatchIndex = 0
         loadWaveRecommendations()
     }
@@ -1911,14 +1911,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadArtistOnline(artistName: String) {
-        if (!_isOnline.value || artistName.isBlank()) {
+        val clean = artistName.trim()
+        if (!_isOnline.value || clean.isBlank()) {
             _artistOnlineTracks.value = emptyList()
             return
         }
         viewModelScope.launch {
             _isLoadingArtistOnline.value = true
-            _artistOnlineTracks.value = repository.searchOnline(artistName).getOrDefault(emptyList())
-            _isLoadingArtistOnline.value = false
+            try {
+                val queries = listOf(clean, "$clean треки", "$clean official audio")
+                val batches = queries.map { q ->
+                    async { repository.searchOnline(q).getOrDefault(emptyList()) }
+                }.awaitAll().flatten()
+                val scored = batches.mapNotNull { item ->
+                    val parts = TrackMetadataCleaner.splitArtists(item.artist, item.title)
+                    val exactArtist = parts.any {
+                        it.equals(clean, ignoreCase = true) || TrackMetadataCleaner.artistsMatch(it, clean)
+                    }
+                    val artistContains = item.artist.contains(clean, ignoreCase = true)
+                    val titleContains = item.title.contains(clean, ignoreCase = true)
+                    val score = when {
+                        exactArtist -> 3
+                        artistContains -> 2
+                        titleContains -> 1
+                        else -> 0
+                    }
+                    if (score == 0) null else item to score
+                }
+                _artistOnlineTracks.value = scored
+                    .sortedByDescending { it.second }
+                    .map { it.first }
+                    .distinctBy { TrackMetadataCleaner.coreTitleKey(it.title, it.artist) }
+                    .take(40)
+            } finally {
+                _isLoadingArtistOnline.value = false
+            }
         }
     }
 

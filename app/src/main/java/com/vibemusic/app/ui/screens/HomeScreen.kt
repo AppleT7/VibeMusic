@@ -1040,7 +1040,7 @@ fun HomeScreen(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text(
-                                                    text = if (waveSeedTracks.isEmpty()) "Опорные треки волны (до 5)" else "По трекам (${waveSeedTracks.size}/5)",
+                                                    text = if (waveSeedTracks.isEmpty()) "Опорные треки волны" else "По трекам (${waveSeedTracks.size})",
                                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                                     color = Color.White.copy(alpha = 0.9f)
                                                 )
@@ -1097,16 +1097,16 @@ fun HomeScreen(
                                             var selectedSet by remember(waveSeedTracks) { mutableStateOf(waveSeedTracks.map { it.uri }.toSet()) }
                                             val filtered = remember(allTracks, seedQuery) {
                                                 val q = seedQuery.trim().lowercase()
-                                                if (q.isEmpty()) allTracks.take(40)
+                                                if (q.isEmpty()) allTracks
                                                 else allTracks.filter {
                                                     it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
-                                                }.take(40)
+                                                }
                                             }
                                             AlertDialog(
                                                 onDismissRequest = { showSeedPicker = false },
                                                 containerColor = Color(0xFF1A1B23),
                                                 title = {
-                                                    Text("Выберите треки для волны (до 5)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                                    Text("Выберите треки для волны (${selectedSet.size})", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                                                 },
                                                 text = {
                                                     Column(
@@ -1131,9 +1131,9 @@ fun HomeScreen(
                                                                         .clickable {
                                                                             selectedSet = if (checked) {
                                                                                 selectedSet - tr.uri
-                                                                            } else if (selectedSet.size < 5) {
+                                                                            } else {
                                                                                 selectedSet + tr.uri
-                                                                            } else selectedSet
+                                                                            }
                                                                         }
                                                                         .padding(horizontal = 8.dp, vertical = 8.dp),
                                                                     verticalAlignment = Alignment.CenterVertically
@@ -1153,7 +1153,7 @@ fun HomeScreen(
                                                 confirmButton = {
                                                     Button(
                                                         onClick = {
-                                                            val chosen = allTracks.filter { it.uri in selectedSet }.take(5)
+                                                            val chosen = allTracks.filter { it.uri in selectedSet }
                                                             onSetWaveSeedTracks(chosen)
                                                             showSeedPicker = false
                                                         },

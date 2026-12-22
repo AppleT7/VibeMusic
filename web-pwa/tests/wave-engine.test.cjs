@@ -23,7 +23,7 @@ test('title normalization removes feat clauses and official-video labels', () =>
   assert.equal(normalizeCoreTitle('Night Drive Official Video'), 'night drive');
 });
 
-test('Android-style query builder applies mood, character, language and up to five seed tracks', () => {
+test('query builder applies mood, character, language and unlimited seed tracks', () => {
   const library = [
     track('a', 'Song A', 'Artist A', { isFavorite: true }),
     track('b', 'Song B', 'Artist B'),
@@ -85,14 +85,14 @@ test('My Wave strictly excludes saved titles even when a candidate adds feat and
   assert.ok(player.queue.some((item) => item.id === 'fresh-id'));
 });
 
-test('seed selection accepts only library tracks and never stores more than five', () => {
+test('seed selection accepts only library tracks and allows more than five', () => {
   const items = Array.from({ length: 7 }, (_, index) => track('id-' + index, 'Track ' + index, 'Artist'));
   const engine = createWaveEngine({
     load: () => null, save: () => {},
     getLibrary: () => items,
   });
   const selected = engine.setSeedTracks(items.map((item) => item.id).concat(['not-in-library']));
-  assert.equal(selected.length, 5);
+  assert.equal(selected.length, 7);
   assert.ok(selected.every((id) => items.some((item) => item.id === id)));
 });
 

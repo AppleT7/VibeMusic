@@ -43,13 +43,22 @@
     return safeText(track && (track.id || track.providerTrackId || track.title + '|' + track.artist));
   }
 
+  const SINGLE_BAND_WHITELIST = new Set([
+    'король и шут', 'simon & garfunkel', 'florence + the machine',
+    'above & beyond', 'chase & status', 'hall & oates',
+    'earth, wind & fire', 'kool & the gang', 'brooks & dunn',
+    'angus & julia stone', 'mumford & sons', 'of monsters and men',
+    'каспийский груз', 'время и стекло', 'пошлая молли', 'мария и медведи',
+  ]);
+
   function splitArtists(raw) {
     const cleanedRaw = safeText(raw);
     if (!cleanedRaw) return [];
+    if (SINGLE_BAND_WHITELIST.has(cleanedRaw.toLowerCase())) return [cleanedRaw];
     const tokens = cleanedRaw
-      .split(/\s*(?:,|;|×|\+|&|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\s+x\s+|\s+и\s+)\s*/i)
+      .split(/\s*(?:,|;|\/|×|\+|&|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\band\b|\s+x\s+|\s+и\s+)\s*/i)
       .map(function (part) {
-        return safeText(part).replace(/^[\s()[\],;&+]+|[\s()[\],;&+]+$/g, '');
+        return safeText(part).replace(/^[\s()[\],;&+/]+|[\s()[\],;&+/]+$/g, '');
       })
       .filter(function (part) {
         if (!part) return false;

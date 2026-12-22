@@ -278,6 +278,7 @@
         body = VM.listeningTools.wrappedHtml(VM.collection.getHistory(), VM.listeningStats.getData(), m.days || 30, esc);
         label = 'Vibe Wrapped'; break;
       case 'ambient': body = VM.listeningTools.ambientHtml(VM.ambientMixer, esc); label = 'Фоновые звуки'; break;
+      case 'raw': body = m.html || ''; label = m.label || 'Исполнитель'; break;
       default: body = '';
     }
     return `<div class="sheet-backdrop"><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(label)}">${body}</div></div>`;
@@ -485,4 +486,77 @@
     return false;
   }
   modals.onSubmit = onSubmit;
+
+  // ---------- Artist detail modal (multi-source tracks + split collaborators) ----------
+  VM.openArtistModal = async function (artistName) {
+    const clean = String(artistName || '').trim();
+    if (!clean) return;
+    const norm = (s) => String(s || '').trim().toLowerCase();
+    const target = norm(clean);
+    const matchesArtist = (raw) => {
+      const parts = VM.splitArtists ? VM.splitArtists(raw) : [raw];
+      return parts.some((p) => norm(p) === target);
+    };
+    const localFavs = (VM.collection && VM.collection.getFavorites ? VM.collection.getFavorites() : []).filter((t) => matchesArtist(t.artist));
+    const localHist = (VM.collection && VM.collection.getHistory ? VM.collection.getHistory() : []).filter((t) => matchesArtist(t.artist));
+    const renderBody = (online, loading) => {
+      const rows = (list, tag) => list.map((t) => `
+        <div class="track-row" style="margin:6px 0">
+          <div class="track-meta">
+            <div class="track-title">${esc(t.title || 'Без названия')}</div>
+            <div class="track-artist">${VM.views && VM.views.renderClickableArtists ? VM.views.renderClickableArtists(t.artist) : esc(t.artist || '')}${tag ? ' • ' + esc(tag) : ''}</div>
+          </div>
+          <div class="track-actions">
+            <button class="play-mini" type="button" data-artist-play-id="${esc(t.id || '')}" aria-label="Слушать">${VM.icon('play')}</button>
+          </div>
+        </div>`).join('');
+      return `
+        <div class="modal-head"><h3>${esc(clean)}</h3><button class="icon-btn" type="button" data-action="modal-close">${VM.icon('close')}</button></div>
+        <div style="max-height:62vh;overflow:auto;padding-right:4px">
+          ${localFavs.length ? `<h4 style="margin:8px 0 4px">В избранном (${localFavs.length})</h4>${rows(localFavs, 'Избранное')}` : ''}
+          ${loading ? '<p class="note" style="margin:12px 0">Ищем треки на всех площадках…</p>' : ''}
+          ${!loading && online.length ? `<h4 style="margin:12px 0 4px">Треки онлайн (${online.length})</h4>${rows(online, '')}` : ''}
+          ${!loading && !online.length && !localFavs.length ? '<p class="note">Треки этого исполнителя пока не найдены.</p>' : ''}
+        </div>`;
+    };
+    let mergedPool = localFavs.concat(localHist);
+    const mount = (online, loading) => {
+      open({ type: 'raw', html: renderBody(online, loading) });
+      const root = document.querySelector('#modal-root');
+      if (!root) return;
+      root.querySelectorAll('[data-artist-play-id]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.getAttribute('data-artist-play-id');
+          const track = mergedPool.find((x) => String(x.id || '') === id);
+          if (track) {
+            VM.playQueue([track], 0);
+            close();
+          }
+        });
+      });
+    };
+    mount([], true);
+    try {
+      const music = VM.music;
+      const results = await Promise.all([
+        music && music.search ? music.search(clean, 'all').catch(() => []) : [],
+        music && music.search ? music.search(clean, 'soundcloud').catch(() => []) : [],
+        music && music.search ? music.search(clean, 'youtube').catch(() => []) : [],
+      ]);
+      const seen = new Set();
+      const online = results.flat().filter((t) => {
+        if (!t || !t.title) return false;
+        const ok = matchesArtist(t.artist) || String(t.artist || '').toLowerCase().includes(target) || String(t.title || '').toLowerCase().includes(target);
+        if (!ok) return false;
+        const k = norm(t.title) + '|' + norm(t.artist);
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      }).slice(0, 40);
+      mergedPool = localFavs.concat(online).concat(localHist);
+      mount(online, false);
+    } catch (_) {
+      mount([], false);
+    }
+  };
 })();

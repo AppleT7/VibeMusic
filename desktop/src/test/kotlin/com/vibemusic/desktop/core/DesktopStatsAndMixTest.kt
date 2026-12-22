@@ -98,5 +98,11 @@ fun main() {
     assertEquals(5, dedupStats.topArtists.first().plays, "5opka total plays across all 5 events")
     assertEquals("5opka", dedupStats.topArtists.first().artist, "display prefers canonical 5opka")
 
+    // 5. Ampersand splitting without spaces + single-band whitelist + artwork noise cleanup
+    assertEquals(listOf("ArtistA", "ArtistB"), DesktopStatsAggregator.splitArtists("ArtistA&ArtistB"), "no-space ampersand split")
+    assertEquals(listOf("Король и Шут"), DesktopStatsAggregator.splitArtists("Король и Шут"), "single-band whitelist preserved")
+    assertEquals("Ебанутый", DesktopArtworkEnricher.cleanQueryPart("Ебанутый (hitmo.net)"), "hitmo.net noise stripped")
+    assertEquals("Night Drive", DesktopArtworkEnricher.cleanQueryPart("Night Drive (Official Audio)"), "official audio noise stripped")
+
     println("STATS_AND_MIX_TEST_OK")
 }

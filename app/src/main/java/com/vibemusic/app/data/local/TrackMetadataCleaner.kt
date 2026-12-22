@@ -344,14 +344,17 @@ object TrackMetadataCleaner {
             val low = cleaned.lowercase()
             if (low == "unknown" || low == "unknown artist" || low.contains("неизвестный")) return
             val key = transliterateRuToEn(low).replace(Regex("[^a-z0-9]"), "")
-            val dedupKey = key.ifBlank { low }
+            val dedupKey = when (key) {
+                "pyatyorka", "pyaterka", "5orka", "piaterka", "pyatorka" -> "5opka"
+                else -> key
+            }.ifBlank { low }
             if (seenKeys.add(dedupKey)) {
                 result.add(cleaned)
             }
         }
 
         val sepRegex = Regex(
-            """\s*(?:,|;|/|\s&\s|\s\+\s|\sи\s|\sand\s|\swith\s|\svs\.?\s|\sfeat\.?\s|\sft\.?\s|\sfeaturing\s|\sпри\s+уч\.?\s|\s+[xх×]\s+)\s*""",
+            """\s*(?:,|;|/|&|\+|\sи\s|\sand\s|\swith\s|\svs\.?\s|\sfeat\.?\s|\sft\.?\s|\sfeaturing\s|\sпри\s+уч\.?\s|\s+[xх×]\s+)\s*""",
             RegexOption.IGNORE_CASE
         )
         val normalizedRaw = normalizeUnicode(rawArtist)

@@ -184,3 +184,39 @@ struct CommunityTrack: Identifiable, Equatable {
         )
     }
 }
+
+enum VMArtistSplitter {
+    private static let singleBandWhitelist: Set<String> = [
+        "король и шут", "simon & garfunkel", "florence + the machine",
+        "above & beyond", "chase & status", "hall & oates",
+        "earth, wind & fire", "kool & the gang", "brooks & dunn",
+        "angus & julia stone", "mumford & sons", "of monsters and men",
+        "каспийский груз", "время и стекло", "пошлая молли", "мария и медведи"
+    ]
+
+    static func split(_ raw: String) -> [String] {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        if singleBandWhitelist.contains(trimmed.lowercased()) {
+            return [trimmed]
+        }
+        let pattern = "\\s*(?:,|;|/|&|\\+|\\bfeat\\.?\\b|\\bft\\.?\\b|\\bfeaturing\\b|\\band\\b|\\s+x\\s+|\\s+и\\s+)\\s*"
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+            return [trimmed]
+        }
+        let ns = trimmed as NSString
+        let replaced = regex.stringByReplacingMatches(in: trimmed, range: NSRange(location: 0, length: ns.length), withTemplate: "\u{001F}")
+        var seen = Set<String>()
+        var result: [String] = []
+        for part in replaced.split(separator: "\u{001F}") {
+            let cleaned = part.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "()[],;&+/")))
+            guard !cleaned.isEmpty else { continue }
+            let low = cleaned.lowercased()
+            guard low != "unknown" && low != "unknown artist" && !low.contains("неизвестный") else { continue }
+            if seen.insert(low).inserted {
+                result.append(cleaned)
+            }
+        }
+        return result.isEmpty ? [trimmed] : result
+    }
+}

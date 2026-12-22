@@ -81,7 +81,8 @@ fun ArtistDetailScreen(
     onEditMetadata: (TrackEntity) -> Unit,
     onDeleteTrack: (TrackEntity) -> Unit,
     isBlocked: Boolean = false,
-    onToggleBlockArtist: () -> Unit = {}
+    onToggleBlockArtist: () -> Unit = {},
+    onOpenArtist: (String) -> Unit = {}
 ) {
     val localArtistTracks = remember(allTracks, artistName) {
         allTracks.filter { track ->
@@ -94,7 +95,7 @@ fun ArtistDetailScreen(
     }
 
     LaunchedEffect(artistName) {
-        onLoadArtistOnline(artistName.substringBefore(",").trim())
+        onLoadArtistOnline(artistName.trim())
     }
 
     val heroCover = localArtistTracks.firstOrNull { !it.artworkUri.isNullOrBlank() }?.artworkUri
@@ -213,7 +214,13 @@ fun ArtistDetailScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${item.artist} ${if (item.durationText.isNotBlank()) "• ${item.durationText}" else ""}", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                        Text(
+                            "${item.artist} ${if (item.durationText.isNotBlank()) "• ${item.durationText}" else ""}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable { onOpenArtist(item.artist) }
+                        )
                     }
                     when {
                         isDownloaded -> Icon(Icons.Default.DownloadDone, "Скачано", tint = SpotifyGreen, modifier = Modifier.padding(10.dp).size(20.dp))

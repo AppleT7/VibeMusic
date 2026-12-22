@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -16,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -99,6 +101,28 @@ fun DesktopRoot(controller: AppController) {
         }
         if (controller.showHudEditor) {
             DesktopHudEditorOverlay(controller, pal) { controller.showHudEditor = false }
+        }
+        controller.artistPickerChoices?.let { choices ->
+            AlertDialog(
+                onDismissRequest = { controller.artistPickerChoices = null },
+                containerColor = pal.cardColor,
+                title = { Text("Выберите исполнителя", color = pal.textColor, fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        choices.forEach { artistName ->
+                            ActionButton(artistName, pal, Modifier.fillMaxWidth()) {
+                                controller.artistPickerChoices = null
+                                controller.openSingleArtist(artistName)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { controller.artistPickerChoices = null }) {
+                        Text("Закрыть", color = pal.accentColor)
+                    }
+                }
+            )
         }
 
         controller.updateInfo?.let { update ->

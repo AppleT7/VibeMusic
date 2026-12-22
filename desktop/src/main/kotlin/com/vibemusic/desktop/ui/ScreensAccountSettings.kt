@@ -410,28 +410,6 @@ fun SettingsScreen(c: AppController, pal: VibePalette) {
                         }
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "Исключать папки битов, китов, сэмплов и DAW (FL Studio, стемы, SFX)",
-                        color = pal.textColor.copy(alpha = 0.85f),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Switch(
-                        checked = c.settings.excludeProductionFolders,
-                        onCheckedChange = { c.setExcludeProductionFolders(it) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.Black,
-                            checkedTrackColor = pal.accentColor
-                        )
-                    )
-                }
                 if (c.settings.excludedFolders.isNotEmpty()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -444,35 +422,6 @@ fun SettingsScreen(c: AppController, pal: VibePalette) {
                                 label = { Text("${java.io.File(folder).name} ×", fontSize = 11.sp) }
                             )
                         }
-                    }
-                }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    "Фильтр коротких звуков (сэмплы, FX, лупы)",
-                    color = pal.textColor.copy(alpha = 0.82f),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        0 to "Все файлы",
-                        30 to "От 30 сек",
-                        35 to "От 35 сек",
-                        45 to "От 45 сек",
-                        60 to "От 60 сек"
-                    ).forEach { (sec, label) ->
-                        FilterChip(
-                            selected = c.settings.minTrackDurationSec == sec,
-                            onClick = { c.setMinTrackDurationSec(sec) },
-                            label = { Text(label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = pal.accentColor,
-                                selectedLabelColor = Color.Black
-                            )
-                        )
                     }
                 }
                 Text("Музыкальные папки: ${c.settings.musicFolders.joinToString(" • ").ifBlank { "не выбраны" }}", color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp)

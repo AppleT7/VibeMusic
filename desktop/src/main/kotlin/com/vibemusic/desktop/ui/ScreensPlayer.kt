@@ -333,15 +333,23 @@ fun PlayerScreen(c: AppController, pal: VibePalette) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = state.currentArtist.ifBlank { "Выберите трек из библиотеки или поиска" },
-                color = pal.accentColor.copy(alpha = 0.9f),
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = if (state.currentArtist.isNotBlank()) Modifier.clickable { c.openArtist(state.currentArtist) } else Modifier
-            )
+            if (state.currentArtist.isNotBlank()) {
+                ClickableArtistsText(
+                    rawArtist = state.currentArtist,
+                    color = pal.accentColor.copy(alpha = 0.9f),
+                    fontSize = 14.sp,
+                    onArtistClick = { c.openSingleArtist(it) }
+                )
+            } else {
+                Text(
+                    text = "Выберите трек из библиотеки или поиска",
+                    color = pal.accentColor.copy(alpha = 0.9f),
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
             // Real Interactive Seekbar (SLIDER / WAVEFORM / NEON)
             PlayerSeekbar(

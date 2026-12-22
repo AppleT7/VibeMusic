@@ -888,13 +888,11 @@ fun NowPlayingBar(controller: AppController, pal: VibePalette) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable { if (hasTrack) controller.navigate("player") }
                 )
-                Text(
-                    text = st.currentArtist.ifBlank { "Выберите трек" },
+                ClickableArtistsText(
+                    rawArtist = st.currentArtist.ifBlank { "Выберите трек" },
                     color = pal.textColor.copy(alpha = 0.62f),
                     fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable(enabled = st.currentArtist.isNotBlank()) { controller.openArtist(st.currentArtist) }
+                    onArtistClick = { if (st.currentArtist.isNotBlank()) controller.openSingleArtist(it) }
                 )
             }
             IconButton(
@@ -1245,6 +1243,54 @@ fun formatMs(ms: Long): String {
     val m = totalSec / 60
     val s = totalSec % 60
     return "$m:${s.toString().padStart(2, '0')}"
+}
+
+@Composable
+fun ClickableArtistsText(
+    rawArtist: String,
+    color: Color,
+    fontSize: androidx.compose.ui.unit.TextUnit = 12.sp,
+    onArtistClick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    fontWeight: FontWeight = FontWeight.Normal,
+    suffix: String = ""
+) {
+    val parts = remember(rawArtist) {
+        com.vibemusic.desktop.core.DesktopStatsAggregator.splitArtists(rawArtist)
+    }
+    if (parts.isEmpty()) {
+        Text(
+            rawArtist + suffix,
+            color = color,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier
+        )
+        return
+    }
+    Row(
+        modifier = modifier.horizontalScroll(rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        parts.forEachIndexed { idx, name ->
+            Text(
+                text = name,
+                color = color,
+                fontSize = fontSize,
+                fontWeight = fontWeight,
+                maxLines = 1,
+                modifier = Modifier.clickable { onArtistClick(name) }
+            )
+            if (idx < parts.lastIndex) {
+                Text(", ", color = color.copy(alpha = 0.72f), fontSize = fontSize, fontWeight = fontWeight)
+            }
+        }
+        if (suffix.isNotBlank()) {
+            Text(suffix, color = color.copy(alpha = 0.72f), fontSize = fontSize, maxLines = 1)
+        }
+    }
 }
 
 @Composable

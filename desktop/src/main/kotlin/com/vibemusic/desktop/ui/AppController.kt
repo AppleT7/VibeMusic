@@ -37,8 +37,10 @@ import com.vibemusic.desktop.core.DesktopHomeLayoutConfig
 import com.vibemusic.desktop.core.DesktopHomeLayoutPresets
 import com.vibemusic.desktop.core.DesktopM3uCodec
 import com.vibemusic.desktop.core.DesktopSavedThemePreset
+import com.vibemusic.desktop.core.DesktopArtworkEnricher
 import com.vibemusic.desktop.core.DesktopSavedThemePresetStore
 import com.vibemusic.desktop.core.DesktopStatsAggregator
+import com.vibemusic.desktop.core.StatsPeriod
 import com.vibemusic.desktop.core.DesktopTagEditor
 import com.vibemusic.desktop.core.DesktopTrackInspector
 import com.vibemusic.desktop.core.DesktopTrackTechInfo
@@ -78,9 +80,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -186,6 +193,11 @@ class AppController {
     var waveLoading by mutableStateOf(false)
     var waveSeedTrackIds by mutableStateOf<List<String>>(emptyList())
     var selectedArtist by mutableStateOf<String?>(null)
+    var artistPickerChoices by mutableStateOf<List<String>?>(null)
+    var artistOnlineTracks by mutableStateOf<List<OnlineTrack>>(emptyList())
+    var artistOnlineLoading by mutableStateOf(false)
+    private var artistOnlineJob: Job? = null
+    private var artworkEnrichJob: Job? = null
     var showHudEditor by mutableStateOf(false)
     private var waveBatchIndex = 0
     private var waveActive = false
@@ -544,20 +556,92 @@ class AppController {
     fun toggleWaveSeedTrack(trackId: String) {
         waveSeedTrackIds = if (trackId in waveSeedTrackIds) {
             waveSeedTrackIds - trackId
-        } else if (waveSeedTrackIds.size < 5) {
-            waveSeedTrackIds + trackId
         } else {
-            notify("Можно выбрать максимум 5 треков-основ", true)
-            waveSeedTrackIds
+            waveSeedTrackIds + trackId
         }
     }
 
     fun openArtist(artistName: String) {
-        val primary = DesktopStatsAggregator.splitArtists(artistName).firstOrNull()
-            ?: artistName.trim()
-        if (primary.isBlank()) return
-        selectedArtist = primary
+        val parts = DesktopStatsAggregator.splitArtists(artistName)
+        if (parts.size > 1) {
+            artistPickerChoices = parts
+            return
+        }
+        val target = parts.firstOrNull() ?: artistName.trim()
+        if (target.isBlank()) return
+        openSingleArtist(target)
+    }
+
+    fun openSingleArtist(artistName: String) {
+        val clean = artistName.trim()
+        if (clean.isBlank()) return
+        selectedArtist = clean
         navigate("artist")
+        loadArtistOnline(clean)
+    }
+
+    fun loadArtistOnline(artistName: String) {
+        val clean = artistName.trim()
+        if (clean.isBlank()) {
+            artistOnlineTracks = emptyList()
+            artistOnlineLoading = false
+            return
+        }
+        artistOnlineJob?.cancel()
+        artistOnlineLoading = true
+        artistOnlineTracks = emptyList()
+        val targetKey = DesktopStatsAggregator.normalizeArtistKey(clean)
+        artistOnlineJob = scope.launch {
+            try {
+                val cfg = prefs.supabaseConfig()
+                val rawResults = coroutineScope {
+                    val jobs = mutableListOf(
+                        async(Dispatchers.IO) {
+                            if (cfg.isConfigured) discovery.search(cfg, clean, SearchProviders.ALL).getOrDefault(emptyList())
+                            else emptyList()
+                        },
+                        async(Dispatchers.IO) {
+                            if (cfg.isConfigured) discovery.search(cfg, clean, "soundcloud").getOrDefault(emptyList())
+                            else emptyList()
+                        },
+                        async(Dispatchers.IO) {
+                            if (cfg.isConfigured) discovery.search(cfg, clean, "youtube").getOrDefault(emptyList())
+                            else emptyList()
+                        }
+                    )
+                    val combined = jobs.awaitAll().flatten()
+                    if (combined.size < 8) {
+                        combined + ytdlp.search(clean, 15).getOrDefault(emptyList())
+                    } else combined
+                }
+                val deduped = rawResults
+                    .mapNotNull { track ->
+                        val artistKeys = DesktopStatsAggregator.splitArtists(track.artist, track.title)
+                            .map(DesktopStatsAggregator::normalizeArtistKey)
+                            .toSet()
+                        val titleContains = track.title.contains(clean, ignoreCase = true)
+                        val artistContains = track.artist.contains(clean, ignoreCase = true)
+                        val matchScore = when {
+                            targetKey in artistKeys -> 3
+                            artistContains -> 2
+                            titleContains -> 1
+                            else -> 0
+                        }
+                        if (matchScore == 0) null else track to matchScore
+                    }
+                    .sortedByDescending { it.second }
+                    .map { it.first }
+                    .distinctBy { DesktopStatsAggregator.canonicalTrackKey(it.title, it.artist) }
+                    .take(40)
+                if (selectedArtist.equals(clean, ignoreCase = true)) {
+                    artistOnlineTracks = deduped
+                }
+            } finally {
+                if (selectedArtist.equals(clean, ignoreCase = true)) {
+                    artistOnlineLoading = false
+                }
+            }
+        }
     }
 
     fun toggleMute(): Boolean = audio.toggleMute()
@@ -638,6 +722,46 @@ class AppController {
         loadMoreWave()
     }
 
+    fun waveBasisSummary(): Pair<String, List<String>> {
+        if (waveSeedTrackIds.isNotEmpty()) {
+            val labels = waveSeedTrackIds.mapNotNull { seedId ->
+                library.firstOrNull { it.id == seedId }?.let { "${it.artist} — ${it.title}" }
+                    ?: collection.favorites.firstOrNull { it.id == seedId }?.let { "${it.artist} — ${it.title}" }
+            }
+            if (labels.isNotEmpty()) {
+                return "По выбранным трекам (${labels.size})" to labels
+            }
+        }
+        val topFromStats = DesktopStatsAggregator.compute(collection.history, StatsPeriod.DAYS_30, artistLimit = 6).topArtists
+        if (topFromStats.isNotEmpty()) {
+            return "По вашей истории и статистике" to topFromStats.map { "${it.artist} (${it.plays}×)" }
+        }
+        val favArtists = collection.favorites.flatMap { DesktopStatsAggregator.splitArtists(it.artist) }
+            .distinctBy { DesktopStatsAggregator.normalizeArtistKey(it) }.take(6)
+        if (favArtists.isNotEmpty()) {
+            return "По избранным трекам" to favArtists
+        }
+        val libArtists = library.flatMap { DesktopStatsAggregator.splitArtists(it.artist) }
+            .distinctBy { DesktopStatsAggregator.normalizeArtistKey(it) }.take(6)
+        return if (libArtists.isNotEmpty()) {
+            "По вашей медиатеке" to libArtists
+        } else {
+            "По популярным жанрам" to listOf("Добавьте треки или выберите настроение")
+        }
+    }
+
+    fun startWaveFromTopTracks(tracks: List<DesktopTrackRecord>) {
+        val ids = tracks.mapNotNull { rec ->
+            library.firstOrNull {
+                it.id == rec.id ||
+                    DesktopStatsAggregator.canonicalTrackKey(it.title, it.artist) ==
+                    DesktopStatsAggregator.canonicalTrackKey(rec.title, rec.artist)
+            }?.id ?: collection.favorites.firstOrNull { it.id == rec.id }?.id
+        }.distinct()
+        waveSeedTrackIds = ids
+        startMyWave()
+    }
+
     fun loadMoreWave() {
         if (waveLoading) return
         if (!waveActive) {
@@ -648,7 +772,7 @@ class AppController {
         val initial = waveRecommendations.isEmpty()
         val config = prefs.supabaseConfig()
         if (!config.isConfigured) {
-            notify("Для «Моей волны» настройте подключение в параметрах приложения.", true)
+            notify("Сервис временно недоступен. Проверьте подключение к интернету.", true)
             if (initial) waveActive = false
             return
         }
@@ -668,7 +792,8 @@ class AppController {
             character = character,
             language = language,
             batchIndex = batch,
-            seedTracks = seedTracks
+            seedTracks = seedTracks,
+            sessionNonce = requestSession
         )
         val exclusions = DesktopWaveFilterPolicy.buildIndex(
             library = library,
@@ -676,30 +801,61 @@ class AppController {
             dislikedKeys = settings.waveDislikedKeys.toSet()
         )
         val seenHistory = settings.waveHistoryKeys.toSet()
-        val alreadyQueued = (queue + waveRecommendations.map { it.toPlayItem() }).map { it.id }.toSet()
+        val alreadyQueuedIds = (queue + waveRecommendations.map { it.toPlayItem() }).map { it.id }.toSet()
+        val alreadyQueuedKeys = (queue + waveRecommendations.map { it.toPlayItem() })
+            .map { DesktopWaveFilterPolicy.canonicalKey(it.artist, it.title) }.toSet()
 
         scope.launch {
             waveLoading = true
-            val accepted = mutableListOf<OnlineTrack>()
             try {
-                for (query in queries) {
-                    if (!waveActive || requestSession != waveSession) break
-                    val result = discovery.search(config, query, SearchProviders.ALL)
-                    result.getOrNull().orEmpty().forEach { candidate ->
-                        if (accepted.size < 10 &&
-                            candidate.id !in alreadyQueued &&
-                            accepted.none { it.id == candidate.id } &&
-                            !DesktopWaveFilterPolicy.isExcluded(candidate, exclusions, seenHistory, language)
-                        ) accepted += candidate
-                    }
-                    if (accepted.size >= 10) break
+                val providers = listOf(SearchProviders.ALL, "soundcloud", "youtube")
+                val pool = coroutineScope {
+                    queries.take(4).mapIndexed { idx, query ->
+                        val prov = providers[(requestSession + batch + idx) % providers.size]
+                        async(Dispatchers.IO) {
+                            discovery.search(config, query, prov).getOrDefault(emptyList())
+                        }
+                    }.awaitAll().flatten().shuffled()
+                }
+                if (!waveActive || requestSession != waveSession) return@launch
+
+                val accepted = mutableListOf<OnlineTrack>()
+                val acceptedKeys = HashSet<String>()
+                val artistCounts = HashMap<String, Int>()
+                for (candidate in pool) {
+                    if (accepted.size >= 12) break
+                    val cKey = DesktopWaveFilterPolicy.canonicalKey(candidate.artist, candidate.title)
+                    val primaryArtist = DesktopStatsAggregator.splitArtists(candidate.artist)
+                        .firstOrNull()?.let(DesktopStatsAggregator::normalizeArtistKey).orEmpty()
+                    if (candidate.id in alreadyQueuedIds || cKey in alreadyQueuedKeys || cKey in acceptedKeys) continue
+                    if (DesktopWaveFilterPolicy.isExcluded(candidate, exclusions, seenHistory, language)) continue
+                    if (primaryArtist.isNotBlank() && (artistCounts[primaryArtist] ?: 0) >= 2) continue
+                    accepted += candidate
+                    acceptedKeys += cKey
+                    if (primaryArtist.isNotBlank()) artistCounts[primaryArtist] = (artistCounts[primaryArtist] ?: 0) + 1
                 }
 
-                if (!waveActive || requestSession != waveSession) return@launch
+                // Fallback pass: if artist diversity cap left the batch empty, relax the per-artist cap.
+                if (accepted.isEmpty()) {
+                    for (candidate in pool) {
+                        if (accepted.size >= 8) break
+                        val cKey = DesktopWaveFilterPolicy.canonicalKey(candidate.artist, candidate.title)
+                        if (candidate.id in alreadyQueuedIds || cKey in acceptedKeys) continue
+                        if (DesktopWaveFilterPolicy.isExcluded(candidate, exclusions, emptySet(), language)) continue
+                        accepted += candidate
+                        acceptedKeys += cKey
+                    }
+                }
+
                 if (accepted.isEmpty()) {
                     waveActive = false
                     notify("Новых треков пока нет. Измените настроение или язык волны.", true)
                     return@launch
+                }
+
+                val newHistoryEntries = accepted.map { "track:${DesktopWaveFilterPolicy.canonicalKey(it.artist, it.title)}" }
+                updateSettings { current ->
+                    current.copy(waveHistoryKeys = DesktopWaveFilterPolicy.trimHistory(current.waveHistoryKeys + newHistoryEntries))
                 }
 
                 waveRecommendations = (waveRecommendations + accepted).distinctBy { it.id }
@@ -1122,19 +1278,57 @@ class AppController {
             val hidden = settings.hiddenTrackPaths.toSet()
             val excludeProd = settings.excludeProductionFolders
             val exclFolders = settings.excludedFolders.toSet()
-            val result = withContext(Dispatchers.IO) {
+            val withCachedArt = withContext(Dispatchers.IO) {
                 LibraryScanner.scan(
                     folders = folders,
                     minDurationMs = minDurMs,
                     hiddenPaths = hidden,
                     excludeProductionFolders = excludeProd,
                     excludedFolders = exclFolders
-                )
+                ).map { track ->
+                    if (!track.artworkPath.isNullOrBlank()) track
+                    else DesktopArtworkEnricher.cachedCoverFor(track)?.let { track.copy(artworkPath = it) } ?: track
+                }
             }
-            library = result
+            library = withCachedArt
             if (!silent) {
                 busy = false
-                notify("Найдено треков: ${result.size}")
+                notify("Найдено треков: ${withCachedArt.size}")
+            }
+            enrichLocalLibraryArtwork(withCachedArt)
+        }
+    }
+
+    private fun enrichLocalLibraryArtwork(snapshot: List<LocalTrack>) {
+        val missing = snapshot.filter { it.artworkPath.isNullOrBlank() }
+        if (missing.isEmpty()) return
+        artworkEnrichJob?.cancel()
+        artworkEnrichJob = scope.launch {
+            val semaphore = Semaphore(3)
+            val updates = java.util.concurrent.ConcurrentHashMap<String, String>()
+            var batchCounter = 0
+            coroutineScope {
+                missing.chunked(6).forEach { chunk ->
+                    chunk.map { track ->
+                        async(Dispatchers.IO) {
+                            semaphore.withPermit {
+                                val cover = DesktopArtworkEnricher.fetchCoverFor(track)
+                                if (!cover.isNullOrBlank()) {
+                                    updates[track.id] = cover
+                                }
+                            }
+                        }
+                    }.awaitAll()
+                    batchCounter += chunk.size
+                    if (updates.isNotEmpty()) {
+                        val copy = HashMap(updates)
+                        updates.clear()
+                        library = library.map { tr ->
+                            copy[tr.id]?.let { tr.copy(artworkPath = it) } ?: tr
+                        }
+                    }
+                    if (batchCounter < missing.size) delay(120L)
+                }
             }
         }
     }

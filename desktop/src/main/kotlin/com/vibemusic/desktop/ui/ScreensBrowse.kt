@@ -95,6 +95,8 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
         else -> pal.cardRadius.dp
     }
 
+    var showWaveSettings by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -164,6 +166,11 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     ActionButton("▶ Моя волна", pal, primary = true) { c.startMyWave() }
+                    ActionButton(
+                        if (c.waveSeedTrackIds.isEmpty()) "Настроить волну" else "Настроить волну (${c.waveSeedTrackIds.size})",
+                        pal
+                    ) { showWaveSettings = true }
+                    ActionButton("Статистика", pal) { c.navigate("stats") }
                     ActionButton("Слушать библиотеку", pal) {
                         val first = c.library.firstOrNull()
                         if (first != null) c.playLocalQueue(first) else {
@@ -310,50 +317,11 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
                                     Text("Новые треки с учётом вашей медиатеки, избранного и истории.", color = pal.textColor.copy(alpha = 0.58f), fontSize = 11.sp)
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    var showSeedPicker by remember { mutableStateOf(false) }
-                                    ActionButton("Основы (${c.waveSeedTrackIds.size}/5)", pal) { showSeedPicker = true }
+                                    ActionButton(
+                                        if (c.waveSeedTrackIds.isEmpty()) "Настроить" else "Настроить (${c.waveSeedTrackIds.size})",
+                                        pal
+                                    ) { showWaveSettings = true }
                                     ActionButton(if (c.waveLoading) "Подбираем…" else "Слушать волну", pal, primary = true, enabled = !c.waveLoading) { c.startMyWave() }
-                                    if (showSeedPicker) {
-                                        val candidates = (c.collection.favorites.map { Triple(it.id, it.title, it.artist) } +
-                                            c.library.map { Triple(it.id, it.title, it.artist) }).distinctBy { it.first }.take(40)
-                                        AlertDialog(
-                                            onDismissRequest = { showSeedPicker = false },
-                                            containerColor = pal.cardColor,
-                                            titleContentColor = pal.textColor,
-                                            textContentColor = pal.textColor,
-                                            title = { Text("Треки-основы волны (${c.waveSeedTrackIds.size}/5)") },
-                                            text = {
-                                                if (candidates.isEmpty()) {
-                                                    Text("Добавьте треки в медиатеку или избранное, чтобы задать основу волны.")
-                                                } else {
-                                                    Column(Modifier.width(460.dp).height(340.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                        candidates.forEach { (id, title, artist) ->
-                                                            val selected = id in c.waveSeedTrackIds
-                                                            Row(
-                                                                Modifier.fillMaxWidth()
-                                                                    .clip(RoundedCornerShape(8.dp))
-                                                                    .background(if (selected) pal.accentColor.copy(alpha = 0.16f) else pal.surfaceColor)
-                                                                    .clickable { c.toggleWaveSeedTrack(id) }
-                                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                                                verticalAlignment = Alignment.CenterVertically
-                                                            ) {
-                                                                Column(Modifier.weight(1f)) {
-                                                                    Text(title, color = if (selected) pal.accentColor else pal.textColor, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                                    Text(artist, color = pal.textColor.copy(alpha = 0.6f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                                }
-                                                                Text(if (selected) "✓" else "+", color = pal.accentColor, fontWeight = FontWeight.Black)
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            },
-                                            confirmButton = {
-                                                TextButton(onClick = { showSeedPicker = false }) {
-                                                    Text("Готово", color = pal.accentColor, fontWeight = FontWeight.Bold)
-                                                }
-                                            }
-                                        )
-                                    }
                                 }
                             }
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -601,6 +569,148 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
             }
         }
     }
+
+    if (showWaveSettings) {
+        WaveSettingsDialog(c, pal) { showWaveSettings = false }
+    }
+}
+
+@Composable
+private fun WaveSettingsDialog(c: AppController, pal: VibePalette, onDismiss: () -> Unit) {
+    var seedQuery by remember { mutableStateOf("") }
+    val allCandidates = remember(c.collection.favorites, c.library) {
+        (c.collection.favorites.map { Triple(it.id, it.title, it.artist) } +
+            c.library.map { Triple(it.id, it.title, it.artist) }).distinctBy { it.first }
+    }
+    val candidates = remember(allCandidates, seedQuery) {
+        val q = seedQuery.trim()
+        if (q.isEmpty()) allCandidates
+        else allCandidates.filter {
+            it.second.contains(q, ignoreCase = true) || it.third.contains(q, ignoreCase = true)
+        }
+    }
+    val (basisTitle, basisItems) = remember(c.waveSeedTrackIds, c.collection.history, c.collection.favorites, c.library) {
+        c.waveBasisSummary()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = pal.cardColor,
+        titleContentColor = pal.textColor,
+        textContentColor = pal.textColor,
+        title = { Text("Настройки «Моей волны»", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                Modifier.width(520.dp).height(470.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(pal.accentColor.copy(alpha = 0.10f))
+                        .border(1.dp, pal.accentColor.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(basisTitle, color = pal.accentColor, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        TextButton(onClick = { onDismiss(); c.navigate("stats") }) {
+                            Text("Статистика →", color = pal.accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Text(
+                        basisItems.joinToString(" • ").ifBlank { "Любые популярные направления" },
+                        color = pal.textColor.copy(alpha = 0.85f),
+                        fontSize = 12.sp
+                    )
+                }
+
+                Text("Настроение", color = pal.textColor, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DesktopWaveMood.entries.forEach { mood ->
+                        FilterChip(
+                            selected = c.settings.waveMood == mood.name,
+                            onClick = { c.updateWaveFilters(mood = mood) },
+                            label = { Text(mood.label, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
+                        )
+                    }
+                }
+
+                Text("Характер", color = pal.textColor, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DesktopWaveCharacter.entries.forEach { character ->
+                        FilterChip(
+                            selected = c.settings.waveCharacter == character.name,
+                            onClick = { c.updateWaveFilters(character = character) },
+                            label = { Text(character.label, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
+                        )
+                    }
+                }
+
+                Text("Язык", color = pal.textColor, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DesktopWaveLanguage.entries.forEach { language ->
+                        FilterChip(
+                            selected = c.settings.waveLanguage == language.name,
+                            onClick = { c.updateWaveFilters(language = language) },
+                            label = { Text(language.label, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = pal.accentColor, selectedLabelColor = Color.Black)
+                        )
+                    }
+                }
+
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Опорные треки (${c.waveSeedTrackIds.size})", color = pal.textColor, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    if (c.waveSeedTrackIds.isNotEmpty()) {
+                        TextButton(onClick = { c.waveSeedTrackIds = emptyList() }) {
+                            Text("Сбросить", color = Color(0xFFF87171), fontSize = 11.sp)
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = seedQuery,
+                    onValueChange = { seedQuery = it },
+                    placeholder = { Text("Поиск по библиотеке и избранному") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (candidates.isEmpty()) {
+                    Text("Добавьте треки в медиатеку или избранное, чтобы задать основу волны.", color = pal.textColor.copy(alpha = 0.6f), fontSize = 12.sp)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        candidates.forEach { (id, title, artist) ->
+                            val selected = id in c.waveSeedTrackIds
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) pal.accentColor.copy(alpha = 0.16f) else pal.surfaceColor)
+                                    .clickable { c.toggleWaveSeedTrack(id) }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(title, color = if (selected) pal.accentColor else pal.textColor, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(artist, color = pal.textColor.copy(alpha = 0.6f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Text(if (selected) "✓" else "+", color = pal.accentColor, fontWeight = FontWeight.Black)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            ActionButton("▶ Запустить волну", pal, primary = true) {
+                onDismiss()
+                c.startMyWave()
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Готово", color = pal.accentColor) }
+        }
+    )
 }
 
 @Composable
@@ -639,13 +749,11 @@ private fun HomeChartCard(entry: ChartEntry, c: AppController, pal: VibePalette,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                entry.artist,
+            ClickableArtistsText(
+                rawArtist = entry.artist,
                 color = pal.textColor.copy(alpha = 0.62f),
                 fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clickable { c.openArtist(entry.artist) }
+                onArtistClick = { c.openSingleArtist(it) }
             )
         }
         IconButton(onClick = { c.toggleFavoriteChart(entry) }, modifier = Modifier.size(30.dp)) {
@@ -983,7 +1091,12 @@ private fun OnlineRow(
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Artwork(track.artworkUrl, 112.dp, pal = pal, cornerRadius = 16.dp)
                 Text(track.title, color = pal.textColor, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(track.artist, color = pal.textColor.copy(alpha = 0.65f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                ClickableArtistsText(
+                    rawArtist = track.artist,
+                    color = pal.textColor.copy(alpha = 0.65f),
+                    fontSize = 12.sp,
+                    onArtistClick = { c.openSingleArtist(it) }
+                )
                 Text(track.source, color = pal.accentColor.copy(alpha = 0.85f), fontSize = 10.sp)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     ActionButton(if (resolving) "Готовим…" else "Слушать", pal, primary = true, enabled = !resolving) { c.playOnline(track) }
@@ -1006,7 +1119,12 @@ private fun OnlineRow(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(track.title, color = pal.textColor, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(track.artist, color = pal.textColor.copy(alpha = 0.65f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    ClickableArtistsText(
+                        rawArtist = track.artist,
+                        color = pal.textColor.copy(alpha = 0.65f),
+                        fontSize = 12.sp,
+                        onArtistClick = { c.openSingleArtist(it) }
+                    )
                     Text(track.source + if (track.durationMs > 0) " • ${formatMs(track.durationMs)}" else "", color = pal.accentColor.copy(alpha = 0.85f), fontSize = 10.sp)
                     if (style.waveAccent) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1188,10 +1306,13 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
                                 Text(track.title, color = if (playing) pal.accentColor else pal.textColor,
                                     fontWeight = FontWeight.Bold, fontSize = 14.sp,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${track.artist}${if (track.album.isNotBlank()) " • ${track.album}" else ""}",
-                                    color = pal.accentColor.copy(alpha = 0.85f), fontSize = 12.sp,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.clickable { c.openArtist(track.artist) })
+                                ClickableArtistsText(
+                                    rawArtist = track.artist,
+                                    color = pal.accentColor.copy(alpha = 0.85f),
+                                    fontSize = 12.sp,
+                                    onArtistClick = { c.openSingleArtist(it) },
+                                    suffix = if (track.album.isNotBlank()) " • ${track.album}" else ""
+                                )
                             }
                             if (track.durationMs > 0) Text(formatMs(track.durationMs), color = pal.textColor.copy(alpha = 0.5f), fontSize = 12.sp)
                             Spacer(Modifier.width(8.dp))
@@ -1256,10 +1377,7 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
             title = { Text("Поиск дубликатов") },
             text = {
                 if (groups.isEmpty()) {
-                    Text(
-                        "Дубликаты среди полных треков не найдены. Короткие звуки и сэмпл-паки автоматически защищены.",
-                        color = pal.textColor.copy(alpha = 0.72f)
-                    )
+                    Text("Дубликаты не найдены.", color = pal.textColor.copy(alpha = 0.72f))
                 } else {
                     Column(Modifier.width(560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(

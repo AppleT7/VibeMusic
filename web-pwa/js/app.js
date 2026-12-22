@@ -646,6 +646,21 @@
       case 'wave-dislike-current':
         if (VM.waveEngine.dislikeCurrent()) { VM.toast('Этот трек больше не появится в вашей волне'); render(); }
         break;
+      case 'open-artist': {
+        const artistName = String(el.dataset.artist || '').trim();
+        if (!artistName) break;
+        const parts = VM.splitArtists ? VM.splitArtists(artistName) : [artistName];
+        const target = parts.length === 1 ? parts[0] : artistName;
+        if (typeof VM.openArtistModal === 'function') {
+          await VM.openArtistModal(target);
+        } else {
+          VM.state.search = VM.state.search || {};
+          VM.state.search.query = target;
+          VM.state.route = 'search';
+          render();
+        }
+        break;
+      }
       case 'open-wrapped': VM.modals.open({ type: 'wrapped', days: 30 }); break;
       case 'wrapped-period': VM.modals.open({ type: 'wrapped', days: Number(el.dataset.days) || 30 }); break;
       case 'open-ambient': VM.modals.open({ type: 'ambient' }); break;

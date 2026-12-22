@@ -1309,6 +1309,9 @@ input[type="color"] { width: 42px; height: 34px; padding: 0; border: 1px solid v
   .wave-mixes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wave-seed-list { grid-template-columns: 1fr; }
 }
+.artist-links { display: inline; }
+.artist-link { background: none; border: 0; padding: 0; margin: 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.artist-link:hover { text-decoration: underline; color: var(--accent); }
 @media (max-width: 430px) {
   .wave-filters { grid-template-columns: 1fr; }
   .wave-panel > .section-head { flex-wrap: wrap; }

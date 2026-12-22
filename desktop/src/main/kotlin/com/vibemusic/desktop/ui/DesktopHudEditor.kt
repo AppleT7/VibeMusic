@@ -342,7 +342,16 @@ private fun HudWidgetContent(
         "ARTWORK" -> Artwork(state.currentArtwork, 196.dp, pal = pal, cornerRadius = 20.dp)
         "TITLE_ARTIST" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(state.currentTitle.ifBlank { "Ничего не играет" }, color = pal.textColor, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(state.currentArtist.ifBlank { "—" }, color = pal.textColor.copy(alpha = 0.65f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = if (interactive) Modifier.clickable { c.openArtist(state.currentArtist) } else Modifier)
+            if (interactive && state.currentArtist.isNotBlank()) {
+                ClickableArtistsText(
+                    rawArtist = state.currentArtist,
+                    color = pal.textColor.copy(alpha = 0.65f),
+                    fontSize = 12.sp,
+                    onArtistClick = { c.openSingleArtist(it) }
+                )
+            } else {
+                Text(state.currentArtist.ifBlank { "—" }, color = pal.textColor.copy(alpha = 0.65f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         "FAVORITE_BTN" -> ActionButton(if (isFav) "♥" else "♡", pal, primary = isFav, enabled = interactive && c.queue.isNotEmpty()) {
             c.queue.getOrNull(c.queueIndex)?.let { c.toggleFavorite(it) }

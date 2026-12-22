@@ -55,17 +55,32 @@ fun StatsScreen(c: AppController, pal: VibePalette) {
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatsPeriod.entries.forEach { p ->
-                FilterChip(
-                    selected = period == p,
-                    onClick = { period = p },
-                    label = { Text(p.label) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = pal.accentColor,
-                        selectedLabelColor = Color.Black
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatsPeriod.entries.forEach { p ->
+                    FilterChip(
+                        selected = period == p,
+                        onClick = { period = p },
+                        label = { Text(p.label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = pal.accentColor,
+                            selectedLabelColor = Color.Black
+                        )
                     )
-                )
+                }
+            }
+            ActionButton(
+                "▶ Моя волна по топ-трекам",
+                pal,
+                primary = true,
+                enabled = snapshot.topTracks.isNotEmpty()
+            ) {
+                c.startWaveFromTopTracks(snapshot.topTracks.map { it.sampleRecord })
+                c.navigate("home")
             }
         }
 

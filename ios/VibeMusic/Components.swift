@@ -143,10 +143,7 @@ struct TrackRowView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(store.theme.textColor)
                     .lineLimit(1)
-                Text(track.artist + (track.album.isEmpty ? "" : " • " + track.album))
-                    .font(.system(size: 12))
-                    .foregroundColor(store.theme.mutedColor)
-                    .lineLimit(1)
+                ArtistLinksRow(rawArtist: track.artist, suffix: track.album.isEmpty ? "" : " • " + track.album, color: store.theme.mutedColor, fontSize: 12)
                 if let sub = subtitle ?? (track.source.isEmpty ? nil : track.source) {
                     Text(sub)
                         .font(.system(size: 11))
@@ -326,5 +323,45 @@ struct LoadingRow: View {
             Spacer()
         }
         .padding(.vertical, 18)
+    }
+}
+
+struct ArtistLinksRow: View {
+    @EnvironmentObject var store: AppStore
+    let rawArtist: String
+    var suffix: String = ""
+    let color: Color
+    let fontSize: CGFloat
+
+    var body: some View {
+        let parts = VMArtistSplitter.split(rawArtist)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 0) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { idx, name in
+                    Button {
+                        store.searchQuery = name
+                        store.selectedTab = .search
+                        Task { await store.runSearch() }
+                    } label: {
+                        Text(name)
+                            .font(.system(size: fontSize))
+                            .foregroundColor(color)
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                    if idx < parts.count - 1 {
+                        Text(", ")
+                            .font(.system(size: fontSize))
+                            .foregroundColor(color.opacity(0.75))
+                    }
+                }
+                if !suffix.isEmpty {
+                    Text(suffix)
+                        .font(.system(size: fontSize))
+                        .foregroundColor(color.opacity(0.75))
+                        .lineLimit(1)
+                }
+            }
+        }
     }
 }

@@ -125,7 +125,7 @@
       character: Object.prototype.hasOwnProperty.call(CHARACTERS, filters.character) ? filters.character : 'MIX',
       language: Object.prototype.hasOwnProperty.call(LANGUAGES, filters.language) ? filters.language : 'ALL',
     };
-    base.seedIds = Array.from(new Set((Array.isArray(raw.seedIds) ? raw.seedIds : []).map(clean).filter(Boolean))).slice(0, 5);
+    base.seedIds = Array.from(new Set((Array.isArray(raw.seedIds) ? raw.seedIds : []).map(clean).filter(Boolean)));
     base.recent = (Array.isArray(raw.recent) ? raw.recent : []).filter(function (entry) {
       return entry && typeof entry === 'object' && clean(entry.key);
     }).slice(-MAX_HISTORY_KEYS);
@@ -310,13 +310,13 @@
     }
     function setSeedTracks(ids) {
       const available = new Set(library().map(function (track) { return clean(track.id); }));
-      state.seedIds = Array.from(new Set((Array.isArray(ids) ? ids : []).map(clean).filter(function (id) { return id && available.has(id); }))).slice(0, 5);
+      state.seedIds = Array.from(new Set((Array.isArray(ids) ? ids : []).map(clean).filter(function (id) { return id && available.has(id); })));
       persist();
       return state.seedIds.slice();
     }
     function seedTracks() {
       const ids = new Set(state.seedIds);
-      return library().filter(function (track) { return ids.has(clean(track.id)); }).slice(0, 5);
+      return library().filter(function (track) { return ids.has(clean(track.id)); });
     }
     function remember(track) {
       const key = canonicalKey(track && track.artist, track && track.title);
@@ -520,7 +520,7 @@
         '<label>Настроение<select class="input" data-wave-filter="mood">' + moodOptions + '</select></label>' +
         '<label>Характер<select class="input" data-wave-filter="character">' + characterOptions + '</select></label>' +
         '<label>Язык<select class="input" data-wave-filter="language">' + languageOptions + '</select></label></div>' +
-        '<details class="wave-seeds"><summary>Опорные треки — до 5 (' + selected.size + '/5)</summary>' +
+        '<details class="wave-seeds"><summary>Опорные треки (' + selected.size + ')</summary>' +
         '<div class="wave-seed-list">' + (seedRows || '<p class="note">Добавьте музыку в избранное или плейлист — она появится здесь.</p>') + '</div></details>' +
         (active ? '<button class="btn small" type="button" data-action="wave-dislike-current">Не нравится этот трек</button>' : '') +
         '<div class="section-head wave-mixes-head"><h3>Миксы дня</h3></div>' +

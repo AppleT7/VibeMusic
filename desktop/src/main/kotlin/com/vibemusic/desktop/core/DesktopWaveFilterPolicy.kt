@@ -132,46 +132,71 @@ object DesktopWaveFilterPolicy {
         language: DesktopWaveLanguage,
         batchIndex: Int,
         random: Random = Random.Default,
-        seedTracks: List<Pair<String, String>> = emptyList()
+        seedTracks: List<Pair<String, String>> = emptyList(),
+        sessionNonce: Int = 0
     ): List<String> {
         val moodWord = mood.keywords.takeIf { it.isNotEmpty() }?.let {
-            it[(batchIndex + random.nextInt(it.size)) % it.size]
+            it[(batchIndex + sessionNonce + random.nextInt(it.size)) % it.size]
         }.orEmpty()
         val languageHint = when (language) {
             DesktopWaveLanguage.ALL -> ""
             DesktopWaveLanguage.RUSSIAN -> "русская музыка"
             DesktopWaveLanguage.FOREIGN -> "music"
         }
-        val seedArtists = seedTracks.map { it.first.trim() }.filter { it.isNotBlank() }
-        val artists = (seedArtists + favorites.map { it.artist } + library.map { it.artist })
+        val seedArtists = seedTracks.flatMap { DesktopStatsAggregator.splitArtists(it.first) }
+            .map(String::trim).filter(String::isNotBlank)
+        val rawArtists = (seedArtists +
+            favorites.flatMap { DesktopStatsAggregator.splitArtists(it.artist) } +
+            library.flatMap { DesktopStatsAggregator.splitArtists(it.artist) })
             .map(String::trim)
-            .filter { it.isNotBlank() && !it.equals("Unknown Artist", true) && !it.equals("Неизвестный исполнитель", true) }
-            .distinctBy(String::lowercase)
-            .let { list -> if (seedArtists.isNotEmpty()) (seedArtists.distinctBy(String::lowercase) + list.drop(seedArtists.size).shuffled(random)).distinctBy(String::lowercase) else list.shuffled(random) }
-        val pool = if (artists.isNotEmpty()) artists.take(8) else when (language) {
-            DesktopWaveLanguage.RUSSIAN -> listOf("русский рэп", "инди поп Россия", "фонк", "рок")
-            DesktopWaveLanguage.FOREIGN -> listOf("indie pop", "hip hop", "electronic chill", "alternative rock")
-            DesktopWaveLanguage.ALL -> listOf("pop hits", "hip hop", "indie chill", "phonk", "electronic", "rock")
-        }.shuffled(random).take(4)
+            .filter {
+                it.isNotBlank() &&
+                    !it.equals("Unknown Artist", true) &&
+                    !it.equals("Неизвестный исполнитель", true)
+            }
+            .distinctBy { DesktopStatsAggregator.normalizeArtistKey(it) }
+        val pool = if (rawArtists.isNotEmpty()) {
+            val shuffledSeeds = seedArtists.distinctBy { DesktopStatsAggregator.normalizeArtistKey(it) }.shuffled(random)
+            val seedKeys = shuffledSeeds.map(DesktopStatsAggregator::normalizeArtistKey).toSet()
+            val restShuffled = rawArtists.filterNot { DesktopStatsAggregator.normalizeArtistKey(it) in seedKeys }.shuffled(random)
+            val rotatedOffset = if (restShuffled.isEmpty()) 0 else ((batchIndex + sessionNonce) * 2) % restShuffled.size
+            val rotatedRest = if (rotatedOffset == 0) restShuffled else restShuffled.drop(rotatedOffset) + restShuffled.take(rotatedOffset)
+            (shuffledSeeds + rotatedRest).take(10)
+        } else {
+            when (language) {
+                DesktopWaveLanguage.RUSSIAN -> listOf("русский рэп", "инди поп Россия", "фонк", "рок", "поп новинки")
+                DesktopWaveLanguage.FOREIGN -> listOf("indie pop", "hip hop", "electronic chill", "alternative rock", "pop new")
+                DesktopWaveLanguage.ALL -> listOf("pop hits", "hip hop", "indie chill", "phonk", "electronic", "rock")
+            }.shuffled(random).take(4)
+        }
 
+        val discoveryTerms = listOf(
+            "similar artists", "похожие треки", "radio", "подборка",
+            "vibe", "underrated", "new tracks", "mix"
+        )
+        val suffixes = (character.terms + discoveryTerms).distinct()
         val queries = mutableListOf<String>()
         if (seedTracks.isNotEmpty()) {
-            seedTracks.take(3).forEach { (artist, title) ->
-                val clean = listOf(artist.trim(), normalizeCoreTitle(title)).filter(String::isNotBlank).joinToString(" ")
-                if (clean.isNotBlank()) queries += "$clean mix"
+            seedTracks.shuffled(random).take(3).forEachIndexed { idx, (artist, title) ->
+                val primaryArtist = DesktopStatsAggregator.splitArtists(artist).firstOrNull() ?: artist.trim()
+                val clean = listOf(primaryArtist, normalizeCoreTitle(title)).filter(String::isNotBlank).joinToString(" ")
+                val term = suffixes[(batchIndex + sessionNonce + idx + random.nextInt(suffixes.size)) % suffixes.size]
+                if (clean.isNotBlank()) queries += "$clean $term"
             }
         }
         if (moodWord.isNotBlank()) {
             queries += listOf(moodWord, languageHint).filter(String::isNotBlank).joinToString(" ")
             pool.firstOrNull()?.let { queries += "$it $moodWord" }
         }
-        val suffixes = character.terms
-        pool.forEachIndexed { index, artist ->
-            val term = suffixes[(batchIndex + index + random.nextInt(suffixes.size)) % suffixes.size]
+        pool.shuffled(random).take(6).forEachIndexed { index, artist ->
+            val term = suffixes[(batchIndex + sessionNonce + index + random.nextInt(suffixes.size)) % suffixes.size]
             queries += "$artist $term"
         }
-        if (batchIndex > 0 && languageHint.isNotBlank()) queries += "новинки $languageHint ${batchIndex + 1}"
-        return queries.filter(String::isNotBlank).distinct().take(6)
+        if (batchIndex > 0 || sessionNonce > 0) {
+            val tag = (batchIndex + sessionNonce) % 5 + 2
+            if (languageHint.isNotBlank()) queries += "новинки $languageHint $tag"
+        }
+        return queries.filter(String::isNotBlank).distinct().shuffled(random).take(6)
     }
 
     fun trimHistory(history: List<String>, maxSize: Int = MAX_HISTORY_KEYS): List<String> =

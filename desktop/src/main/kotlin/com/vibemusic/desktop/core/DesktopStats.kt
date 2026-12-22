@@ -47,8 +47,26 @@ data class DesktopStatsSnapshot(
 object DesktopStatsAggregator {
 
     private val artistSplitRegex = Regex(
-        pattern = """\s*(?:,|;|/|&|\bfeat\.(?=\s|$)|\bfeat\b|\bft\.(?=\s|$)|\bft\b|\bfeaturing\b|\bwith\b|\band\b|\bи\b|\s+[xXхХ×]\s+)\s*""",
+        pattern = """\s*(?:,|;|/|&|\+|\bfeat\.(?=\s|$)|\bfeat\b|\bft\.(?=\s|$)|\bft\b|\bfeaturing\b|\bwith\b|\band\b|\bи\b|\s+[xXхХ×]\s+)\s*""",
         option = RegexOption.IGNORE_CASE
+    )
+    private val singleBandWhitelist = setOf(
+        "король и шут",
+        "simon & garfunkel",
+        "florence + the machine",
+        "above & beyond",
+        "chase & status",
+        "hall & oates",
+        "earth, wind & fire",
+        "kool & the gang",
+        "brooks & dunn",
+        "angus & julia stone",
+        "mumford & sons",
+        "of monsters and men",
+        "каспийский груз",
+        "время и стекло",
+        "пошлая молли",
+        "мария и медведи"
     )
     private val bracketNoiseRegex = Regex("""\((?:feat\.?|ft\.?|featuring)\s+([^)]+)\)""", RegexOption.IGNORE_CASE)
     private val titleTagNoiseRegex = Regex(
@@ -158,7 +176,11 @@ object DesktopStatsAggregator {
             .trim()
 
         if (cleanedArtist.isNotBlank()) {
-            cleanedArtist.split(artistSplitRegex).forEach(::addCandidate)
+            if (cleanedArtist.lowercase() in singleBandWhitelist) {
+                addCandidate(cleanedArtist)
+            } else {
+                cleanedArtist.split(artistSplitRegex).forEach(::addCandidate)
+            }
         }
         bracketNoiseRegex.findAll(rawTitle).forEach { match ->
             match.groupValues.getOrNull(1)?.split(artistSplitRegex)?.forEach(::addCandidate)
