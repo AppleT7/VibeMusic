@@ -9,6 +9,7 @@ struct LibraryCollectionView: View {
     @State private var showDeletePlaylist = false
     @State private var pendingDeletePlaylistID: String?
     @State private var showImportLocalAudio = false
+    @State private var selectedFavoriteIDs: Set<String> = []
 
     var body: some View {
         ScrollView {
@@ -167,20 +168,53 @@ struct LibraryCollectionView: View {
     }
 
     private var favoritesContent: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let allIDs = Set(store.favoriteTracks.map(\.id))
+        let allSelected = !allIDs.isEmpty && allIDs.isSubset(of: selectedFavoriteIDs)
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Избранное").font(.system(size: 16, weight: .bold)).foregroundColor(store.theme.textColor)
                 Spacer()
+                if !store.favoriteTracks.isEmpty {
+                    Button(allSelected ? "Снять все" : "Выбрать все") {
+                        selectedFavoriteIDs = allSelected ? [] : allIDs
+                    }
+                    .font(.system(size: 12, weight: .semibold)).foregroundColor(store.theme.accentColor).buttonStyle(.plain)
+                }
                 Text("\(store.favoriteTracks.count)").font(.system(size: 12, weight: .semibold)).foregroundColor(store.theme.mutedColor)
             }
+            if !selectedFavoriteIDs.isEmpty && !store.playlists.isEmpty {
+                let chosen = store.favoriteTracks.filter { selectedFavoriteIDs.contains($0.id) }
+                Menu {
+                    ForEach(store.playlists) { playlist in
+                        Button(playlist.name) {
+                            let added = store.addTracks(chosen, to: playlist.id)
+                            selectedFavoriteIDs = []
+                            store.showToast(added > 0 ? "Добавлено в «\(playlist.name)»: \(added)" : "Треки уже в плейлисте", isError: added == 0)
+                        }
+                    }
+                } label: {
+                    Label("В плейлист (\(chosen.count))", systemImage: "text.badge.plus")
+                        .font(.system(size: 12, weight: .bold))
+                }
+                .buttonStyle(.borderedProminent).tint(store.theme.accentColor)
+            }
             if store.favoriteTracks.isEmpty {
-                emptyState(icon: "heart", message: "Добавляйте понравившиеся треки кнопкой с сердцем в плеере.")
+                emptyState(icon: "heart", message: "Все лайкнутые треки автоматически попадают в «♥ Любимые».")
             } else {
                 ForEach(store.favoriteTracks, id: \.id) { track in
-                    trackRow(track, detail: track.source, onPlay: {
-                        let tracks = store.favoriteTracks
-                        if let index = tracks.firstIndex(where: { $0.id == track.id }) { store.playTracks(tracks, at: index) }
-                    }, onRemove: { store.removeFavorite(trackID: track.id) })
+                    HStack(spacing: 8) {
+                        Button {
+                            if selectedFavoriteIDs.contains(track.id) { selectedFavoriteIDs.remove(track.id) }
+                            else { selectedFavoriteIDs.insert(track.id) }
+                        } label: {
+                            Image(systemName: selectedFavoriteIDs.contains(track.id) ? "checkmark.circle.fill" : "circle")
+                                .foregroundColor(selectedFavoriteIDs.contains(track.id) ? store.theme.accentColor : store.theme.mutedColor)
+                        }.buttonStyle(.plain)
+                        trackRow(track, detail: track.source, onPlay: {
+                            let tracks = store.favoriteTracks
+                            if let index = tracks.firstIndex(where: { $0.id == track.id }) { store.playTracks(tracks, at: index) }
+                        }, onRemove: { store.removeFavorite(trackID: track.id) })
+                    }
                 }
             }
             if store.legacyFavoriteCount > 0 {
@@ -200,6 +234,26 @@ struct LibraryCollectionView: View {
                     Label("Создать", systemImage: "plus").font(.system(size: 12, weight: .bold)).foregroundColor(store.theme.accentColor)
                 }.buttonStyle(.plain)
             }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("♥ Любимые").font(.system(size: 14, weight: .bold)).foregroundColor(store.theme.accentColor)
+                        Text("\(store.favoriteTracks.count) треков • автосинхронизация").font(.system(size: 11)).foregroundColor(store.theme.mutedColor)
+                    }
+                    Spacer()
+                }
+                HStack(spacing: 8) {
+                    Button { store.playTracks(store.favoriteTracks) } label: {
+                        Label("Слушать", systemImage: "play.fill").font(.system(size: 11, weight: .bold))
+                    }.disabled(store.favoriteTracks.isEmpty).buttonStyle(.bordered).tint(store.theme.accentColor)
+                    Button { selectedTab = 0 } label: {
+                        Label("Открыть", systemImage: "heart.fill").font(.system(size: 11, weight: .bold))
+                    }.buttonStyle(.bordered).tint(store.theme.accentColor)
+                }
+            }
+            .padding(12).background(store.theme.cardColor)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(store.theme.accentColor.opacity(0.45), lineWidth: 1))
             if store.playlists.isEmpty {
                 emptyState(icon: "music.note.list", message: "Создайте плейлист, затем добавляйте в него текущий трек из плеера.")
             }

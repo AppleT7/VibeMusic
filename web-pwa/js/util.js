@@ -3,7 +3,7 @@
   'use strict';
   const VM = (window.VM = window.VM || {});
 
-  VM.APP_VERSION = '1.2.3';
+  VM.APP_VERSION = '1.3.4';
   VM.SUPPORT_TELEGRAM_URL = 'https://t.me/VAYRO012';
   VM.AUTH_CALLBACK = 'vibemusic://auth/callback';
 

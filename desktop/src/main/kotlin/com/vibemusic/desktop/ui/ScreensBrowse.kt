@@ -37,6 +37,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -892,14 +894,13 @@ fun SearchScreen(c: AppController, pal: VibePalette) {
     val style = DesktopSearchLibraryStyleMapper.from(pal.preset)
     var query by remember(c.onlineQuery) { mutableStateOf(c.onlineQuery) }
     var provider by remember { mutableStateOf(SearchProviders.ALL) }
-    var useYtDlp by remember { mutableStateOf(false) }
 
     fun runSearch() {
         if (query.trim().isBlank()) {
             c.notify("Введите название трека или исполнителя", true)
             return
         }
-        c.searchOnline(query, useYtDlp = useYtDlp, provider = provider)
+        c.searchOnline(query, useYtDlp = false, provider = provider)
     }
 
     Column(
@@ -962,10 +963,9 @@ fun SearchScreen(c: AppController, pal: VibePalette) {
                 ) {
                     SearchProviders.options.forEach { option ->
                         FilterChip(
-                            selected = !useYtDlp && provider == option.id,
+                            selected = provider == option.id,
                             onClick = {
                                 provider = option.id
-                                useYtDlp = false
                                 if (query.isNotBlank()) c.searchOnline(query, useYtDlp = false, provider = option.id)
                             },
                             label = { Text(option.label) },
@@ -975,25 +975,10 @@ fun SearchScreen(c: AppController, pal: VibePalette) {
                             )
                         )
                     }
-                    FilterChip(
-                        selected = useYtDlp,
-                        onClick = {
-                            useYtDlp = true
-                            if (query.isNotBlank()) c.searchOnline(query, useYtDlp = true, provider = provider)
-                        },
-                        label = { Text("YouTube — расширенный поиск") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = pal.accentColor,
-                            selectedLabelColor = Color.Black
-                        )
-                    )
                 }
                 Text(
-                    when {
-                        useYtDlp -> "Расширенный поиск по YouTube"
-                        provider == SearchProviders.ALL -> "Поиск по нескольким музыкальным сервисам"
-                        else -> "Сервис: ${SearchProviders.label(provider)}"
-                    },
+                    if (provider == SearchProviders.ALL) "Поиск по всем музыкальным сервисам"
+                    else "Сервис: ${SearchProviders.label(provider)}",
                     color = pal.textColor.copy(alpha = 0.58f), fontSize = 11.sp
                 )
             }
@@ -1038,7 +1023,7 @@ fun SearchScreen(c: AppController, pal: VibePalette) {
                                         .background(Brush.linearGradient(grad))
                                         .clickable {
                                             query = label
-                                            c.searchOnline(label, useYtDlp = useYtDlp, provider = provider)
+                                            c.searchOnline(label, useYtDlp = false, provider = provider)
                                         }
                                         .padding(16.dp),
                                     contentAlignment = Alignment.BottomStart
@@ -1197,12 +1182,17 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
     var editArtist by remember { mutableStateOf("") }
     var editAlbum by remember { mutableStateOf("") }
     var showDuplicates by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showBatchPlaylistPicker by remember { mutableStateOf(false) }
+    var newBatchPlaylistName by remember { mutableStateOf("") }
     val filtered = remember(c.library, filter) {
         if (filter.isBlank()) c.library
         else c.library.filter {
             it.title.contains(filter, true) || it.artist.contains(filter, true) || it.album.contains(filter, true)
         }
     }
+    val visibleIds = remember(filtered) { filtered.map { it.id }.toSet() }
+    val allVisibleSelected = visibleIds.isNotEmpty() && visibleIds.all { it in selectedIds }
     Column(
         modifier = Modifier.fillMaxSize().padding(style.pagePadding.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1229,6 +1219,13 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
             }
             ActionButton("Импортировать файлы", pal) { c.importAudioFiles(chooseAudioFilesDialog()) }
             ActionButton("Найти дубликаты", pal, enabled = c.library.size >= 2) { showDuplicates = true }
+            ActionButton(
+                if (allVisibleSelected) "Снять выделение" else "Выделить все",
+                pal,
+                enabled = filtered.isNotEmpty()
+            ) {
+                selectedIds = if (allVisibleSelected) emptySet() else visibleIds
+            }
             ActionButton("Обновить", pal) { c.scanLibrary() }
             if (c.settings.musicFolders.isNotEmpty()) {
                 ActionButton("Очистить папки", pal) {
@@ -1250,6 +1247,26 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
             "В медиатеке: ${filtered.size} из ${c.library.size} треков",
             color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp
         )
+        if (selectedIds.isNotEmpty()) {
+            val selectedTracks = c.library.filter { it.id in selectedIds }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(pal.accentColor.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Выбрано: ${selectedTracks.size}", color = pal.accentColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Spacer(Modifier.weight(1f))
+                ActionButton("В плейлист", pal, primary = true) { showBatchPlaylistPicker = true }
+                ActionButton("♥ В любимые", pal) {
+                    c.batchFavoriteLocalTracks(selectedTracks)
+                    selectedIds = emptySet()
+                }
+                ActionButton("Снять выделение", pal) { selectedIds = emptySet() }
+            }
+        }
         if (c.library.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1290,15 +1307,40 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
             ) {
                 itemsIndexed(filtered, key = { _, track -> track.id }) { _, track ->
                     val playing = c.audio.state.value.currentUri == track.path
+                    val isSelected = track.id in selectedIds
                     GlassCard(pal, Modifier.fillMaxWidth(), style.rowRadius.dp) {
                         Row(
                             modifier = Modifier.fillMaxWidth()
                                 .clip(RoundedCornerShape(style.rowRadius.dp))
-                                .background(if (playing) pal.accentColor.copy(alpha = 0.08f) else Color.Transparent)
-                                .clickable { c.playLocalQueue(track) }
+                                .background(
+                                    when {
+                                        isSelected -> pal.accentColor.copy(alpha = 0.14f)
+                                        playing -> pal.accentColor.copy(alpha = 0.08f)
+                                        else -> Color.Transparent
+                                    }
+                                )
+                                .clickable {
+                                    if (selectedIds.isNotEmpty()) {
+                                        selectedIds = if (isSelected) selectedIds - track.id else selectedIds + track.id
+                                    } else {
+                                        c.playLocalQueue(track)
+                                    }
+                                }
                                 .padding(horizontal = 12.dp, vertical = style.rowVerticalPadding.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Checkbox(
+                                checked = isSelected,
+                                onCheckedChange = { checked ->
+                                    selectedIds = if (checked) selectedIds + track.id else selectedIds - track.id
+                                },
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = pal.accentColor,
+                                    checkmarkColor = Color.Black
+                                ),
+                                modifier = Modifier.size(30.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
                             Artwork(track.artworkPath, if (style.compact) 40.dp else 50.dp, pal = pal,
                                 cornerRadius = if (style.squareArtwork) 3.dp else style.rowRadius.dp)
                             Spacer(Modifier.width(12.dp))
@@ -1340,6 +1382,64 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
                 }
             }
         }
+    }
+
+    if (showBatchPlaylistPicker) {
+        val selectedTracks = c.library.filter { it.id in selectedIds }
+        AlertDialog(
+            onDismissRequest = { showBatchPlaylistPicker = false },
+            containerColor = pal.cardColor,
+            titleContentColor = pal.textColor,
+            textContentColor = pal.textColor,
+            title = { Text("Добавить ${selectedTracks.size} трек(ов) в плейлист") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = newBatchPlaylistName,
+                            onValueChange = { newBatchPlaylistName = it },
+                            label = { Text("Новый плейлист") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        ActionButton("+ Создать", pal, primary = true) {
+                            val newId = c.createPlaylist(newBatchPlaylistName)
+                            if (newId != null) {
+                                c.batchAddLocalTracksToPlaylist(newId, selectedTracks)
+                                newBatchPlaylistName = ""
+                                selectedIds = emptySet()
+                                showBatchPlaylistPicker = false
+                            }
+                        }
+                    }
+                    if (c.collection.playlists.isNotEmpty()) {
+                        LazyColumn(Modifier.height(220.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            itemsIndexed(c.collection.playlists, key = { idx, pl -> "${idx}:${pl.id}" }) { _, playlist ->
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(pal.surfaceColor)
+                                        .clickable {
+                                            c.batchAddLocalTracksToPlaylist(playlist.id, selectedTracks)
+                                            selectedIds = emptySet()
+                                            showBatchPlaylistPicker = false
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(playlist.name, color = pal.textColor, fontWeight = FontWeight.SemiBold)
+                                    Text("${playlist.tracks.size} тр.", color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBatchPlaylistPicker = false }) { Text("Закрыть", color = pal.accentColor) }
+            }
+        )
     }
 
     editingTrack?.let { target ->

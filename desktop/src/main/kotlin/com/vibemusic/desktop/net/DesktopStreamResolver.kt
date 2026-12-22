@@ -11,7 +11,8 @@ import java.util.concurrent.Executors
 data class ParsedHlsPlaylist(
     val initUrl: String?,
     val encrypted: Boolean,
-    val segments: List<String>
+    val segments: List<String>,
+    val totalDurationSec: Double = 0.0
 )
 
 object DesktopStreamResolver {
@@ -20,6 +21,7 @@ object DesktopStreamResolver {
     private val hlsRegex = Regex("""^https?://.+\.m3u8(\?|$)""", RegexOption.IGNORE_CASE)
     private val previewRegex = Regex("""audio-ssl\.itunes\.apple\.com|/preview/""", RegexOption.IGNORE_CASE)
     private val mapUriRegex = Regex("""URI="([^"]+)"""", RegexOption.IGNORE_CASE)
+    private val extinfRegex = Regex("""^#EXTINF:([0-9]+(?:\.[0-9]+)?)""", RegexOption.IGNORE_CASE)
     private val dashSplitRegex = Regex("""\s+[-–—]\s+""")
 
     private val artistAliases = mapOf(
@@ -44,6 +46,7 @@ object DesktopStreamResolver {
         var initUrl: String? = null
         var encrypted = false
         val segments = ArrayList<String>()
+        var totalDurationSec = 0.0
 
         fun resolveUrl(ref: String): String {
             val trimmed = ref.trim()
@@ -54,6 +57,11 @@ object DesktopStreamResolver {
         for (rawLine in text.lineSequence()) {
             val line = rawLine.trim()
             if (line.isEmpty()) continue
+            val extinf = extinfRegex.find(line)?.groupValues?.getOrNull(1)?.toDoubleOrNull()
+            if (extinf != null && extinf > 0.0) {
+                totalDurationSec += extinf
+                continue
+            }
             if (line.startsWith("#EXT-X-KEY:", ignoreCase = true)) {
                 if (!line.contains("METHOD=NONE", ignoreCase = true)) {
                     encrypted = true
@@ -72,7 +80,12 @@ object DesktopStreamResolver {
             if (resolved.isNotBlank()) segments += resolved
         }
 
-        return ParsedHlsPlaylist(initUrl = initUrl, encrypted = encrypted, segments = segments)
+        return ParsedHlsPlaylist(
+            initUrl = initUrl,
+            encrypted = encrypted,
+            segments = segments,
+            totalDurationSec = totalDurationSec
+        )
     }
 
     /**
@@ -83,7 +96,8 @@ object DesktopStreamResolver {
         http: OkHttpClient,
         hlsUrl: String,
         outputDir: File,
-        cacheKey: String
+        cacheKey: String,
+        minDurationSec: Double = 0.0
     ): File {
         outputDir.mkdirs()
         listOf("m4a", "mp3").forEach { ext ->
@@ -102,6 +116,9 @@ object DesktopStreamResolver {
         val parsed = parseHlsPlaylist(playlistText, hlsUrl)
         if (parsed.encrypted) error("Защищённый HLS-поток не поддерживается")
         if (parsed.segments.isEmpty()) error("Пустой HLS-плейлист")
+        if (minDurationSec > 0.0 && parsed.totalDurationSec > 0.0 && parsed.totalDurationSec < minDurationSec) {
+            error("Поток содержит только превью (${parsed.totalDurationSec.toInt()}с)")
+        }
 
         val isFmp4 = !parsed.initUrl.isNullOrBlank() ||
             Regex("""\.(m4s|mp4)(\?|$)""", RegexOption.IGNORE_CASE).containsMatchIn(parsed.segments.first())

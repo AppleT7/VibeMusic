@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -216,6 +217,56 @@ fun LibraryScreen(
         }.entries.sortedByDescending { it.value.size }
     }
 
+    val isTrackListView = filter != LibraryFilter.PLAYLISTS &&
+        filter != LibraryFilter.ARTISTS &&
+        !(filter == LibraryFilter.ALBUMS && selectedAlbum == null) &&
+        !(filter == LibraryFilter.SMART && selectedSmartTitle == null) &&
+        !(filter == LibraryFilter.FOLDERS && selectedFolder == null)
+
+    val rawTracks = remember(filter, allTracks, downloadedTracks, localTracks, favoriteTracks, selectedSmartTitle, selectedAlbum, selectedFolder, smartPlaylists, albumGroups, folderGroups) {
+        when {
+            filter == LibraryFilter.ALL -> allTracks
+            filter == LibraryFilter.DOWNLOADED -> downloadedTracks
+            filter == LibraryFilter.LOCAL -> localTracks
+            filter == LibraryFilter.FAVORITES -> favoriteTracks
+            filter == LibraryFilter.SMART && selectedSmartTitle != null ->
+                smartPlaylists.firstOrNull { it.first == selectedSmartTitle }?.second.orEmpty()
+            filter == LibraryFilter.ALBUMS && selectedAlbum != null ->
+                albumGroups.firstOrNull { it.key == selectedAlbum }?.value.orEmpty()
+            filter == LibraryFilter.FOLDERS && selectedFolder != null ->
+                folderGroups.firstOrNull { it.key == selectedFolder }?.value.orEmpty()
+            else -> emptyList()
+        }
+    }
+    val activeTracks = remember(rawTracks, sortBy, libraryQuery, selectedMoodTag) {
+        val byMood = if (selectedMoodTag == null) rawTracks else rawTracks.filter {
+            it.moodTags.contains(selectedMoodTag!!, ignoreCase = true)
+        }
+        val filtered = if (libraryQuery.isBlank()) {
+            byMood
+        } else {
+            val q = libraryQuery.trim().lowercase()
+            val qEn = TrackMetadataCleaner.transliterateRuToEn(q)
+            byMood.filter { t ->
+                t.title.lowercase().contains(q) ||
+                    t.artist.lowercase().contains(q) ||
+                    TrackMetadataCleaner.transliterateRuToEn(t.title).contains(qEn) ||
+                    TrackMetadataCleaner.transliterateRuToEn(t.artist).contains(qEn)
+            }
+        }
+        when (sortBy) {
+            LibrarySort.RECENT -> filtered
+            LibrarySort.TITLE -> filtered.sortedBy { it.title.lowercase() }
+            LibrarySort.ARTIST -> filtered.sortedBy { it.artist.lowercase() }
+            LibrarySort.MOST_PLAYED -> filtered.sortedByDescending { it.playCount }
+        }
+    }
+    val visibleSelectableIds = remember(activeTracks, isTrackListView) {
+        if (!isTrackListView) emptySet()
+        else activeTracks.mapNotNull { it.id.takeIf { id -> id > 0L } }.toSet()
+    }
+    val allVisibleSelected = visibleSelectableIds.isNotEmpty() && visibleSelectableIds.all { it in selectedTrackIds }
+
     Box(modifier = Modifier.fillMaxSize().background(screenBackground)) {
         if (screenStyle.useAmbientBackdrop) {
             VibeAmbientBackdrop(accentColor = accent.copy(alpha = 0.5f))
@@ -237,7 +288,18 @@ fun LibraryScreen(
                         }
                         Text("Выбрано: ${selectedTrackIds.size}", style = MaterialTheme.typography.titleMedium, color = accent)
                     }
-                    Row {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (visibleSelectableIds.isNotEmpty()) {
+                            IconButton(onClick = {
+                                selectedTrackIds = if (allVisibleSelected) emptySet() else visibleSelectableIds
+                            }) {
+                                Icon(
+                                    Icons.Default.SelectAll,
+                                    contentDescription = if (allVisibleSelected) "Снять все" else "Выбрать все",
+                                    tint = if (allVisibleSelected) accent else primaryText
+                                )
+                            }
+                        }
                         IconButton(onClick = {
                             onBatchAddFavorite(selectedTrackIds)
                             selectedTrackIds = emptySet()
@@ -485,6 +547,51 @@ fun LibraryScreen(
                             }
                         }
 
+                        item {
+                            LibraryStyleCard(
+                                onClick = { onFilterChange(LibraryFilter.FAVORITES) },
+                                style = screenStyle,
+                                containerColor = accent.copy(alpha = 0.12f)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(58.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(accent.copy(alpha = 0.24f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Default.Favorite, contentDescription = null, tint = accent, modifier = Modifier.size(28.dp))
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Любимые",
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = accent,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            "${favoriteTracks.size} треков • автообновление",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = secondaryText
+                                        )
+                                    }
+                                    if (favoriteTracks.isNotEmpty()) {
+                                        IconButton(onClick = { onPlayTracks(favoriteTracks, 0) }) {
+                                            Icon(Icons.Default.PlayArrow, contentDescription = "Играть", tint = accent)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         items(playlists, key = { it.playlist.id }) { pw ->
                             LibraryStyleCard(
                                 onClick = { onOpenPlaylist(pw) },
@@ -683,43 +790,6 @@ fun LibraryScreen(
                 }
 
                 else -> {
-                    val rawTracks = when {
-                        filter == LibraryFilter.ALL -> allTracks
-                        filter == LibraryFilter.DOWNLOADED -> downloadedTracks
-                        filter == LibraryFilter.LOCAL -> localTracks
-                        filter == LibraryFilter.FAVORITES -> favoriteTracks
-                        filter == LibraryFilter.SMART && selectedSmartTitle != null ->
-                            smartPlaylists.firstOrNull { it.first == selectedSmartTitle }?.second.orEmpty()
-                        filter == LibraryFilter.ALBUMS && selectedAlbum != null ->
-                            albumGroups.firstOrNull { it.key == selectedAlbum }?.value.orEmpty()
-                        filter == LibraryFilter.FOLDERS && selectedFolder != null ->
-                            folderGroups.firstOrNull { it.key == selectedFolder }?.value.orEmpty()
-                        else -> emptyList()
-                    }
-                    val activeTracks = remember(rawTracks, sortBy, libraryQuery, selectedMoodTag) {
-                        val byMood = if (selectedMoodTag == null) rawTracks else rawTracks.filter {
-                            it.moodTags.contains(selectedMoodTag!!, ignoreCase = true)
-                        }
-                        val filtered = if (libraryQuery.isBlank()) {
-                            byMood
-                        } else {
-                            val q = libraryQuery.trim().lowercase()
-                            val qEn = TrackMetadataCleaner.transliterateRuToEn(q)
-                            byMood.filter { t ->
-                                t.title.lowercase().contains(q) ||
-                                    t.artist.lowercase().contains(q) ||
-                                    TrackMetadataCleaner.transliterateRuToEn(t.title).contains(qEn) ||
-                                    TrackMetadataCleaner.transliterateRuToEn(t.artist).contains(qEn)
-                            }
-                        }
-                        when (sortBy) {
-                            LibrarySort.RECENT -> filtered
-                            LibrarySort.TITLE -> filtered.sortedBy { it.title.lowercase() }
-                            LibrarySort.ARTIST -> filtered.sortedBy { it.artist.lowercase() }
-                            LibrarySort.MOST_PLAYED -> filtered.sortedByDescending { it.playCount }
-                        }
-                    }
-
                     if (selectedFolder != null || selectedSmartTitle != null || selectedAlbum != null) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
@@ -750,6 +820,19 @@ fun LibraryScreen(
                         ) {
                             Text("${activeTracks.size} треков • свайп для действий", style = MaterialTheme.typography.labelMedium)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (!isSelectionMode && visibleSelectableIds.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = { selectedTrackIds = visibleSelectableIds },
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.SelectAll,
+                                            contentDescription = "Выбрать все",
+                                            tint = primaryText,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
                                 if (filter == LibraryFilter.ALL) {
                                     IconButton(onClick = onMarkAllFavorites, modifier = Modifier.size(36.dp)) {
                                         Icon(Icons.Default.Favorite, contentDescription = "Все в любимые", tint = accent, modifier = Modifier.size(20.dp))

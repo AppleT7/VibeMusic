@@ -67,6 +67,20 @@ fun main() {
         parsed.segments,
         "resolved segment URLs"
     )
+    assertEquals(20.0, parsed.totalDurationSec, "total duration summed from #EXTINF")
+
+    val previewM3u8 = """
+        #EXTM3U
+        #EXTINF:10.0,
+        seg0.m4s
+        #EXTINF:10.0,
+        seg1.m4s
+        #EXTINF:9.97,
+        seg2.m4s
+        #EXT-X-ENDLIST
+    """.trimIndent()
+    val parsedPreview = DesktopStreamResolver.parseHlsPlaylist(previewM3u8, "https://cdn.example.com/preview.m3u8")
+    assertTrue(parsedPreview.totalDurationSec in 29.0..30.5, "detects 30s Go+ preview HLS duration")
 
     val encryptedM3u8 = """
         #EXTM3U

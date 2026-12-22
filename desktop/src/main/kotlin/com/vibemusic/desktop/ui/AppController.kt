@@ -86,7 +86,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.MapSerializer
@@ -172,6 +174,7 @@ class AppController {
     var busyLabel by mutableStateOf("")
     var librarySyncBusy by mutableStateOf(false)
     private var autoSyncJob: Job? = null
+    private val tokenRefreshMutex = Mutex()
     private var authExpiredNotified = false
     var updateInfo by mutableStateOf<DesktopUpdateInfo?>(null)
     var updateBusy by mutableStateOf(false)
@@ -304,7 +307,6 @@ class AppController {
         }
         if (session != null) {
             scope.launch {
-                refreshSessionTokens()
                 refreshCommunity()
                 refreshFriends()
                 syncLibrary(silent = true)
@@ -1360,19 +1362,43 @@ class AppController {
         }
     }
 
-    fun searchOnline(query: String, useYtDlp: Boolean, provider: String = SearchProviders.ALL) {
+    fun searchOnline(query: String, useYtDlp: Boolean = false, provider: String = SearchProviders.ALL) {
         onlineQuery = query
-        if (query.trim().isBlank()) return
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return
         scope.launch {
             onlineSearching = true
             onlineResults = emptyList()
             try {
                 val result = if (useYtDlp) {
-                    ytdlp.search(query)
+                    ytdlp.search(trimmed)
                 } else {
                     val config = prefs.supabaseConfig()
-                    if (config.isConfigured) {
-                        discovery.search(config, query, provider)
+                    val normalized = SearchProviders.normalizeId(provider)
+                    if (normalized == SearchProviders.YOUTUBE) {
+                        val edgeRes = if (config.isConfigured) discovery.search(config, trimmed, SearchProviders.YOUTUBE)
+                        else Result.failure(IllegalStateException("Сервис поиска недоступен"))
+                        val edgeList = edgeRes.getOrDefault(emptyList())
+                        if (edgeRes.isSuccess && edgeList.size >= 3) {
+                            Result.success(edgeList)
+                        } else {
+                            val ytFallback = ytdlp.search(trimmed, limit = 15)
+                            val merged = (edgeList + ytFallback.getOrDefault(emptyList())).distinctBy { tr ->
+                                tr.providerTrackId?.takeIf { it.isNotBlank() }?.let { "youtube:$it" } ?: tr.id
+                            }
+                            if (merged.isNotEmpty()) Result.success(merged)
+                            else ytFallback.takeIf { it.isFailure } ?: edgeRes
+                        }
+                    } else if (config.isConfigured) {
+                        val edgeRes = discovery.search(config, trimmed, normalized)
+                        val edgeList = edgeRes.getOrDefault(emptyList())
+                        if (normalized == SearchProviders.ALL && edgeList.none { SearchProviders.isYouTube(it.provider ?: it.source) }) {
+                            val ytFallback = runCatching { ytdlp.search(trimmed, limit = 8).getOrDefault(emptyList()) }.getOrDefault(emptyList())
+                            val merged = edgeList + ytFallback
+                            if (merged.isNotEmpty()) Result.success(merged) else edgeRes
+                        } else edgeRes
+                    } else if (normalized == SearchProviders.ALL) {
+                        ytdlp.search(trimmed, limit = 15)
                     } else {
                         Result.failure(IllegalStateException(
                             "Поиск временно недоступен. Проверьте подключение к интернету."
@@ -1381,7 +1407,8 @@ class AppController {
                 }
                 result.onSuccess { list ->
                     onlineResults = list.distinctBy { tr ->
-                        tr.id.ifBlank { "${tr.title}|${tr.artist}|${tr.source}" }
+                        tr.providerTrackId?.takeIf { !tr.provider.isNullOrBlank() && it.isNotBlank() }?.let { "${tr.provider}:$it" }
+                            ?: tr.id.ifBlank { "${tr.title}|${tr.artist}|${tr.source}" }
                     }
                 }.onFailure { notify("Поиск: ${it.message}", true) }
             } catch (t: Throwable) {
@@ -1452,52 +1479,58 @@ class AppController {
         scope.launch {
             librarySyncBusy = true
             try {
-                require(account.refreshToken.isNotBlank()) { "Сессия устарела. Войдите в аккаунт повторно." }
-                val tokens = supabase.refreshSession(
-                    config.url,
-                    config.anonKey,
-                    account.refreshToken
-                ).getOrThrow()
-                require(tokens.first.isNotBlank()) { "Не удалось обновить сессию аккаунта" }
-                check(session?.userId == account.userId) {
-                    "Аккаунт изменился до начала синхронизации. Повторите операцию."
-                }
-                val refreshed = account.copy(
-                    accessToken = tokens.first,
-                    refreshToken = tokens.second.ifBlank { account.refreshToken }
-                )
-                session = refreshed
-                prefs.saveSession(refreshed)
-
-                val baseline = libraryStore.load()
-                val baselineQueueIds = baseline.syncStates[refreshed.userId]?.queue
-                    ?.mapTo(mutableSetOf()) { it.operationId }
-                    ?: mutableSetOf()
-                val result = librarySyncClient.syncOnce(
-                    url = config.url,
-                    anonKey = config.anonKey,
-                    userId = refreshed.userId,
-                    accessToken = refreshed.accessToken,
-                    initial = baseline,
-                    persist = { saved ->
-                        val latest = libraryStore.load()
-                        val savedState = saved.syncStates[refreshed.userId]
-                        if (savedState != null) {
-                            val latestState = latest.syncStates[refreshed.userId]
-                            val pendingLocalMutations = latestState?.queue.orEmpty().filter { operation ->
-                                operation.operationId !in baselineQueueIds &&
-                                    savedState.queue.none { it.operationId == operation.operationId }
+                suspend fun runSyncOnce(active: AuthSession): Pair<DesktopLibraryData, com.vibemusic.desktop.net.DesktopSyncOutcome> {
+                    val baseline = libraryStore.load()
+                    val baselineQueueIds = baseline.syncStates[active.userId]?.queue
+                        ?.mapTo(mutableSetOf()) { it.operationId }
+                        ?: mutableSetOf()
+                    val outcome = librarySyncClient.syncOnce(
+                        url = config.url,
+                        anonKey = config.anonKey,
+                        userId = active.userId,
+                        accessToken = active.accessToken,
+                        initial = baseline,
+                        persist = { saved ->
+                            val latest = libraryStore.load()
+                            val savedState = saved.syncStates[active.userId]
+                            if (savedState != null) {
+                                val latestState = latest.syncStates[active.userId]
+                                val pendingLocalMutations = latestState?.queue.orEmpty().filter { operation ->
+                                    operation.operationId !in baselineQueueIds &&
+                                        savedState.queue.none { it.operationId == operation.operationId }
+                                }
+                                val mergedState = savedState.copy(
+                                    queue = savedState.queue + pendingLocalMutations
+                                )
+                                libraryStore.save(latest.copy(
+                                    syncStates = latest.syncStates + (active.userId to mergedState)
+                                ))
                             }
-                            val mergedState = savedState.copy(
-                                queue = savedState.queue + pendingLocalMutations
-                            )
-                            libraryStore.save(latest.copy(
-                                syncStates = latest.syncStates + (refreshed.userId to mergedState)
-                            ))
                         }
+                    )
+                    return baseline to outcome
+                }
+
+                val firstAttempt = runCatching { runSyncOnce(account) }
+                val (baseline, result) = if (firstAttempt.isSuccess) {
+                    firstAttempt.getOrThrow()
+                } else {
+                    val err = firstAttempt.exceptionOrNull()!!
+                    val msg = err.message.orEmpty()
+                    val isAuthError = msg.contains("401") ||
+                        msg.contains("JWT expired", ignoreCase = true) ||
+                        msg.contains("invalid jwt", ignoreCase = true) ||
+                        msg.contains("unauthorized", ignoreCase = true)
+                    if (!isAuthError) throw err
+                    val refreshed = refreshSessionTokens(account.accessToken).getOrThrow()
+                    check(session?.userId == account.userId) {
+                        "Аккаунт изменился до начала синхронизации. Повторите операцию."
                     }
-                )
-                check(session?.userId == refreshed.userId) {
+                    runSyncOnce(refreshed)
+                }
+
+                val activeUserId = session?.userId
+                check(activeUserId == account.userId) {
                     "Account changed while syncing. Cloud changes were not applied to the active local library."
                 }
                 val latest = libraryStore.load()
@@ -1760,6 +1793,70 @@ class AppController {
             listOfNotNull(playlistItemMutation(updated, snapshot, "upsert"))
         )
         notify("Добавлено в «${target.name}»")
+    }
+
+    fun batchAddLocalTracksToPlaylist(playlistId: String, tracks: List<LocalTrack>) {
+        val target = collection.playlists.firstOrNull { it.id == playlistId } ?: return
+        val existingIds = target.tracks.mapTo(mutableSetOf()) { it.id }
+        val basePos = target.tracks.size
+        val additions = tracks.distinctBy { it.id }.filterNot { it.id in existingIds }.mapIndexed { idx, track ->
+            track.toRecord().copy(
+                membershipId = DesktopLibraryIds.newUuid(),
+                position = (basePos + idx) * 1024L
+            )
+        }
+        if (additions.isEmpty()) {
+            notify("Все выбранные треки уже есть в «${target.name}»")
+            return
+        }
+        val updated = target.copy(
+            tracks = target.tracks + additions,
+            updatedAt = System.currentTimeMillis()
+        )
+        val mutations = additions.mapNotNull { playlistItemMutation(updated, it, "upsert") }
+        saveCollection(
+            collection.copy(playlists = collection.playlists.map { if (it.id == playlistId) updated else it }),
+            mutations
+        )
+        notify("Добавлено в «${target.name}»: ${additions.size}")
+    }
+
+    fun batchAddRecordsToPlaylist(playlistId: String, tracks: List<DesktopTrackRecord>) {
+        val target = collection.playlists.firstOrNull { it.id == playlistId } ?: return
+        val existingIds = target.tracks.mapTo(mutableSetOf()) { it.id }
+        val basePos = target.tracks.size
+        val additions = tracks.distinctBy { it.id }.filterNot { it.id in existingIds }.mapIndexed { idx, track ->
+            track.copy(
+                membershipId = DesktopLibraryIds.newUuid(),
+                position = (basePos + idx) * 1024L
+            )
+        }
+        if (additions.isEmpty()) {
+            notify("Все выбранные треки уже есть в «${target.name}»")
+            return
+        }
+        val updated = target.copy(
+            tracks = target.tracks + additions,
+            updatedAt = System.currentTimeMillis()
+        )
+        val mutations = additions.mapNotNull { playlistItemMutation(updated, it, "upsert") }
+        saveCollection(
+            collection.copy(playlists = collection.playlists.map { if (it.id == playlistId) updated else it }),
+            mutations
+        )
+        notify("Добавлено в «${target.name}»: ${additions.size}")
+    }
+
+    fun batchFavoriteLocalTracks(tracks: List<LocalTrack>) {
+        val existingIds = collection.favorites.mapTo(mutableSetOf()) { it.id }
+        val additions = tracks.distinctBy { it.id }.filterNot { it.id in existingIds }.map { it.toRecord() }
+        if (additions.isEmpty()) {
+            notify("Все выбранные треки уже в «Любимых»")
+            return
+        }
+        val mutations = additions.mapNotNull { favoriteMutation(it, "upsert") }
+        saveCollection(collection.copy(favorites = additions + collection.favorites), mutations)
+        notify("Добавлено в «Любимые»: ${additions.size}")
     }
 
     fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
@@ -2204,10 +2301,10 @@ class AppController {
         output
     }
 
-    private suspend fun prepareDirectOrHls(url: String): File {
+    private suspend fun prepareDirectOrHls(url: String, minDurationSec: Double = 0.0): File {
         val raw = if (DesktopStreamResolver.isHlsPlaylistUrl(url)) {
             withContext(Dispatchers.IO) {
-                DesktopStreamResolver.downloadHlsToFile(http, url, streamCacheDir, cacheKey(url))
+                DesktopStreamResolver.downloadHlsToFile(http, url, streamCacheDir, cacheKey(url), minDurationSec = minDurationSec)
             }
         } else {
             downloadDirectToCache(url)
@@ -2260,6 +2357,9 @@ class AppController {
         }
         var lastError: Throwable? = null
 
+        val expectFull = item.durationMs == 0L || item.durationMs >= 65_000L
+        val minHlsSec = if (expectFull) 50.0 else 0.0
+
         // 1. Direct or unencrypted full HLS streamUrl (fast parallel assembly)
         val directFullUrl = item.streamUrl?.takeIf {
             it.startsWith("http") &&
@@ -2268,28 +2368,33 @@ class AppController {
         }
         if (directFullUrl != null) {
             status("Загружаем аудио…")
-            val res = runCatching { prepareDirectOrHls(directFullUrl) }
+            val res = runCatching { prepareDirectOrHls(directFullUrl, minDurationSec = minHlsSec) }
             if (res.isSuccess) return res.getOrThrow()
             lastError = res.exceptionOrNull()
         }
 
-        // 2. FAST PATH: SoundCloud full-track search FIRST (~1.2s total, avoids throttled YouTube yt-dlp)
+        // 2. FAST PATH: exact high-confidence SoundCloud full-track search FIRST (~1.2s total)
         status("Ищем полный поток…")
         val fastScStream = runCatching {
-            findSoundCloudStream(item, minScore = 16, requireFullLength = true)
+            findSoundCloudStream(item, minScore = 24, requireFullLength = true)
         }.getOrNull()
         if (fastScStream != null) {
             status("Загружаем аудио…")
-            val scRes = runCatching { prepareDirectOrHls(fastScStream) }
+            val scRes = runCatching { prepareDirectOrHls(fastScStream, minDurationSec = minHlsSec) }
             if (scRes.isSuccess) return scRes.getOrThrow()
             lastError = lastError ?: scRes.exceptionOrNull()
         }
 
-        // 3. Fallback: webpageUrl via yt-dlp (45s cap for streaming) + safe MP3 transcode
-        val page = item.webpageUrl?.takeIf {
+        // 3. YouTube full-track resolution via yt-dlp (direct stream first, download fallback)
+        val explicitPage = item.webpageUrl?.takeIf {
             it.startsWith("ytsearch") ||
-                (it.startsWith("http") && !it.contains("music.apple.com", true) && !it.contains("itunes.apple.com", true) && !it.contains("music.yandex.ru/search", true))
+                (it.startsWith("http") &&
+                    !it.contains("music.apple.com", true) &&
+                    !it.contains("itunes.apple.com", true) &&
+                    !it.contains("music.yandex.ru/search", true) &&
+                    !it.contains("soundcloud.com", true))
         }
+        val page = explicitPage ?: item.title.takeIf { it.isNotBlank() }?.let { "ytsearch1:${item.artist} $it".trim() }
         if (page != null) {
             status("Загружаем через YouTube…")
             val res = runCatching {
@@ -2298,7 +2403,13 @@ class AppController {
                     ytdlp.search(query, 1).getOrThrow().firstOrNull()?.webpageUrl
                         ?: error("Трек не найден в YouTube")
                 } else page
-                val downloaded = ytdlp.downloadAudio(target, streamCacheDir, "best", "${item.artist} - ${item.title}", timeoutSeconds = 45).getOrThrow()
+                val directRes = runCatching {
+                    val directUrl = ytdlp.resolveStreamUrl(target).getOrThrow()
+                    val downloaded = downloadDirectToCache(directUrl)
+                    if (needsMp3Conversion(downloaded)) transcodeToMp3(downloaded) else downloaded
+                }
+                if (directRes.isSuccess) return@runCatching directRes.getOrThrow()
+                val downloaded = ytdlp.downloadAudio(target, streamCacheDir, "best", "${item.artist} - ${item.title}", timeoutSeconds = 90).getOrThrow()
                 if (needsMp3Conversion(downloaded)) transcodeToMp3(downloaded) else downloaded
             }
             if (res.isSuccess) return res.getOrThrow()
@@ -2311,7 +2422,7 @@ class AppController {
             findSoundCloudStream(item, minScore = 10, requireFullLength = false)
         }.getOrNull()
         if (altScStream != null) {
-            val scRes = runCatching { prepareDirectOrHls(altScStream) }
+            val scRes = runCatching { prepareDirectOrHls(altScStream, minDurationSec = 0.0) }
             if (scRes.isSuccess) return scRes.getOrThrow()
             lastError = lastError ?: scRes.exceptionOrNull()
         }
@@ -2319,6 +2430,7 @@ class AppController {
         // 5. Last-resort 30s iTunes preview
         if (previewFallback != null) {
             status("Загружаем превью…")
+            notify("Полная версия недоступна — воспроизводится превью 30 сек.")
             return prepareDirectOrHls(previewFallback)
         }
 
@@ -2713,13 +2825,7 @@ class AppController {
             var active = starting
             var profile = supabase.fetchProfileById(cfg.url, cfg.anonKey, active.accessToken, active.userId)
             if (profile == null && active.refreshToken.isNotBlank()) {
-                supabase.refreshSession(cfg.url, cfg.anonKey, active.refreshToken).onSuccess { tokens ->
-                    active = active.copy(accessToken = tokens.first, refreshToken = tokens.second)
-                    if (session?.userId == active.userId) {
-                        session = active
-                        prefs.saveSession(active)
-                    }
-                }
+                refreshSessionTokens(active.accessToken).onSuccess { updated -> active = updated }
                 profile = supabase.fetchProfileById(cfg.url, cfg.anonKey, active.accessToken, active.userId)
             }
             if (profile == null) {
@@ -2771,16 +2877,7 @@ class AppController {
             try {
                 val imageBytes = withContext(Dispatchers.IO) { encodeAvatarJpeg(file) }
                 var active = starting
-                // Refresh the access token before the Storage upload so a long-lived
-                // Desktop session does not fail merely because its JWT expired.
-                supabase.refreshSession(cfg.url, cfg.anonKey, active.refreshToken)
-                    .onSuccess { tokens ->
-                        active = active.copy(accessToken = tokens.first, refreshToken = tokens.second)
-                        if (session?.userId == active.userId) {
-                            session = active
-                            prefs.saveSession(active)
-                        }
-                    }
+                refreshSessionTokens(active.accessToken).onSuccess { updated -> active = updated }
                 val objectPath = "${active.userId}/avatar_${System.currentTimeMillis()}.jpg"
                 val publicUrl = supabase.uploadStorageFile(
                     url = cfg.url,
@@ -2869,37 +2966,53 @@ class AppController {
 
     // ---------------- Social ----------------
 
-    private suspend fun refreshSessionTokens(): AuthSession? {
-        val current = session ?: return null
-        val cfg = prefs.supabaseConfig()
-        if (!cfg.isConfigured || current.refreshToken.isBlank()) return current
-        val result = supabase.refreshSession(cfg.url, cfg.anonKey, current.refreshToken)
-        result.exceptionOrNull()?.let { err ->
-            val msg = err.message.orEmpty()
-            if (!authExpiredNotified && (
-                    msg.contains("refresh_token_not_found", ignoreCase = true) ||
-                        msg.contains("Invalid Refresh Token", ignoreCase = true) ||
-                        msg.contains("invalid_grant", ignoreCase = true)
-                    )
-            ) {
-                authExpiredNotified = true
-                notify("Сессия аккаунта устарела — войдите заново для синхронизации", true)
+    private suspend fun refreshSessionTokens(failedAccessToken: String? = null): Result<AuthSession> =
+        tokenRefreshMutex.withLock {
+            val current = session ?: return@withLock Result.failure(IllegalStateException("Войдите в аккаунт"))
+            if (failedAccessToken != null && current.accessToken.isNotBlank() && current.accessToken != failedAccessToken) {
+                return@withLock Result.success(current)
             }
+            val cfg = prefs.supabaseConfig()
+            if (!cfg.isConfigured) {
+                return@withLock Result.failure(IllegalStateException("Подключение к аккаунту временно недоступно"))
+            }
+            if (current.refreshToken.isBlank()) {
+                val msg = "Сессия устарела — нажмите «Выйти» и войдите заново в разделе «Аккаунт»"
+                if (!authExpiredNotified) {
+                    authExpiredNotified = true
+                    notify(msg, true)
+                }
+                return@withLock Result.failure(IllegalStateException(msg))
+            }
+            val result = supabase.refreshSession(cfg.url, cfg.anonKey, current.refreshToken)
+            val err = result.exceptionOrNull()
+            if (err != null) {
+                val raw = err.message.orEmpty()
+                val expired = raw.contains("refresh_token_not_found", ignoreCase = true) ||
+                    raw.contains("Invalid Refresh Token", ignoreCase = true) ||
+                    raw.contains("invalid_grant", ignoreCase = true)
+                val friendly = if (expired) {
+                    "Сессия аккаунта устарела — нажмите «Выйти» и войдите заново в разделе «Аккаунт»"
+                } else raw.ifBlank { "Не удалось обновить сессию аккаунта" }
+                if (expired && !authExpiredNotified) {
+                    authExpiredNotified = true
+                    notify(friendly, true)
+                }
+                return@withLock Result.failure(IllegalStateException(friendly, err))
+            }
+            val (access, refresh) = result.getOrThrow()
+            if (access.isBlank()) {
+                return@withLock Result.failure(IllegalStateException("Не удалось обновить сессию аккаунта"))
+            }
+            authExpiredNotified = false
+            val updated = current.copy(
+                accessToken = access,
+                refreshToken = refresh.ifBlank { current.refreshToken }
+            )
+            session = updated
+            prefs.saveSession(updated)
+            Result.success(updated)
         }
-        return result.getOrNull()?.let { (access, refresh) ->
-            if (access.isBlank()) current
-            else {
-                authExpiredNotified = false
-                val updated = current.copy(
-                    accessToken = access,
-                    refreshToken = refresh.ifBlank { current.refreshToken }
-                )
-                session = updated
-                prefs.saveSession(updated)
-                updated
-            }
-        } ?: current
-    }
 
     fun refreshFriends() {
         val s = session ?: return
@@ -2913,7 +3026,7 @@ class AppController {
             }
             val errMsg = first.exceptionOrNull()?.message.orEmpty()
             if (errMsg.contains("JWT expired", ignoreCase = true) || errMsg.contains("401")) {
-                val refreshed = refreshSessionTokens() ?: return@launch
+                val refreshed = refreshSessionTokens(s.accessToken).getOrNull() ?: return@launch
                 supabase.fetchFriends(cfg.url, cfg.anonKey, refreshed.accessToken, refreshed.userId)
                     .onSuccess { friends = it }
                 return@launch

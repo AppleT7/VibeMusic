@@ -189,7 +189,7 @@ class SupabaseClient {
             if (preToken.isNotBlank()) {
                 runCatching {
                     val logout = Request.Builder()
-                        .url("${base(url)}/auth/v1/logout")
+                        .url("${base(url)}/auth/v1/logout?scope=local")
                         .auth(key, preToken)
                         .post("".toRequestBody(jsonMedia))
                         .build()

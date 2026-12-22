@@ -13,10 +13,17 @@
     const history = VM.collection.getHistory();
     const legacyCount = VM.collection.getLegacyFavoriteCount();
 
+    const selectedIds = new Set(Array.isArray(VM.state.selectedCollectionIds) ? VM.state.selectedCollectionIds : []);
+    const allFavSelected = favorites.length > 0 && favorites.every((t) => selectedIds.has(t.id));
+
     const tabButton = (key, label, count) =>
       `<button class="chip ${tab === key ? 'active' : ''}" type="button" data-action="collection-tab" data-tab="${key}">${label} <span>${count}</span></button>`;
 
     const trackRowLocal = (track, source, index, playlistId) => {
+      const checked = selectedIds.has(track.id);
+      const selectBox = source === 'favorites'
+        ? `<input type="checkbox" data-collection-select="${esc(track.id)}" ${checked ? 'checked' : ''} aria-label="Выбрать" style="width:18px;height:18px;accent-color:var(--accent,#1db954);flex:0 0 auto">`
+        : '';
       const remove = source === 'favorites'
         ? `<button class="icon-btn" type="button" data-action="collection-remove-favorite" data-track-id="${esc(track.id)}" aria-label="Убрать из избранного">${icon('heart')}</button>`
         : (source === 'playlist'
@@ -26,6 +33,7 @@
         ? new Date(track.playedAt).toLocaleString()
         : (track.album || track.source || '');
       return `<div class="track-row ${VM.player.current && VM.player.current.id === track.id ? 'playing' : ''}">
+        ${selectBox}
         <div class="artwork">${/^https?:/i.test(track.artworkUrl || '') ? `<img src="${esc(track.artworkUrl)}" alt="" loading="lazy">` : icon('music')}</div>
         <div class="track-meta">
           <div class="track-title">${esc(track.title || 'Без названия')}</div>
@@ -39,14 +47,41 @@
       </div>`;
     };
 
+    const batchPlaylistBar = favorites.length
+      ? `<div class="row wrap between" style="gap:8px">
+          <div class="row wrap" style="gap:8px">
+            <button class="btn small" type="button" data-action="collection-select-all">${allFavSelected ? 'Снять все' : 'Выбрать все'}</button>
+            ${selectedIds.size ? `<span class="note">Выбрано: ${selectedIds.size}</span>` : ''}
+          </div>
+          ${selectedIds.size && playlists.length ? `<div class="row wrap" style="gap:6px">
+            <select id="collection-batch-playlist-target" class="input" style="max-width:200px">
+              ${playlists.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}
+            </select>
+            <button class="btn small primary" type="button" data-action="collection-batch-add-playlist">В плейлист (${selectedIds.size})</button>
+          </div>` : ''}
+        </div>`
+      : '';
+
     const favoritesContent = favorites.length
-      ? `<div class="track-list">${favorites.map((track, i) => trackRowLocal(track, 'favorites', i, '')).join('')}</div>`
-      : `<div class="empty"><div class="big">♡</div><div>Здесь появятся треки, которые вы добавите в избранное.</div><button class="btn small" type="button" data-action="nav" data-route="charts">Открыть чарты</button></div>`;
+      ? `${batchPlaylistBar}<div class="track-list">${favorites.map((track, i) => trackRowLocal(track, 'favorites', i, '')).join('')}</div>`
+      : `<div class="empty"><div class="big">♡</div><div>Все лайкнутые треки автоматически попадают в «♥ Любимые» и синхронизируются между устройствами.</div><button class="btn small" type="button" data-action="nav" data-route="charts">Открыть чарты</button></div>`;
 
     const playlistsContent = `<form class="row" data-form="collection-create">
         <input class="input grow" name="name" type="text" maxlength="60" placeholder="Название нового плейлиста" aria-label="Название плейлиста" required>
         <button class="btn primary small" type="submit">${icon('plus')} Создать</button>
       </form>
+      <section class="card collection-playlist">
+        <div class="row between">
+          <div class="grow">
+            <h3>♥ Любимые</h3>
+            <p class="note">${favorites.length} треков • все лайки синхронизируются автоматически</p>
+          </div>
+        </div>
+        <div class="row wrap" style="margin-top:8px">
+          <button class="btn small primary" type="button" data-action="collection-play" data-source="favorites" data-index="0" ${favorites.length ? '' : 'disabled'}>${icon('play')} Слушать</button>
+          <button class="btn small" type="button" data-action="collection-tab" data-tab="favorites">Открыть</button>
+        </div>
+      </section>
       ${playlists.length ? playlists.map((playlist) => `<section class="card collection-playlist">
         <div class="row between">
           <div class="grow">

@@ -373,7 +373,7 @@
     const preToken = pre && pre.access_token;
     if (preToken) {
       try {
-        await fetch(VM.config.supabaseUrl + '/auth/v1/logout', {
+        await fetch(VM.config.supabaseUrl + '/auth/v1/logout?scope=local', {
           method: 'POST',
           headers: {
             'apikey': VM.config.supabaseAnonKey,
@@ -512,7 +512,7 @@
   VM.logout = async () => {
     if (VM.session && VM.session.accessToken && VM.isConfigured()) {
       try {
-        await fetch(VM.config.supabaseUrl + '/auth/v1/logout', {
+        await fetch(VM.config.supabaseUrl + '/auth/v1/logout?scope=local', {
           method: 'POST',
           headers: {
             'apikey': VM.config.supabaseAnonKey,

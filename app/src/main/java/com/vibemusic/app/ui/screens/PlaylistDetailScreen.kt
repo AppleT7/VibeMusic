@@ -1,5 +1,6 @@
 package com.vibemusic.app.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,10 +18,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Button
@@ -70,10 +75,15 @@ fun PlaylistDetailScreen(
     onRemoveFromPlaylist: (TrackEntity) -> Unit,
     onExportM3u8: () -> Unit = {},
     onShareText: () -> Unit = {},
-    onShowTrackInfo: (TrackEntity) -> Unit = {}
+    onShowTrackInfo: (TrackEntity) -> Unit = {},
+    onBatchAddFavorite: (Set<Long>) -> Unit = {},
+    onBatchAddToPlaylist: (Set<Long>) -> Unit = {},
+    onBatchRemoveFromPlaylist: (Set<Long>) -> Unit = {}
 ) {
     val tracks = playlistWithTracks.tracks
     var filterQuery by remember { mutableStateOf("") }
+    var selectedTrackIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    val isSelectionMode = selectedTrackIds.isNotEmpty()
     val filteredTracks = remember(tracks, filterQuery) {
         if (filterQuery.isBlank()) tracks
         else tracks.filter {
@@ -81,6 +91,10 @@ fun PlaylistDetailScreen(
                 it.artist.contains(filterQuery, ignoreCase = true)
         }
     }
+    val visibleSelectableIds = remember(filteredTracks) {
+        filteredTracks.mapNotNull { it.id.takeIf { id -> id > 0L } }.toSet()
+    }
+    val allVisibleSelected = visibleSelectableIds.isNotEmpty() && visibleSelectableIds.all { it in selectedTrackIds }
     val totalDurationMs = remember(tracks) { tracks.sumOf { it.durationMs.coerceAtLeast(0L) } }
     val accent = rememberArtworkDominantColor(
         artworkUri = tracks.firstOrNull { !it.artworkUri.isNullOrBlank() }?.artworkUri,
@@ -95,22 +109,79 @@ fun PlaylistDetailScreen(
             contentPadding = PaddingValues(bottom = 165.dp)
         ) {
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    VibeCircleGlassButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад", tint = SpotifyTextPrimary)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        VibeCircleGlassButton(onClick = onExportM3u8) {
-                            Icon(Icons.Default.FileDownload, contentDescription = "Экспорт .m3u8", tint = SpotifyTextPrimary, modifier = Modifier.size(20.dp))
+                if (isSelectionMode) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF1A1B23))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { selectedTrackIds = emptySet() }) {
+                                Icon(Icons.Default.Close, contentDescription = "Отмена", tint = SpotifyTextPrimary)
+                            }
+                            Text("Выбрано: ${selectedTrackIds.size}", style = MaterialTheme.typography.titleMedium, color = SpotifyGreen)
                         }
-                        VibeCircleGlassButton(onClick = onShareText) {
-                            Icon(Icons.Default.Share, contentDescription = "Поделиться", tint = SpotifyGreen, modifier = Modifier.size(20.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (visibleSelectableIds.isNotEmpty()) {
+                                IconButton(onClick = {
+                                    selectedTrackIds = if (allVisibleSelected) emptySet() else visibleSelectableIds
+                                }) {
+                                    Icon(
+                                        Icons.Default.SelectAll,
+                                        contentDescription = if (allVisibleSelected) "Снять все" else "Выбрать все",
+                                        tint = if (allVisibleSelected) SpotifyGreen else SpotifyTextPrimary
+                                    )
+                                }
+                            }
+                            IconButton(onClick = {
+                                val copy = selectedTrackIds
+                                selectedTrackIds = emptySet()
+                                onBatchAddFavorite(copy)
+                            }) {
+                                Icon(Icons.Default.Favorite, contentDescription = "В любимые", tint = SpotifyGreen)
+                            }
+                            IconButton(onClick = {
+                                val copy = selectedTrackIds
+                                selectedTrackIds = emptySet()
+                                onBatchAddToPlaylist(copy)
+                            }) {
+                                Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = "В плейлист", tint = SpotifyTextPrimary)
+                            }
+                            IconButton(onClick = {
+                                val copy = selectedTrackIds
+                                selectedTrackIds = emptySet()
+                                onBatchRemoveFromPlaylist(copy)
+                            }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Убрать", tint = Color(0xFFFF7070))
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        VibeCircleGlassButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад", tint = SpotifyTextPrimary)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (visibleSelectableIds.isNotEmpty()) {
+                                VibeCircleGlassButton(onClick = { selectedTrackIds = visibleSelectableIds }) {
+                                    Icon(Icons.Default.SelectAll, contentDescription = "Выбрать все", tint = SpotifyTextPrimary, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                            VibeCircleGlassButton(onClick = onExportM3u8) {
+                                Icon(Icons.Default.FileDownload, contentDescription = "Экспорт .m3u8", tint = SpotifyTextPrimary, modifier = Modifier.size(20.dp))
+                            }
+                            VibeCircleGlassButton(onClick = onShareText) {
+                                Icon(Icons.Default.Share, contentDescription = "Поделиться", tint = SpotifyGreen, modifier = Modifier.size(20.dp))
+                            }
                         }
                     }
                 }
@@ -210,11 +281,23 @@ fun PlaylistDetailScreen(
                 }
             } else {
                 itemsIndexed(filteredTracks, key = { _, t -> t.id }) { index, track ->
+                    val isSelected = selectedTrackIds.contains(track.id)
                     TrackRow(
                         track = track,
                         isPlaying = track.uri == currentPlayingUri,
                         isPlaybackActive = isPlaybackPlaying,
-                        onClick = { onPlayTracks(filteredTracks, index) },
+                        onClick = {
+                            if (isSelectionMode) {
+                                selectedTrackIds = if (isSelected) selectedTrackIds - track.id else selectedTrackIds + track.id
+                            } else {
+                                onPlayTracks(filteredTracks, index)
+                            }
+                        },
+                        onLongClick = {
+                            if (track.id > 0L) selectedTrackIds = selectedTrackIds + track.id
+                        },
+                        isSelectionMode = isSelectionMode,
+                        isSelected = isSelected,
                         onToggleFavorite = { onToggleFavorite(track) },
                         onPlayNext = { onPlayNext(track) },
                         onAddToQueue = { onAddToQueue(track) },

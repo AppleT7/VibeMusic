@@ -1064,6 +1064,32 @@ final class AppStore: ObservableObject {
         return true
     }
 
+    @discardableResult
+    func addTracks(_ tracks: [VMTrack], to playlistID: String) -> Int {
+        guard let index = playlists.firstIndex(where: { $0.id == playlistID }) else { return 0 }
+        var existingIDs = Set(playlists[index].tracks.map(\.id))
+        var mutations: [VMCollectionSyncMutation] = []
+        var added = 0
+        for track in tracks {
+            if playlists[index].tracks.count >= 500 { break }
+            if existingIDs.contains(track.id) { continue }
+            var item = track
+            item.membershipId = UUID().uuidString.lowercased()
+            item.position = playlists[index].tracks.count * 1024
+            playlists[index].tracks.append(item)
+            existingIDs.insert(track.id)
+            if let mutation = playlistItemMutation(playlist: playlists[index], track: item, operation: "upsert") {
+                mutations.append(mutation)
+            }
+            added += 1
+        }
+        if added > 0 {
+            playlists[index].updatedAt = Date()
+            persistCollection(mutations: mutations)
+        }
+        return added
+    }
+
     func removeTrack(trackID: String, from playlistID: String) {
         guard let index = playlists.firstIndex(where: { $0.id == playlistID }),
               let removed = playlists[index].tracks.first(where: { $0.id == trackID }) else { return }

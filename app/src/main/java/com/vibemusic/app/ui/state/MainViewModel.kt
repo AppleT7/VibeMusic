@@ -566,9 +566,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun playTracks(tracks: List<TrackEntity>, startIndex: Int = 0) {
         isMyWaveSessionActive = false
+        val requested = tracks.getOrNull(startIndex)
+        if (requested != null && requested.source == TrackSource.SYNCED) {
+            playOnlineTrack(
+                OnlineTrackResult(
+                    videoId = requested.remoteId?.takeIf { it.isNotBlank() } ?: "sync_${requested.id}",
+                    title = requested.title,
+                    artist = requested.artist,
+                    album = requested.album,
+                    durationMs = requested.durationMs,
+                    thumbnailUrl = requested.artworkUri.orEmpty(),
+                    provider = requested.remoteProvider
+                )
+            )
+            return
+        }
         viewModelScope.launch {
             val resolved = repository.resolvePlayableTracks(tracks)
             if (resolved.isEmpty()) {
+                val firstSynced = tracks.firstOrNull { it.source == TrackSource.SYNCED }
+                if (firstSynced != null) {
+                    playOnlineTrack(
+                        OnlineTrackResult(
+                            videoId = firstSynced.remoteId?.takeIf { it.isNotBlank() } ?: "sync_${firstSynced.id}",
+                            title = firstSynced.title,
+                            artist = firstSynced.artist,
+                            album = firstSynced.album,
+                            durationMs = firstSynced.durationMs,
+                            thumbnailUrl = firstSynced.artworkUri.orEmpty(),
+                            provider = firstSynced.remoteProvider
+                        )
+                    )
+                    return@launch
+                }
                 _messages.tryEmit("Эти треки ещё не загружены на это устройство")
                 return@launch
             }
@@ -623,6 +653,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             _messages.tryEmit("Сохраняю в «Любимые» офлайн: ${track.title}...")
             val remoteItem = if (!track.remoteId.isNullOrBlank()) {
+                val inferredProvider = track.remoteProvider.takeIf { it.isNotBlank() } ?: when {
+                    track.remoteId.startsWith("itunes_") -> "itunes"
+                    Regex("^[A-Za-z0-9_-]{11}$").matches(track.remoteId) -> "youtube"
+                    else -> ""
+                }
                 OnlineTrackResult(
                     videoId = track.remoteId,
                     title = track.title,
@@ -631,7 +666,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     durationMs = track.durationMs,
                     thumbnailUrl = track.artworkUri.orEmpty(),
                     fallbackPreviewUrl = if (track.uri.startsWith("http")) track.uri else "",
-                    provider = track.remoteProvider
+                    provider = inferredProvider
                 )
             } else {
                 repository.searchOnline("${track.artist} - ${track.title}").getOrNull()?.firstOrNull()
@@ -1290,7 +1325,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     durationMs = item.durationMs,
                     uri = cachedUri,
                     artworkUri = item.thumbnailUrl,
-                    remoteId = item.videoId
+                    remoteId = item.videoId,
+                    remoteProvider = item.provider
                 )
                 playerController.playQueue(listOf(cachedTrack), 0)
                 return@launch
@@ -1310,7 +1346,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         durationMs = item.durationMs,
                         uri = streamUrl,
                         artworkUri = item.thumbnailUrl,
-                        remoteId = item.videoId
+                        remoteId = item.videoId,
+                        remoteProvider = item.provider
                     )
                     playerController.playQueue(listOf(tempTrack), 0)
                     if (prefs.state.value.smartCacheEnabled) {

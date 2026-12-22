@@ -311,7 +311,7 @@ class SupabaseSocialClient {
             if (preToken.isNotBlank()) {
                 runCatching {
                     val logoutReq = Request.Builder()
-                        .url("$base/auth/v1/logout")
+                        .url("$base/auth/v1/logout?scope=local")
                         .apply(authHeaders(anonKey, preToken))
                         .post("".toRequestBody(jsonMediaType))
                         .build()

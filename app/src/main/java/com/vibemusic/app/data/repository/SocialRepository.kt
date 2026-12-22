@@ -22,6 +22,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -54,6 +56,7 @@ class SocialRepository(private val appContext: Context) {
     val friends: Flow<List<FriendEntity>> = socialDao.observeFriends()
 
     private var lastPublishedNowPlayingUri: String = ""
+    private val tokenRefreshMutex = Mutex()
 
     companion object {
         const val SELF_NOTES_ID = "self_notes"
@@ -903,11 +906,23 @@ class SocialRepository(private val appContext: Context) {
         val first = block(acc.accessToken)
         val msg = first.exceptionOrNull()?.message.orEmpty()
         if (first.isFailure && acc.refreshToken.isNotBlank() && (msg.contains("401") || msg.contains("JWT") || msg.contains("expired", true))) {
-            val ref = cloud.refreshSession(acc.supabaseUrl, acc.supabaseAnonKey, acc.refreshToken)
-            if (ref.isSuccess) {
-                val (newAccess, newRefresh) = ref.getOrThrow()
-                prefs.updateTokens(newAccess, newRefresh)
-                return block(newAccess)
+            val freshToken = tokenRefreshMutex.withLock {
+                val current = accountState.value
+                if (current.accessToken.isNotBlank() && current.accessToken != acc.accessToken) {
+                    current.accessToken
+                } else {
+                    val ref = cloud.refreshSession(current.supabaseUrl, current.supabaseAnonKey, current.refreshToken)
+                    if (ref.isSuccess) {
+                        val (newAccess, newRefresh) = ref.getOrThrow()
+                        if (newAccess.isNotBlank()) {
+                            prefs.updateTokens(newAccess, newRefresh.ifBlank { current.refreshToken })
+                            newAccess
+                        } else null
+                    } else null
+                }
+            }
+            if (!freshToken.isNullOrBlank()) {
+                return block(freshToken)
             }
         }
         return first

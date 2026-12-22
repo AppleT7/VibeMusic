@@ -208,7 +208,7 @@ fun ArtistDetailScreen(c: AppController, pal: VibePalette) {
                     }
                     c.artistOnlineTracks.isEmpty() -> {
                         Text(
-                            "Онлайн-треки пока не найдены. Попробуйте открыть расширенный поиск.",
+                            "Онлайн-треки пока не найдены. Попробуйте найти треки в разделе «Поиск».",
                             color = pal.textColor.copy(alpha = 0.6f),
                             fontSize = 12.sp
                         )

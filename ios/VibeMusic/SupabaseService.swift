@@ -506,7 +506,7 @@ final class SupabaseService {
         let preToken = pre.str("access_token")
         if !preToken.isEmpty {
             // Best-effort logout of the pre-2FA session.
-            if let url = URL(string: AppConfig.supabaseURL + "/auth/v1/logout") {
+            if let url = URL(string: AppConfig.supabaseURL + "/auth/v1/logout?scope=local") {
                 var req = URLRequest(url: url)
                 req.httpMethod = "POST"
                 req.setValue(AppConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")
@@ -574,7 +574,7 @@ final class SupabaseService {
 
     func logout() async {
         if let s = session, !s.accessToken.isEmpty, AppConfig.isConfigured,
-           let url = URL(string: AppConfig.supabaseURL + "/auth/v1/logout") {
+           let url = URL(string: AppConfig.supabaseURL + "/auth/v1/logout?scope=local") {
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
             req.setValue(AppConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")

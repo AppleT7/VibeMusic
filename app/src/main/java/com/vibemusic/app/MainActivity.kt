@@ -1251,7 +1251,12 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                     }
                                     context.startActivity(Intent.createChooser(intent, "Поделиться плейлистом"))
                                 },
-                                onShowTrackInfo = { trackForInfo = it }
+                                onShowTrackInfo = { trackForInfo = it },
+                                onBatchAddFavorite = { vm.batchFavorite(it) },
+                                onBatchAddToPlaylist = { batchIdsForPlaylist = it },
+                                onBatchRemoveFromPlaylist = { ids ->
+                                    ids.forEach { id -> vm.removeTrackFromPlaylist(activePlaylist.playlist.id, id) }
+                                }
                             )
                         }
                         target.startsWith("art_") && selectedArtist != null -> {

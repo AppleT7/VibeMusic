@@ -107,7 +107,7 @@ class YtDlpService {
                     artist = artist,
                     artworkUrl = thumb,
                     durationMs = durationSec * 1000L,
-                    source = "YouTube / yt-dlp",
+                    source = "YouTube",
                     webpageUrl = url,
                     provider = stableVideoId?.let { "youtube" },
                     providerTrackId = stableVideoId
@@ -126,11 +126,11 @@ class YtDlpService {
                 "--socket-timeout", "15",
                 "--retries", "2",
                 "--extractor-retries", "1",
-                "-f", "bestaudio[ext=mp4]/bestaudio/best",
+                "-f", "bestaudio[ext=m4a]/bestaudio[ext=mp4]/bestaudio/best",
                 "-g",
                 webpageUrl
             )
-            val out = runInterruptible { run(args, 90) }
+            val out = runInterruptible { run(args, 45) }
             out.lineSequence().map { it.trim() }.firstOrNull { it.startsWith("http") }
                 ?: error("yt-dlp не вернул поток")
         }
