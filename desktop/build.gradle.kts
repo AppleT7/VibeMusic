@@ -12,8 +12,8 @@ plugins {
 }
 
 group = "com.vibemusic"
-version = "1.3.4"
-val appVersion = "1.3.4"
+version = "1.3.5"
+val appVersion = "1.3.5"
 val stagingDistribution = providers.gradleProperty("vibemusicStaging").orNull == "true"
 val appDistributionName = if (stagingDistribution) "VibeMusic-Staging" else "VibeMusic"
 val desktopPackageName = if (stagingDistribution) "vibemusic-staging" else "vibemusic"

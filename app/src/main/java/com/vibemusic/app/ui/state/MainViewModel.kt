@@ -170,16 +170,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 album = track.album,
                 durationMs = track.durationMs,
                 thumbnailUrl = track.artworkUri.orEmpty(),
-                provider = when {
-                    remoteId.startsWith("sc_") -> "soundcloud"
-                    remoteId.startsWith("itunes_") -> "itunes"
-                    else -> "youtube_music"
+                provider = track.remoteProvider.ifBlank {
+                    when {
+                        remoteId.startsWith("sc_") -> "soundcloud"
+                        remoteId.startsWith("itunes_") -> "itunes"
+                        else -> "youtube_music"
+                    }
                 }
             )
             val newUrl = repository.resolveStreamUrl(item, forceRefresh = true).getOrNull()
-            if (!newUrl.isNullOrBlank()) {
+            if (!newUrl.isNullOrBlank() && newUrl != failedUri) {
                 playerController.replaceCurrentTrack(failedUri, track.copy(uri = newUrl))
                 return@launch
+            }
+            if (!newUrl.isNullOrBlank() && prefs.state.value.smartCacheEnabled) {
+                val cached = repository.smartCacheManager.cacheStreamIfEligible(
+                    remoteId = remoteId,
+                    streamUrl = newUrl,
+                    limitMb = prefs.state.value.smartCacheLimitMb
+                )
+                if (cached != null && cached.exists() && cached.length() > 1024L) {
+                    playerController.replaceCurrentTrack(failedUri, track.copy(uri = cached.toURI().toString()))
+                    return@launch
+                }
             }
             _messages.tryEmit("Не удалось восстановить поток для «${track.title}». Попробуйте другой трек или скачайте его.")
         }

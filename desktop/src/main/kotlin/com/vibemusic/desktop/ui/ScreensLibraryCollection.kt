@@ -566,6 +566,8 @@ private fun CollectionTrackRow(
             PillBadge(badgeText, pal.accentColor)
             Spacer(Modifier.width(8.dp))
         }
+        FavoriteHeartButton(c.isFavorite(track), pal, size = 32.dp, iconSize = 18.dp) { c.toggleFavorite(track) }
+        Spacer(Modifier.width(4.dp))
         ActionButton("В очередь", pal, enabled = primaryEnabled, onClick = onQueue)
         Spacer(Modifier.width(6.dp))
         ActionButton(primaryAction, pal, enabled = primaryEnabled, primary = true, onClick = onPrimary)

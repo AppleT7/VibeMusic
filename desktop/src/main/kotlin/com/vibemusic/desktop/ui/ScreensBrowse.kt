@@ -366,7 +366,9 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
                                             Text(track.artist, color = pal.textColor.copy(alpha = 0.58f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                         ActionButton("Слушать", pal) { c.playWaveTrack(track) }
-                                        Spacer(Modifier.width(5.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        FavoriteHeartButton(c.isFavorite(track), pal, size = 30.dp, iconSize = 16.dp) { c.toggleFavorite(track) }
+                                        Spacer(Modifier.width(4.dp))
                                         ActionButton("Не нравится", pal) { c.dislikeWaveTrack(track) }
                                     }
                                 }
@@ -449,14 +451,19 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
                                             verticalArrangement = Arrangement.spacedBy(7.dp)
                                         ) {
                                             Artwork(record.artworkSource, 136.dp, pal = pal, cornerRadius = 10.dp)
-                                            Text(record.title, color = pal.textColor, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(
-                                                if (entry.playCount > 1) "${record.artist} • ${entry.playCount}×" else record.artist,
-                                                color = pal.textColor.copy(alpha = 0.58f),
-                                                fontSize = 11.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(record.title, color = pal.textColor, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text(
+                                                        if (entry.playCount > 1) "${record.artist} • ${entry.playCount}×" else record.artist,
+                                                        color = pal.textColor.copy(alpha = 0.58f),
+                                                        fontSize = 11.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                FavoriteHeartButton(c.isFavorite(record), pal, size = 28.dp, iconSize = 15.dp) { c.toggleFavorite(record) }
+                                            }
                                         }
                                     }
                                 }
@@ -491,6 +498,8 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
                                         Text(track.title, color = pal.textColor, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(track.artist, color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp)
                                     }
+                                    FavoriteHeartButton(c.isFavorite(track), pal, size = 30.dp, iconSize = 16.dp) { c.toggleFavorite(track) }
+                                    Spacer(Modifier.width(4.dp))
                                     ActionButton("Слушать", pal) { c.playLocalQueue(track) }
                                 }
                             }
@@ -511,6 +520,7 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
                                         Text(track.artist, color = pal.textColor.copy(alpha = 0.55f), fontSize = 11.sp)
                                     }
                                     if (track.artistVerified) PillBadge("✓ Артист", pal.accentColor)
+                                    FavoriteHeartButton(c.isFavorite(track), pal, size = 30.dp, iconSize = 16.dp) { c.toggleFavoriteCommunity(track) }
                                 }
                             }
                             ActionButton("Открыть сообщество", pal) { c.navigate("community") }
@@ -758,14 +768,7 @@ private fun HomeChartCard(entry: ChartEntry, c: AppController, pal: VibePalette,
                 onArtistClick = { c.openSingleArtist(it) }
             )
         }
-        IconButton(onClick = { c.toggleFavoriteChart(entry) }, modifier = Modifier.size(30.dp)) {
-            Icon(
-                Icons.Default.Favorite,
-                contentDescription = "Избранное",
-                tint = if (isFav) pal.accentColor else pal.textColor.copy(alpha = 0.35f),
-                modifier = Modifier.size(16.dp)
-            )
-        }
+        FavoriteHeartButton(isFav, pal, size = 30.dp, iconSize = 16.dp) { c.toggleFavoriteChart(entry) }
         IconButton(onClick = { c.downloadChart(entry) }, modifier = Modifier.size(30.dp)) {
             Icon(
                 Icons.Default.Download,
@@ -877,7 +880,9 @@ private fun ChartRow(entry: ChartEntry, c: AppController, pal: VibePalette) {
                 Text(entry.artist, color = pal.textColor.copy(alpha = 0.62f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             PillBadge(entry.region, pal.accentColor)
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
+            FavoriteHeartButton(c.isChartFavorite(entry), pal, size = 32.dp, iconSize = 18.dp) { c.toggleFavoriteChart(entry) }
+            Spacer(Modifier.width(6.dp))
             ActionButton("▶ Играть", pal, primary = true) { c.playChart(entry) }
             Spacer(Modifier.width(6.dp))
             if (!entry.webpageUrl.isNullOrBlank()) {
@@ -1085,7 +1090,7 @@ private fun OnlineRow(
                 Text(track.source, color = pal.accentColor.copy(alpha = 0.85f), fontSize = 10.sp)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     ActionButton(if (resolving) "Готовим…" else "Слушать", pal, primary = true, enabled = !resolving) { c.playOnline(track) }
-                    ActionButton(if (c.isFavorite(track.id)) "♥" else "♡", pal) { c.toggleFavorite(track) }
+                    FavoriteHeartButton(c.isFavorite(track), pal, size = 32.dp, iconSize = 18.dp) { c.toggleFavorite(track) }
                     ActionButton("В очередь", pal) { c.enqueueOnlineTrack(track) }
                     ActionButton("В плейлист", pal) { showPlaylistPicker = true }
                     if (!track.webpageUrl.isNullOrBlank()) ActionButton("Источник", pal) { c.openSource(track) }
@@ -1119,14 +1124,7 @@ private fun OnlineRow(
                         }
                     }
                 }
-                IconButton(onClick = { c.toggleFavorite(track) }, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        Icons.Default.Favorite,
-                        contentDescription = "Избранное",
-                        tint = if (c.isFavorite(track.id)) pal.accentColor else pal.textColor.copy(alpha = 0.45f),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                FavoriteHeartButton(c.isFavorite(track), pal, size = 34.dp, iconSize = 18.dp) { c.toggleFavorite(track) }
                 IconButton(onClick = { c.enqueueOnlineTrack(track) }, modifier = Modifier.size(34.dp)) {
                     Icon(Icons.Default.Add, contentDescription = "В очередь", tint = pal.textColor.copy(alpha = 0.72f), modifier = Modifier.size(19.dp))
                 }
@@ -1293,7 +1291,7 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
                             Text(track.title, color = if (playing) pal.accentColor else pal.textColor, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(track.artist, color = pal.textColor.copy(alpha = 0.62f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                                ActionButton(if (c.isFavorite(track.id)) "♥" else "♡", pal) { c.toggleFavorite(track) }
+                                FavoriteHeartButton(c.isFavorite(track), pal, size = 32.dp, iconSize = 18.dp) { c.toggleFavorite(track) }
                                 ActionButton("Слушать", pal, primary = true) { c.playLocalQueue(track) }
                             }
                         }
@@ -1374,7 +1372,7 @@ fun LibraryScreen(c: AppController, pal: VibePalette) {
                                 editAlbum = track.album
                             }
                             Spacer(Modifier.width(6.dp))
-                            ActionButton(if (c.isFavorite(track.id)) "♥" else "♡", pal) { c.toggleFavorite(track) }
+                            FavoriteHeartButton(c.isFavorite(track), pal, size = 32.dp, iconSize = 18.dp) { c.toggleFavorite(track) }
                             Spacer(Modifier.width(6.dp))
                             Icon(Icons.Default.PlayArrow, null, tint = pal.accentColor, modifier = Modifier.size(24.dp))
                         }

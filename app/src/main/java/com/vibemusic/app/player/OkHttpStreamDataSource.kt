@@ -54,33 +54,55 @@ class OkHttpStreamDataSource(
         bytesRead = 0L
         transferInitializing(dataSpec)
 
-        val requestBuilder = Request.Builder()
-            .url(dataSpec.uri.toString())
-            .header("User-Agent", userAgent)
+        val urlString = dataSpec.uri.toString()
+        val effectiveUa = com.vibemusic.app.data.remote.StreamHttpConfig.userAgentForUrl(urlString, userAgent)
 
-        dataSpec.httpRequestHeaders.forEach { (key, value) ->
-            if (!key.equals("User-Agent", ignoreCase = true) && !key.equals("Range", ignoreCase = true)) {
-                requestBuilder.header(key, value)
+        fun buildRequest(ua: String): Request {
+            val requestBuilder = Request.Builder()
+                .url(urlString)
+                .header("User-Agent", ua)
+
+            dataSpec.httpRequestHeaders.forEach { (key, value) ->
+                if (!key.equals("User-Agent", ignoreCase = true) && !key.equals("Range", ignoreCase = true)) {
+                    requestBuilder.header(key, value)
+                }
             }
+
+            if (dataSpec.position > 0L || dataSpec.length != C.LENGTH_UNSET.toLong()) {
+                val rangeHeader = if (dataSpec.length != C.LENGTH_UNSET.toLong()) {
+                    "bytes=${dataSpec.position}-${dataSpec.position + dataSpec.length - 1}"
+                } else {
+                    "bytes=${dataSpec.position}-"
+                }
+                requestBuilder.header("Range", rangeHeader)
+            }
+            return requestBuilder.build()
         }
 
-        if (dataSpec.position > 0L || dataSpec.length != C.LENGTH_UNSET.toLong()) {
-            val rangeHeader = if (dataSpec.length != C.LENGTH_UNSET.toLong()) {
-                "bytes=${dataSpec.position}-${dataSpec.position + dataSpec.length - 1}"
-            } else {
-                "bytes=${dataSpec.position}-"
-            }
-            requestBuilder.header("Range", rangeHeader)
-        }
-
-        val resp = try {
-            client.newCall(requestBuilder.build()).execute()
+        var resp = try {
+            client.newCall(buildRequest(effectiveUa)).execute()
         } catch (e: IOException) {
             throw HttpDataSource.HttpDataSourceException.createForIOException(
                 e,
                 dataSpec,
                 HttpDataSource.HttpDataSourceException.TYPE_OPEN
             )
+        }
+
+        if (!resp.isSuccessful && resp.code == 403 &&
+            urlString.contains("googlevideo.com", ignoreCase = true) &&
+            effectiveUa != userAgent
+        ) {
+            runCatching { resp.close() }
+            resp = try {
+                client.newCall(buildRequest(userAgent)).execute()
+            } catch (e: IOException) {
+                throw HttpDataSource.HttpDataSourceException.createForIOException(
+                    e,
+                    dataSpec,
+                    HttpDataSource.HttpDataSourceException.TYPE_OPEN
+                )
+            }
         }
 
         response = resp

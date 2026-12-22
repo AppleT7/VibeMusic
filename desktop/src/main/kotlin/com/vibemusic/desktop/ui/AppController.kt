@@ -21,6 +21,7 @@ import com.vibemusic.desktop.core.DesktopSettings
 import com.vibemusic.desktop.core.DesktopPlaybackQueuePolicy
 import com.vibemusic.desktop.core.DesktopRepeatMode
 import com.vibemusic.desktop.core.DesktopLibraryData
+import com.vibemusic.desktop.core.DesktopLibraryDeduplicator
 import com.vibemusic.desktop.core.DesktopLibraryStore
 import com.vibemusic.desktop.core.DesktopLibraryIds
 import com.vibemusic.desktop.core.DesktopLibrarySyncQueue
@@ -1293,6 +1294,10 @@ class AppController {
                 }
             }
             library = withCachedArt
+            val linked = DesktopLibraryDeduplicator.deduplicate(collection, withCachedArt)
+            if (linked != collection) {
+                collection = runCatching { libraryStore.save(linked) }.getOrDefault(collection)
+            }
             if (!silent) {
                 busy = false
                 notify("Найдено треков: ${withCachedArt.size}")
@@ -1536,7 +1541,8 @@ class AppController {
                 val latest = libraryStore.load()
                 val merged = DesktopLibrarySyncMerge.merge(baseline, latest, result.data)
                     .copy(syncStates = latest.syncStates)
-                collection = libraryStore.save(merged)
+                val deduplicated = DesktopLibraryDeduplicator.deduplicate(merged, library)
+                collection = libraryStore.save(deduplicated)
                 if (!silent) {
                     notify(
                         "Синхронизация завершена: отправлено ${result.pushed}, " +
@@ -1683,29 +1689,60 @@ class AppController {
 
     fun isFavorite(trackId: String): Boolean = collection.favorites.any { it.id == trackId }
 
-    fun toggleFavorite(track: LocalTrack) {
-        val record = track.toRecord()
-        val current = collection.favorites
-        val removing = current.any { it.id == track.id }
-        val next = if (removing) current.filterNot { it.id == track.id } else listOf(record) + current
-        val mutation = favoriteMutation(record, if (removing) "delete" else "upsert")
-        saveCollection(collection.copy(favorites = next), listOfNotNull(mutation))
-        notify(if (removing) "Удалено из избранного" else "Добавлено в избранное")
-    }
+    fun isFavorite(record: DesktopTrackRecord): Boolean =
+        collection.favorites.any { DesktopLibraryDeduplicator.sameTrack(it, record) }
 
-    /** Provider-backed online/community items may be favourited without uploading stream URLs. */
-    fun toggleFavorite(track: PlayItem) {
-        val record = track.toRecord()
+    fun isFavorite(track: LocalTrack): Boolean = isFavorite(track.toRecord())
+
+    fun isFavorite(track: OnlineTrack): Boolean = isFavorite(track.toPlayItem().toRecord())
+
+    fun isFavorite(item: PlayItem): Boolean = isFavorite(item.toRecord())
+
+    fun isFavorite(track: CommunityTrack): Boolean =
+        isFavorite(
+            PlayItem(
+                id = "community:${track.id}",
+                title = track.title,
+                artist = track.artist,
+                provider = "community".takeIf { communityUuidRegex.matches(track.id) },
+                providerTrackId = track.id.lowercase().takeIf { communityUuidRegex.matches(track.id) }
+            )
+        )
+
+    fun toggleFavorite(record: DesktopTrackRecord) {
         val current = collection.favorites
-        val existing = current.firstOrNull { it.id == record.id }
+        val existing = current.firstOrNull { DesktopLibraryDeduplicator.sameTrack(it, record) }
         val removing = existing != null
-        val next = if (removing) current.filterNot { it.id == record.id } else listOf(record) + current
+        val next = if (removing) {
+            current.filterNot { DesktopLibraryDeduplicator.sameTrack(it, record) }
+        } else {
+            listOf(record) + current
+        }
         val mutation = favoriteMutation(existing ?: record, if (removing) "delete" else "upsert")
         saveCollection(collection.copy(favorites = next), listOfNotNull(mutation))
         notify(if (removing) "Удалено из избранного" else "Добавлено в избранное")
     }
 
+    fun toggleFavorite(track: LocalTrack) = toggleFavorite(track.toRecord())
+
+    /** Provider-backed online/community items may be favourited without uploading stream URLs. */
+    fun toggleFavorite(track: PlayItem) = toggleFavorite(track.toRecord())
+
     fun toggleFavorite(track: OnlineTrack) = toggleFavorite(track.toPlayItem())
+
+    fun toggleFavoriteCommunity(track: CommunityTrack) =
+        toggleFavorite(
+            PlayItem(
+                id = "community:${track.id}",
+                title = track.title,
+                artist = track.artist,
+                artworkUrl = track.coverUrl,
+                streamUrl = track.audioUrl,
+                source = "Сообщество",
+                provider = "community".takeIf { communityUuidRegex.matches(track.id) },
+                providerTrackId = track.id.lowercase().takeIf { communityUuidRegex.matches(track.id) }
+            )
+        )
 
     fun enqueueOnlineTrack(track: OnlineTrack) = enqueueSavedTrack(track.toPlayItem().toRecord())
 
@@ -2034,14 +2071,7 @@ class AppController {
         )
     }
 
-    fun isChartFavorite(entry: ChartEntry): Boolean {
-        val item = entry.toPlayItem()
-        return collection.favorites.any {
-            it.id == item.id ||
-                (!item.provider.isNullOrBlank() && !item.providerTrackId.isNullOrBlank() &&
-                    it.provider == item.provider && it.providerTrackId == item.providerTrackId)
-        }
-    }
+    fun isChartFavorite(entry: ChartEntry): Boolean = isFavorite(entry.toPlayItem())
 
     fun toggleFavoriteChart(entry: ChartEntry) = toggleFavorite(entry.toPlayItem())
 

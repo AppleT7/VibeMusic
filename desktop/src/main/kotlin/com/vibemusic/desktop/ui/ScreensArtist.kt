@@ -151,6 +151,7 @@ fun ArtistDetailScreen(c: AppController, pal: VibePalette) {
                                 )
                             }
                             if (track.durationMs > 0L) Text(formatMs(track.durationMs), color = pal.textColor.copy(alpha = 0.5f), fontSize = 11.sp)
+                            FavoriteHeartButton(c.isFavorite(track), pal, size = 30.dp, iconSize = 16.dp) { c.toggleFavorite(track) }
                         }
                     }
                 }
@@ -182,6 +183,7 @@ fun ArtistDetailScreen(c: AppController, pal: VibePalette) {
                                 )
                             }
                             if (rec.canReplay) ActionButton("Слушать", pal) { c.playSavedTrack(rec) }
+                            FavoriteHeartButton(c.isFavorite(rec), pal, size = 30.dp, iconSize = 16.dp) { c.toggleFavorite(rec) }
                         }
                     }
                 }
@@ -215,7 +217,6 @@ fun ArtistDetailScreen(c: AppController, pal: VibePalette) {
                     }
                     else -> {
                         c.artistOnlineTracks.forEach { track ->
-                            val isFav = c.isFavorite(track.id)
                             Row(
                                 Modifier.fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
@@ -239,14 +240,7 @@ fun ArtistDetailScreen(c: AppController, pal: VibePalette) {
                                 if (track.durationMs > 0L) {
                                     Text(formatMs(track.durationMs), color = pal.textColor.copy(alpha = 0.5f), fontSize = 11.sp)
                                 }
-                                IconButton(onClick = { c.toggleFavorite(track) }, modifier = Modifier.size(30.dp)) {
-                                    Icon(
-                                        Icons.Default.Favorite,
-                                        contentDescription = "Избранное",
-                                        tint = if (isFav) pal.accentColor else pal.textColor.copy(alpha = 0.35f),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
+                                FavoriteHeartButton(c.isFavorite(track), pal, size = 30.dp, iconSize = 16.dp) { c.toggleFavorite(track) }
                                 IconButton(onClick = { c.downloadOnline(track) }, modifier = Modifier.size(30.dp)) {
                                     Icon(Icons.Default.Download, contentDescription = "Скачать", tint = pal.textColor.copy(alpha = 0.65f), modifier = Modifier.size(16.dp))
                                 }

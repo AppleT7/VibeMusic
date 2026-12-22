@@ -739,6 +739,7 @@ class YouTubeMusicSearchClient {
                     probeVideoStreamPlayable(cand.url, StreamHttpConfig.USER_AGENT)
                 if (okPrimary || okFallbackUa) {
                     val chosen = if (okFallbackUa) cand.copy(userAgent = StreamHttpConfig.USER_AGENT) else cand
+                    StreamHttpConfig.registerStreamUserAgent(chosen.url, chosen.userAgent)
                     Log.i(
                         "MusicVideo",
                         "Audio stream ${chosen.clientName} mime=${chosen.mimeType} bitrate=${chosen.bitrate} for $videoId"
@@ -758,6 +759,7 @@ class YouTubeMusicSearchClient {
                 if (out.size >= limit) break
                 if (!seen.add(cand.url)) continue
                 if (probeVideoStreamPlayable(cand.url, cand.userAgent)) {
+                    StreamHttpConfig.registerStreamUserAgent(cand.url, cand.userAgent)
                     out += cand
                 }
             }
@@ -822,6 +824,7 @@ class YouTubeMusicSearchClient {
 
         for ((streamUrl, isHls) in orderedCandidates) {
             if (probeVideoStreamPlayable(streamUrl, StreamHttpConfig.USER_AGENT)) {
+                StreamHttpConfig.registerStreamUserAgent(streamUrl, StreamHttpConfig.USER_AGENT)
                 Log.i("MusicVideo", "Innertube ${clientConfig.name} playable video stream for $videoId (hls=$isHls)")
                 return ResolvedVideoStream(
                     url = streamUrl,

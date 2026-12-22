@@ -58,13 +58,14 @@ class SmartCacheManager(private val context: Context) {
             val dest = File(cacheDir, "$safe.$ext")
             val part = File(cacheDir, "$safe.$ext.part")
 
+            val streamUa = StreamHttpConfig.userAgentForUrl(streamUrl)
             val ok = runCatching {
                 part.delete()
                 if (isHls) {
                     val m3u8 = httpClient.newCall(
                         Request.Builder()
                             .url(streamUrl)
-                            .header("User-Agent", StreamHttpConfig.USER_AGENT)
+                            .header("User-Agent", streamUa)
                             .build()
                     ).execute().use { resp ->
                         if (!resp.isSuccessful) return@runCatching false
@@ -88,7 +89,7 @@ class SmartCacheManager(private val context: Context) {
                             httpClient.newCall(
                                 Request.Builder()
                                     .url(seg)
-                                    .header("User-Agent", StreamHttpConfig.USER_AGENT)
+                                    .header("User-Agent", streamUa)
                                     .build()
                             ).execute().use { r ->
                                 if (!r.isSuccessful) return@runCatching false
@@ -103,7 +104,7 @@ class SmartCacheManager(private val context: Context) {
                     httpClient.newCall(
                         Request.Builder()
                             .url(streamUrl)
-                            .header("User-Agent", StreamHttpConfig.USER_AGENT)
+                            .header("User-Agent", streamUa)
                             .build()
                     ).execute().use { r ->
                         if (!r.isSuccessful) return@runCatching false

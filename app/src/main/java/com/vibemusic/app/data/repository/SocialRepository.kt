@@ -46,6 +46,7 @@ class SocialRepository(private val appContext: Context) {
     private val cloud = SupabaseSocialClient()
     private val librarySyncClient = SupabaseLibrarySyncClient()
     private val libraryInboxApplier = LibrarySyncInboxApplier(db)
+    private val libraryIdentityBackfill = LibrarySyncIdentityBackfill(appContext, db)
     private val libraryOutboxProducer = LibrarySyncOutboxProducer(db) {
         val account = accountState.value
         account.userId.takeIf { account.isCloudAccount && account.isCloudConfigured && it.isNotBlank() }
@@ -104,6 +105,9 @@ class SocialRepository(private val appContext: Context) {
             // Queue the pre-existing local collection once before draining ordinary
             // mutations. The snapshot marker and all operations share a Room transaction.
             libraryOutboxProducer.bootstrapExistingLibrary(account.userId)
+            libraryIdentityBackfill.prepareAndReconcile(account.userId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Throwable) {
             return Result.failure(failure)
         }
@@ -129,9 +133,9 @@ class SocialRepository(private val appContext: Context) {
      * This is intentionally called only from the user's manual sync action.
      */
     suspend fun syncLibraryOnce(
-        pushBatchSize: Int = 50,
+        pushBatchSize: Int = 100,
         pullPageSize: Int = 100,
-        maxPushBatches: Int = 100,
+        maxPushBatches: Int = 200,
         maxPullPages: Int = 100
     ): Result<LibrarySyncSummary> {
         val startingAccount = accountState.value

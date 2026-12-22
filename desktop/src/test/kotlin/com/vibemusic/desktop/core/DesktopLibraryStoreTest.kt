@@ -367,5 +367,42 @@ fun main() {
         queueSize = 3, currentIndex = 1, shuffle = true, randomIndex = 1
     ) == 0) { "Shuffle previous should avoid selecting the current track" }
 
+    // Deduplication: youtube and youtube_music with the same video ID collapse to 1 record
+    val ytTrack = DesktopTrackRecord(
+        id = "youtube:gDGF0SE0aVk",
+        title = "Алмазы",
+        artist = "5opka",
+        source = "Облачная библиотека",
+        provider = "youtube",
+        providerTrackId = "gDGF0SE0aVk"
+    )
+    val ytmTrack = DesktopTrackRecord(
+        id = "youtube_music:gDGF0SE0aVk",
+        title = "Алмазы",
+        artist = "5opka",
+        source = "Облачная библиотека",
+        provider = "youtube_music",
+        providerTrackId = "gDGF0SE0aVk"
+    )
+    val dedupData = DesktopLibraryDeduplicator.deduplicate(
+        DesktopLibraryData(
+            favorites = listOf(ytTrack, ytmTrack),
+            playlists = listOf(DesktopPlaylist(id = DesktopLibraryIds.newUuid(), name = "трек", tracks = listOf(ytTrack, ytmTrack)))
+        )
+    )
+    check(dedupData.favorites.size == 1) { "Same YouTube ID from youtube and youtube_music must deduplicate in favorites" }
+    check(dedupData.playlists.first().tracks.size == 1) { "Same YouTube ID must deduplicate in playlists" }
+
+    // Enriching cloud track with local file by normalized title+artist preserves both localPath and provider metadata
+    val tmpLocal = java.io.File.createTempFile("vm_dedup_", ".mp3").apply { deleteOnExit(); writeText("x") }
+    val localMatch = LocalTrack(id = "local:abc", title = "Алмазы (Official Audio)", artist = "Пятёрка", album = "Альбом", durationMs = 123000L, path = tmpLocal.absolutePath)
+    val enrichedData = DesktopLibraryDeduplicator.deduplicate(
+        DesktopLibraryData(favorites = listOf(ytmTrack)),
+        listOf(localMatch)
+    )
+    val mergedFav = enrichedData.favorites.first()
+    check(mergedFav.localPath == tmpLocal.absolutePath) { "Cloud favorite should link matching local file path" }
+    check(mergedFav.provider == "youtube_music" && mergedFav.providerTrackId == "gDGF0SE0aVk") { "Cloud favorite must keep provider identity" }
+
     println("DesktopLibraryStore and sync metadata checks passed.")
 }

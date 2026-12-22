@@ -247,6 +247,25 @@ fun SectionTitle(text: String, pal: VibePalette, modifier: Modifier = Modifier) 
 }
 
 @Composable
+fun FavoriteHeartButton(
+    isFavorite: Boolean,
+    pal: VibePalette,
+    size: Dp = 32.dp,
+    iconSize: Dp = 18.dp,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(size)) {
+        Icon(
+            imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+            contentDescription = if (isFavorite) "Убрать из любимых" else "Добавить в любимые",
+            tint = if (isFavorite) pal.accentColor else pal.textColor.copy(alpha = 0.45f),
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
+@Composable
 fun PillBadge(text: String, color: Color, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
@@ -842,7 +861,7 @@ fun NowPlayingBar(controller: AppController, pal: VibePalette) {
     var queueMenuExpanded by remember { mutableStateOf(false) }
     val duration = st.durationMs.coerceAtLeast(0L)
     val position = dragPos?.toLong() ?: st.positionMs.coerceAtLeast(0L)
-    val isFav = currentItem != null && controller.isFavorite(currentItem.id)
+    val isFav = currentItem != null && controller.isFavorite(currentItem)
 
     Row(
         modifier = Modifier
@@ -902,7 +921,7 @@ fun NowPlayingBar(controller: AppController, pal: VibePalette) {
             ) {
                 Icon(
                     if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    contentDescription = "Избранное",
+                    contentDescription = if (isFav) "Убрать из любимых" else "Добавить в любимые",
                     tint = if (isFav) pal.accentColor else pal.textColor.copy(alpha = 0.58f),
                     modifier = Modifier.size(18.dp)
                 )

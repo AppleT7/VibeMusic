@@ -286,11 +286,156 @@ object DesktopLibrarySyncBootstrap {
  * Remote results are applied to the baseline snapshot; local changes since that snapshot
  * are then overlaid without resurrecting remotely deleted entities.
  */
+object DesktopLibraryDeduplicator {
+    private val youtubeIdRegex = Regex("^[A-Za-z0-9_-]{11}$")
+    private val parensRegex = Regex("""\([^)]*\)|\[[^\]]*]""")
+    private val nonAlnumRegex = Regex("""[^\p{L}\p{N}]+""")
+    private val genericArtists = setOf(
+        "", "unknown", "unknown artist", "неизвестный исполнитель", "неизвестен", "various artists"
+    )
+    private val artistAliases = mapOf(
+        "пятёрка" to "5opka",
+        "пятерка" to "5opka",
+        "5орка" to "5opka",
+        "5opka" to "5opka",
+        "меллшер" to "mellsher",
+        "mellsher" to "mellsher"
+    )
+
+    fun canonicalProviderKey(provider: String?, providerTrackId: String?): String? {
+        val p = provider?.trim()?.lowercase().orEmpty()
+        val id = providerTrackId?.trim().orEmpty()
+        if (p.isBlank() || id.isBlank()) return null
+        return when {
+            (p == "youtube" || p == "youtube_music") && youtubeIdRegex.matches(id) -> "yt:$id"
+            p == "community" -> "community:${id.lowercase()}"
+            else -> "$p:$id"
+        }
+    }
+
+    private fun normalizePart(raw: String): String {
+        val base = parensRegex.replace(raw.lowercase(), " ")
+        val compact = nonAlnumRegex.replace(base, "")
+        return artistAliases[compact] ?: compact
+    }
+
+    private fun isGenericArtist(artist: String): Boolean {
+        val clean = artist.trim().lowercase()
+        return clean in genericArtists || normalizePart(clean).isBlank()
+    }
+
+    fun normalizedMetaKey(title: String, artist: String): String {
+        val normTitle = normalizePart(title)
+        if (normTitle.isBlank()) return ""
+        val normArtist = normalizePart(artist)
+        return "$normArtist|$normTitle"
+    }
+
+    fun sameTrack(a: DesktopTrackRecord, b: DesktopTrackRecord): Boolean {
+        if (a.id.isNotBlank() && a.id == b.id) return true
+        val provA = canonicalProviderKey(a.provider, a.providerTrackId)
+        val provB = canonicalProviderKey(b.provider, b.providerTrackId)
+        if (provA != null && provB != null && provA == provB) return true
+        if (!isGenericArtist(a.artist) && !isGenericArtist(b.artist)) {
+            val metaA = normalizedMetaKey(a.title, a.artist)
+            val metaB = normalizedMetaKey(b.title, b.artist)
+            if (metaA.isNotBlank() && metaA == metaB) return true
+        }
+        return false
+    }
+
+    private fun mergeTwo(primary: DesktopTrackRecord, secondary: DesktopTrackRecord): DesktopTrackRecord {
+        val primaryLocalOk = !primary.localPath.isNullOrBlank() && File(primary.localPath).isFile
+        val secondaryLocalOk = !secondary.localPath.isNullOrBlank() && File(secondary.localPath).isFile
+        val chosenLocalPath = when {
+            primaryLocalOk -> primary.localPath
+            secondaryLocalOk -> secondary.localPath
+            else -> primary.localPath ?: secondary.localPath
+        }
+        val chosenProvider = primary.provider?.takeIf { it.isNotBlank() } ?: secondary.provider
+        val chosenProviderId = if (!primary.provider.isNullOrBlank() && !primary.providerTrackId.isNullOrBlank()) {
+            primary.providerTrackId
+        } else {
+            secondary.providerTrackId ?: primary.providerTrackId
+        }
+        val chosenArt = primary.artworkSource?.takeIf { it.isNotBlank() } ?: secondary.artworkSource
+        val chosenWeb = primary.webpageUrl?.takeIf { it.isNotBlank() } ?: secondary.webpageUrl
+        val chosenSource = when {
+            primary.source.isNotBlank() && primary.source != "Облачная библиотека" -> primary.source
+            secondary.source.isNotBlank() && secondary.source != "Облачная библиотека" -> secondary.source
+            else -> primary.source.ifBlank { secondary.source }
+        }
+        return primary.copy(
+            title = primary.title.ifBlank { secondary.title },
+            artist = if (!isGenericArtist(primary.artist)) primary.artist else secondary.artist.ifBlank { primary.artist },
+            album = primary.album.ifBlank { secondary.album },
+            durationMs = if (primary.durationMs > 0L) primary.durationMs else secondary.durationMs,
+            artworkSource = chosenArt,
+            localPath = chosenLocalPath,
+            webpageUrl = chosenWeb,
+            source = chosenSource,
+            provider = chosenProvider,
+            providerTrackId = chosenProviderId,
+            membershipId = primary.membershipId ?: secondary.membershipId,
+            eventId = primary.eventId ?: secondary.eventId,
+            playedAt = maxOf(primary.playedAt, secondary.playedAt),
+            position = if (primary.position > 0L) primary.position else secondary.position
+        )
+    }
+
+    private fun enrichWithLocal(record: DesktopTrackRecord, localByMeta: Map<String, LocalTrack>): DesktopTrackRecord {
+        if (!record.localPath.isNullOrBlank() && File(record.localPath).isFile) return record
+        if (isGenericArtist(record.artist)) return record
+        val key = normalizedMetaKey(record.title, record.artist)
+        val match = localByMeta[key] ?: return record
+        return record.copy(
+            localPath = match.path,
+            artworkSource = record.artworkSource?.takeIf { it.isNotBlank() } ?: match.artworkPath,
+            album = record.album.ifBlank { match.album },
+            durationMs = if (record.durationMs > 0L) record.durationMs else match.durationMs
+        )
+    }
+
+    fun deduplicateRecords(
+        records: List<DesktopTrackRecord>,
+        localTracks: List<LocalTrack> = emptyList()
+    ): List<DesktopTrackRecord> {
+        val localByMeta = localTracks
+            .filterNot { isGenericArtist(it.artist) }
+            .associateBy { normalizedMetaKey(it.title, it.artist) }
+        val result = mutableListOf<DesktopTrackRecord>()
+        for (raw in records) {
+            val enriched = enrichWithLocal(raw, localByMeta)
+            val idx = result.indexOfFirst { sameTrack(it, enriched) }
+            if (idx >= 0) {
+                result[idx] = mergeTwo(result[idx], enriched)
+            } else {
+                result.add(enriched)
+            }
+        }
+        return result
+    }
+
+    fun deduplicate(
+        data: DesktopLibraryData,
+        localTracks: List<LocalTrack> = emptyList()
+    ): DesktopLibraryData {
+        val dedupFavorites = deduplicateRecords(data.favorites, localTracks)
+        val dedupPlaylists = data.playlists.map { pl ->
+            val tracks = deduplicateRecords(pl.tracks, localTracks)
+                .sortedWith(compareBy<DesktopTrackRecord> { it.position }.thenBy { it.membershipId.orEmpty() })
+            pl.copy(tracks = tracks)
+        }
+        return data.copy(favorites = dedupFavorites, playlists = dedupPlaylists)
+    }
+}
+
 object DesktopLibrarySyncMerge {
     private fun trackKey(track: DesktopTrackRecord): String {
         val snapshot = DesktopSyncTrackSnapshot.from(track)
-        return if (snapshot != null) {
-            "provider|" + snapshot.provider + "|" + snapshot.providerTrackId
+        val canonical = snapshot?.let { DesktopLibraryDeduplicator.canonicalProviderKey(it.provider, it.providerTrackId) }
+        return if (canonical != null) {
+            "provider|" + canonical
         } else {
             "local|" + track.id
         }
@@ -419,7 +564,7 @@ class DesktopLibraryStore(
         val decoded = runCatching {
             json.decodeFromString<DesktopLibraryData>(file.readText(Charsets.UTF_8))
         }.getOrElse { return DesktopLibraryData() }
-        val normalized = normalizeLegacyIds(decoded)
+        val normalized = DesktopLibraryDeduplicator.deduplicate(normalizeLegacyIds(decoded))
         if (normalized != decoded) {
             runCatching { save(normalized) }
         }

@@ -689,9 +689,13 @@ class DesktopLibrarySyncClient {
         private fun sameProviderIdentity(
             record: com.vibemusic.desktop.core.DesktopTrackRecord,
             snapshot: DesktopSyncTrackSnapshot
-        ): Boolean =
-            record.provider?.lowercase() == snapshot.provider &&
-                record.providerTrackId == snapshot.providerTrackId
+        ): Boolean {
+            val recKey = com.vibemusic.desktop.core.DesktopLibraryDeduplicator
+                .canonicalProviderKey(record.provider, record.providerTrackId)
+            val snapKey = com.vibemusic.desktop.core.DesktopLibraryDeduplicator
+                .canonicalProviderKey(snapshot.provider, snapshot.providerTrackId)
+            return recKey != null && recKey == snapKey
+        }
 
         private fun mergeRemoteRecord(
             local: com.vibemusic.desktop.core.DesktopTrackRecord,

@@ -177,6 +177,8 @@ fun StatsScreen(c: AppController, pal: VibePalette) {
                                     Text(stat.artist, color = pal.textColor.copy(alpha = 0.58f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 Text("${stat.plays}×", color = pal.textColor.copy(alpha = 0.65f), fontSize = 12.sp)
+                                Spacer(Modifier.width(4.dp))
+                                FavoriteHeartButton(c.isFavorite(stat.sampleRecord), pal, size = 28.dp, iconSize = 16.dp) { c.toggleFavorite(stat.sampleRecord) }
                             }
                         }
                     }

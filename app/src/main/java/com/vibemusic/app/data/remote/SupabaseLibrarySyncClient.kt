@@ -82,6 +82,9 @@ class SupabaseLibrarySyncClient {
                         error = failure.message?.take(500) ?: "Unknown sync error",
                         status = status
                     )
+                    if (status == "blocked") {
+                        continue
+                    }
                     throw failure
                 }
             }

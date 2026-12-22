@@ -182,6 +182,8 @@ private fun CommunityCard(track: CommunityTrack, c: AppController, pal: VibePale
                         fontSize = 11.sp
                     )
                 }
+                FavoriteHeartButton(c.isFavorite(track), pal, size = 32.dp, iconSize = 18.dp) { c.toggleFavoriteCommunity(track) }
+                Spacer(Modifier.width(6.dp))
                 ActionButton("▶ Слушать", pal, primary = true) { c.playCommunity(track) }
                 Spacer(Modifier.width(8.dp))
                 ActionButton("Жалоба", pal) {

@@ -77,14 +77,44 @@ class LibrarySyncInboxApplier(private val db: AppDatabase) {
         val album = payload.optString("album").trim().take(300)
         val artwork = safeHttpsUrl(payload.optString("artwork_url"))
         val duration = payload.optLong("duration_ms", 0L).coerceIn(0L, 86_400_000L)
-        val existing = trackDao.getAllTracksOnce().firstOrNull {
+        val allTracks = trackDao.getAllTracksOnce()
+        val exactMatch = allTracks.firstOrNull {
             LibraryTrackIdentityResolver.fromDownloadedTrack(it) == identity
         }
-        val localTrack = if (existing != null) {
-            val updated = existing.copy(title = title, artist = artist, album = album,
-                artworkUri = artwork ?: existing.artworkUri, durationMs = duration, remoteProvider = identity.provider)
-            if (updated != existing) trackDao.update(updated)
-            updated
+        val fuzzyExisting = if (exactMatch == null) {
+            allTracks.firstOrNull { candidate ->
+                val existingMap = syncDao.getMappingForLocalTrack(userId, candidate.id)
+                val mappingCompatible = existingMap == null ||
+                    (existingMap.provider == identity.provider && existingMap.providerTrackId == identity.providerTrackId)
+                if (!mappingCompatible) {
+                    false
+                } else {
+                    val sameYtVideoId = identity.provider in setOf("youtube", "youtube_music") &&
+                        candidate.source != TrackSource.LOCAL &&
+                        candidate.remoteId == identity.providerTrackId
+                    val sameTitleAndArtist = (candidate.source == TrackSource.DOWNLOADED || candidate.source == TrackSource.LOCAL) &&
+                        candidate.title.trim().equals(title, ignoreCase = true) &&
+                        candidate.artist.trim().equals(artist, ignoreCase = true)
+                    sameYtVideoId || sameTitleAndArtist
+                }
+            }
+        } else null
+        val matchedExisting = exactMatch ?: fuzzyExisting
+        val localTrack = if (matchedExisting != null) {
+            if (matchedExisting.source == TrackSource.LOCAL) {
+                matchedExisting
+            } else if (exactMatch != null) {
+                val updated = matchedExisting.copy(title = title, artist = artist, album = album,
+                    artworkUri = artwork ?: matchedExisting.artworkUri, durationMs = duration, remoteProvider = identity.provider)
+                if (updated != matchedExisting) trackDao.update(updated)
+                updated
+            } else {
+                val updated = matchedExisting.copy(
+                    artworkUri = matchedExisting.artworkUri ?: artwork
+                )
+                if (updated != matchedExisting) trackDao.update(updated)
+                updated
+            }
         } else {
             val placeholder = TrackEntity(title = title, artist = artist, album = album, durationMs = duration,
                 uri = "vibemusic-sync://" + identity.provider + "/" + identity.providerTrackId,

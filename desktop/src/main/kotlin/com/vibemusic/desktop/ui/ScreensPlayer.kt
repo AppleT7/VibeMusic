@@ -214,7 +214,7 @@ fun PlayerScreen(c: AppController, pal: VibePalette) {
 
     val duration = state.durationMs.coerceAtLeast(0L)
     val playScale = pal.buttonScale.coerceIn(0.75f, 1.35f)
-    val isFav = currentItem != null && c.isFavorite(currentItem.id)
+    val isFav = currentItem != null && c.isFavorite(currentItem)
     val isVinyl = pal.playerLayout == PlayerLayoutStyle.VINYL
     val isMinimal = pal.playerLayout == PlayerLayoutStyle.MINIMAL
     val isFullscreen = pal.playerLayout == PlayerLayoutStyle.FULLSCREEN
@@ -539,6 +539,7 @@ fun PlayerScreen(c: AppController, pal: VibePalette) {
                                     Text(item.title, color = if (isCurrent) pal.accentColor else pal.textColor, fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(item.artist, color = pal.textColor.copy(alpha = 0.58f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
+                                FavoriteHeartButton(c.isFavorite(item), pal, size = 28.dp, iconSize = 15.dp) { c.toggleFavorite(item) }
                                 if (idx > 0) TextButtonLite("↑", pal) { c.moveQueueItem(idx, idx - 1) }
                                 if (idx < c.queue.lastIndex) TextButtonLite("↓", pal) { c.moveQueueItem(idx, idx + 1) }
                                 if (!isCurrent) TextButtonLite("✕", pal) { c.removeQueueItem(idx) }
