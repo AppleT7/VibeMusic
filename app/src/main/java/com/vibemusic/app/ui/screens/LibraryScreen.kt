@@ -149,6 +149,7 @@ fun LibraryScreen(
     onBlockArtist: (String) -> Unit = {},
     canSyncLibrary: Boolean = false,
     isLibrarySyncing: Boolean = false,
+    librarySyncStatus: String? = null,
     onSyncLibrary: () -> Unit = {},
     stylePreset: AppStylePreset = AppStylePreset.VIBEMUSIC
 ) {
@@ -344,6 +345,15 @@ fun LibraryScreen(
                             style = MaterialTheme.typography.labelMedium,
                             color = secondaryText
                         )
+                        if (isLibrarySyncing) {
+                            Text(
+                                librarySyncStatus ?: "Синхронизация…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         if (screenStyle.waveAccent) {
                             PresetWaveAccent(accent, Modifier.padding(top = 4.dp))
                         }

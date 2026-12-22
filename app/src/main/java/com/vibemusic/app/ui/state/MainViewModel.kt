@@ -390,6 +390,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isLibrarySyncing = MutableStateFlow(false)
     val isLibrarySyncing: StateFlow<Boolean> = _isLibrarySyncing.asStateFlow()
+    private val _librarySyncStatus = MutableStateFlow<String?>(null)
+    val librarySyncStatus: StateFlow<String?> = _librarySyncStatus.asStateFlow()
     private var autoSyncJob: Job? = null
     @Volatile
     private var notifyWhenSyncCompletes = false
@@ -2381,6 +2383,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _messages.tryEmit("Синхронизирую медиатеку…")
             }
             _isLibrarySyncing.value = true
+            _librarySyncStatus.value = "Подготовка синхронизации…"
+            socialRepository.setSyncProgressListener { _librarySyncStatus.value = it }
             try {
                 socialRepository.syncLibraryOnce()
                     .onSuccess { summary ->
@@ -2415,6 +2419,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } finally {
+                socialRepository.setSyncProgressListener(null)
+                _librarySyncStatus.value = null
                 notifyWhenSyncCompletes = false
                 _isLibrarySyncing.value = false
             }

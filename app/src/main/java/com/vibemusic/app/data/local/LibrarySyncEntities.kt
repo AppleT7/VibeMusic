@@ -134,6 +134,9 @@ interface LibrarySyncDao {
     @Query("SELECT COUNT(*) FROM library_sync_outbox WHERE userId = :userId AND status = 'pending'")
     fun observePendingCount(userId: String): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM library_sync_outbox WHERE userId = :userId AND status = 'pending'")
+    suspend fun getPendingCount(userId: String): Int
+
     @Query("UPDATE library_sync_outbox SET attemptCount = attemptCount + 1, lastError = :error, status = :status WHERE userId = :userId AND operationId = :operationId")
     suspend fun recordAttempt(userId: String, operationId: String, error: String?, status: String): Int
 

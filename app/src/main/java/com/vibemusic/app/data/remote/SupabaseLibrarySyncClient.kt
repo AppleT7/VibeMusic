@@ -48,7 +48,8 @@ class SupabaseLibrarySyncClient {
         accessToken: String,
         userId: String,
         dao: LibrarySyncDao,
-        limit: Int = 50
+        limit: Int = 50,
+        onProgress: ((done: Int, total: Int) -> Unit)? = null
     ): Result<Int> = withContext(Dispatchers.IO) {
         try {
             val base = baseUrl.trim().trimEnd('/')
@@ -60,6 +61,7 @@ class SupabaseLibrarySyncClient {
             require(token.isNotBlank()) { "A signed-in access token is required" }
             require(isUuid(accountId)) { "The authenticated account ID is invalid" }
 
+            val totalPending = dao.getPendingCount(accountId)
             val pending = dao.getPending(accountId, limit.coerceIn(1, 200))
             var acknowledged = 0
 
@@ -70,6 +72,7 @@ class SupabaseLibrarySyncClient {
                     val removed = dao.acknowledge(accountId, operation.operationId)
                     check(removed == 1) { "Outbox acknowledgement was not persisted" }
                     acknowledged++
+                    onProgress?.invoke(acknowledged, totalPending.coerceAtLeast(acknowledged))
                 } catch (failure: Throwable) {
                     if (failure is CancellationException) throw failure
                     val status = librarySyncFailureStatus(
@@ -194,7 +197,7 @@ class SupabaseLibrarySyncClient {
                     "Unsupported provider identity"
                 }
                 val providerTrackId = requiredText(payload, "provider_track_id")
-                val row = ensureTrack(base, anonKey, token, userId, provider, providerTrackId, payload)
+                val row = ensureTrack(base, anonKey, token, userId, dao, provider, providerTrackId, payload)
                 saveMapping(dao, userId, provider, providerTrackId, row)
             }
             "favorite" -> {
@@ -252,52 +255,81 @@ class SupabaseLibrarySyncClient {
         anonKey: String,
         token: String,
         userId: String,
+        dao: LibrarySyncDao,
         provider: String,
         providerTrackId: String,
         payload: JSONObject
     ): JSONObject {
-        val existing = getOne(
-            base, anonKey, token, "user_library_tracks",
-            "select=id,server_revision,deleted_at&user_id=eq.${enc(userId)}" +
-                "&provider=eq.${enc(provider)}&provider_track_id=eq.${enc(providerTrackId)}"
-        )
-        if (existing != null) {
-            check(existing.isNull("deleted_at")) {
-                "Track was deleted in the cloud library; stale upload was blocked"
+        val title = requiredText(payload, "title")
+        val artist = requiredText(payload, "artist")
+        val album = payload.optString("album", "")
+        val artworkUrl = payload.optString("artwork_url", "")
+        val durationMs = payload.optLong("duration_ms", 0L).coerceIn(0L, 86_400_000L)
+        val body = JSONObject()
+            .put("title", title)
+            .put("artist", artist)
+            .put("album", album)
+            .put("artwork_url", artworkUrl)
+            .put("duration_ms", durationMs)
+
+        val selectCols = "select=id,server_revision,deleted_at,title,artist,album,artwork_url,duration_ms"
+        val mapping = dao.getMapping(userId, provider, providerTrackId)
+
+        // For brand-new unmapped tracks try POST directly (1 HTTP roundtrip instead of 2).
+        if (mapping == null) {
+            val insertBody = JSONObject(body.toString())
+                .put("provider", provider)
+                .put("provider_track_id", providerTrackId)
+            val response = request(base, anonKey, token, "POST", "$base/rest/v1/user_library_tracks", insertBody)
+            if (response.code in 200..299) {
+                return firstObject(response.body) ?: error("Supabase did not return the created track")
             }
-            val id = existing.getString("id")
-            val body = JSONObject()
-                .put("title", requiredText(payload, "title"))
-                .put("artist", requiredText(payload, "artist"))
-                .put("album", payload.optString("album", ""))
-                .put("artwork_url", payload.optString("artwork_url", ""))
-                .put("duration_ms", payload.optLong("duration_ms", 0L).coerceIn(0L, 86_400_000L))
-            patch(base, anonKey, token, "user_library_tracks",
-                "user_id=eq.${enc(userId)}&id=eq.${enc(id)}", body)
-            return getOne(base, anonKey, token, "user_library_tracks",
-                "select=id,server_revision,deleted_at&user_id=eq.${enc(userId)}&id=eq.${enc(id)}")
-                ?: error("Track disappeared after update")
+            if (response.code != 409) {
+                throw failure(response)
+            }
         }
 
-        val body = JSONObject()
-            .put("provider", provider)
-            .put("provider_track_id", providerTrackId)
-            .put("title", requiredText(payload, "title"))
-            .put("artist", requiredText(payload, "artist"))
-            .put("album", payload.optString("album", ""))
-            .put("artwork_url", payload.optString("artwork_url", ""))
-            .put("duration_ms", payload.optLong("duration_ms", 0L).coerceIn(0L, 86_400_000L))
-        val response = request(base, anonKey, token, "POST", "$base/rest/v1/user_library_tracks", body)
-        if (response.code in 200..299) {
-            return firstObject(response.body) ?: error("Supabase did not return the created track")
+        val existing = getOne(
+            base, anonKey, token, "user_library_tracks",
+            "$selectCols&user_id=eq.${enc(userId)}" +
+                "&provider=eq.${enc(provider)}&provider_track_id=eq.${enc(providerTrackId)}"
+        ) ?: run {
+            val insertBody = JSONObject(body.toString())
+                .put("provider", provider)
+                .put("provider_track_id", providerTrackId)
+            val response = request(base, anonKey, token, "POST", "$base/rest/v1/user_library_tracks", insertBody)
+            if (response.code in 200..299) {
+                return firstObject(response.body) ?: error("Supabase did not return the created track")
+            }
+            throw failure(response)
         }
-        if (response.code == 409) {
-            val raced = getOne(base, anonKey, token, "user_library_tracks",
-                "select=id,server_revision,deleted_at&user_id=eq.${enc(userId)}" +
-                    "&provider=eq.${enc(provider)}&provider_track_id=eq.${enc(providerTrackId)}")
-            if (raced != null) return raced
+
+        check(existing.isNull("deleted_at")) {
+            "Track was deleted in the cloud library; stale upload was blocked"
         }
-        throw failure(response)
+
+        val unchanged = existing.optString("title") == title &&
+            existing.optString("artist") == artist &&
+            existing.optString("album") == album &&
+            existing.optString("artwork_url") == artworkUrl &&
+            existing.optLong("duration_ms", -1L) == durationMs
+        if (unchanged) {
+            return existing
+        }
+
+        val id = existing.getString("id")
+        val patchResp = request(
+            base, anonKey, token, "PATCH",
+            "$base/rest/v1/user_library_tracks?user_id=eq.${enc(userId)}&id=eq.${enc(id)}",
+            body
+        )
+        if (patchResp.code !in 200..299) throw failure(patchResp)
+        return firstObject(patchResp.body)
+            ?: getOne(
+                base, anonKey, token, "user_library_tracks",
+                "select=id,server_revision,deleted_at&user_id=eq.${enc(userId)}&id=eq.${enc(id)}"
+            )
+            ?: error("Track disappeared after update")
     }
 
     private suspend fun findTrack(
@@ -310,12 +342,10 @@ class SupabaseLibrarySyncClient {
         providerTrackId: String
     ): JSONObject? {
         val mapping = dao.getMapping(userId, provider, providerTrackId)
-        if (mapping != null) {
-            val mapped = getOne(
-                base, anonKey, token, "user_library_tracks",
-                "select=id,server_revision,deleted_at&user_id=eq.${enc(userId)}&id=eq.${enc(mapping.cloudTrackId)}"
-            )
-            if (mapped != null) return mapped
+        if (mapping != null && isUuid(mapping.cloudTrackId)) {
+            return JSONObject()
+                .put("id", mapping.cloudTrackId)
+                .put("server_revision", mapping.serverRevision)
         }
         val row = getOne(
             base, anonKey, token, "user_library_tracks",
@@ -378,8 +408,8 @@ class SupabaseLibrarySyncClient {
         require(operation == "upsert" || operation == "delete") { "Unsupported favorite operation" }
         val trackId = track.getString("id")
         val query = "select=track_id,deleted_at&user_id=eq.${enc(userId)}&track_id=eq.${enc(trackId)}"
-        val existing = getOne(base, anonKey, token, "user_library_favorites", query)
         if (operation == "delete") {
+            val existing = getOne(base, anonKey, token, "user_library_favorites", query)
             if (existing != null && existing.isNull("deleted_at")) {
                 patch(base, anonKey, token, "user_library_favorites",
                     "user_id=eq.${enc(userId)}&track_id=eq.${enc(trackId)}",
@@ -387,12 +417,13 @@ class SupabaseLibrarySyncClient {
             }
             return
         }
-        if (existing == null) {
-            val response = request(base, anonKey, token, "POST",
-                "$base/rest/v1/user_library_favorites", JSONObject().put("track_id", trackId))
-            if (response.code in 200..299) return
-            if (response.code != 409) throw failure(response)
-        }
+        // Optimistic POST: 1 HTTP roundtrip for new favorites.
+        val response = request(base, anonKey, token, "POST",
+            "$base/rest/v1/user_library_favorites", JSONObject().put("track_id", trackId))
+        if (response.code in 200..299) return
+        if (response.code != 409) throw failure(response)
+        val existing = getOne(base, anonKey, token, "user_library_favorites", query)
+        if (existing != null && existing.isNull("deleted_at")) return
         patch(base, anonKey, token, "user_library_favorites",
             "user_id=eq.${enc(userId)}&track_id=eq.${enc(trackId)}",
             JSONObject().put("deleted_at", JSONObject.NULL))
@@ -468,40 +499,31 @@ class SupabaseLibrarySyncClient {
     ) {
         require(operation == "upsert" || operation == "delete") { "Unsupported playlist item operation" }
         val query = "select=id,playlist_id,track_id,position,deleted_at&user_id=eq.${enc(userId)}&id=eq.${enc(itemId)}"
-        val existing = getOne(base, anonKey, token, "user_library_playlist_items", query)
-        if (existing == null) {
-            if (operation == "delete") return
+        if (operation == "upsert") {
+            check(trackId != null) { "A provider-resolved track is required for playlist items" }
             val response = request(base, anonKey, token, "POST",
                 "$base/rest/v1/user_library_playlist_items",
                 JSONObject().put("id", itemId).put("playlist_id", playlistId)
                     .put("track_id", trackId).put("position", position))
             if (response.code in 200..299) return
-            if (response.code == 409) {
-                val raced = getOne(base, anonKey, token, "user_library_playlist_items", query) ?: throw failure(response)
-                check(raced.isNull("deleted_at")) { "Playlist item was deleted remotely; stale upload was blocked" }
-                check(raced.optString("playlist_id") == playlistId && raced.optString("track_id") == trackId) {
-                    "Playlist item ID collision; remote row was preserved"
-                }
-                check(raced.optLong("position") == position) { "Playlist order conflict; remote order was preserved" }
-                return
+            if (response.code != 409) throw failure(response)
+            val raced = getOne(base, anonKey, token, "user_library_playlist_items", query) ?: throw failure(response)
+            check(raced.isNull("deleted_at")) { "Playlist item was deleted remotely; stale upload was blocked" }
+            check(raced.optString("playlist_id") == playlistId && raced.optString("track_id") == trackId) {
+                "Playlist item ID collision; remote row was preserved"
             }
-            throw failure(response)
+            check(raced.optLong("position") == position) { "Playlist order conflict; remote order was preserved" }
+            return
         }
-
+        val existing = getOne(base, anonKey, token, "user_library_playlist_items", query) ?: return
         check(existing.optString("playlist_id") == playlistId &&
             (trackId == null || existing.optString("track_id") == trackId)
         ) { "Playlist item identity conflict; remote row was preserved" }
-        if (operation == "delete") {
-            if (existing.isNull("deleted_at")) {
-                patch(base, anonKey, token, "user_library_playlist_items",
-                    "user_id=eq.${enc(userId)}&id=eq.${enc(itemId)}",
-                    JSONObject().put("deleted_at", Instant.now().toString()))
-            }
-            return
+        if (existing.isNull("deleted_at")) {
+            patch(base, anonKey, token, "user_library_playlist_items",
+                "user_id=eq.${enc(userId)}&id=eq.${enc(itemId)}",
+                JSONObject().put("deleted_at", Instant.now().toString()))
         }
-        check(existing.isNull("deleted_at")) { "Playlist item was deleted remotely; stale upload was blocked" }
-        check(trackId != null) { "A provider-resolved track is required for playlist items" }
-        check(existing.optLong("position") == position) { "Playlist order conflict; remote order was preserved" }
     }
 
     private fun syncHistory(

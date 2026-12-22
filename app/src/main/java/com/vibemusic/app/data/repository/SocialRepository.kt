@@ -62,6 +62,16 @@ class SocialRepository(private val appContext: Context) {
     private val tokenRefreshMutex = Mutex()
     private val preparedInActiveSync = AtomicBoolean(false)
     private val forceRetryMissesNextSync = AtomicBoolean(false)
+    @Volatile
+    private var syncProgressListener: ((String?) -> Unit)? = null
+    @Volatile
+    private var syncPushedBase: Int = 0
+    @Volatile
+    private var syncPushTotal: Int = 0
+
+    fun setSyncProgressListener(listener: ((String?) -> Unit)?) {
+        syncProgressListener = listener
+    }
 
     fun requestFreshCatalogRetry() {
         forceRetryMissesNextSync.set(true)
@@ -115,7 +125,12 @@ class SocialRepository(private val appContext: Context) {
             libraryOutboxProducer.bootstrapExistingLibrary(account.userId)
             if (preparedInActiveSync.compareAndSet(false, true)) {
                 val forceRetry = forceRetryMissesNextSync.getAndSet(false)
-                libraryIdentityBackfill.prepareAndReconcile(account.userId, forceRetryMisses = forceRetry)
+                libraryIdentityBackfill.prepareAndReconcile(
+                    userId = account.userId,
+                    forceRetryMisses = forceRetry,
+                    onProgress = { msg -> syncProgressListener?.invoke(msg) }
+                )
+                syncPushTotal = db.librarySyncDao().getPendingCount(account.userId)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -127,13 +142,20 @@ class SocialRepository(private val appContext: Context) {
             if (!current.isCloudAccount || current.userId != account.userId) {
                 Result.failure(IllegalStateException("Account changed while preparing library sync; retry from the active account"))
             } else {
+                val base = syncPushTotal
+                val offset = syncPushedBase
                 librarySyncClient.pushPending(
                     baseUrl = account.supabaseUrl,
                     anonKey = account.supabaseAnonKey,
                     accessToken = token,
                     userId = account.userId,
                     dao = db.librarySyncDao(),
-                    limit = limit
+                    limit = limit,
+                    onProgress = { done, batchTotal ->
+                        val effectiveTotal = maxOf(base, offset + batchTotal)
+                        syncPushTotal = effectiveTotal
+                        syncProgressListener?.invoke("Отправка ${offset + done} / $effectiveTotal…")
+                    }
                 )
             }
         }
@@ -166,6 +188,9 @@ class SocialRepository(private val appContext: Context) {
 
         return try {
             preparedInActiveSync.set(false)
+            syncPushedBase = 0
+            syncPushTotal = 0
+            syncProgressListener?.invoke("Подготовка синхронизации…")
             var pushed = 0
             var pushBatches = 0
             val safePushSize = pushBatchSize.coerceIn(1, 200)
@@ -173,6 +198,7 @@ class SocialRepository(private val appContext: Context) {
                 verifyAccount()
                 val count = flushLibraryOutbox(safePushSize, userId).getOrThrow()
                 pushed += count
+                syncPushedBase = pushed
                 pushBatches++
                 if (count < safePushSize) break
             }
@@ -181,6 +207,7 @@ class SocialRepository(private val appContext: Context) {
             val pushQueueRemaining = syncDao.getPending(userId, 1).isNotEmpty()
             val blockedOperations = syncDao.getBlockedCount(userId)
 
+            syncProgressListener?.invoke("Получение изменений…")
             var staged = 0
             var applied = 0
             var pullPages = 0
@@ -233,6 +260,9 @@ class SocialRepository(private val appContext: Context) {
             Result.failure(failure)
         } finally {
             preparedInActiveSync.set(false)
+            syncPushedBase = 0
+            syncPushTotal = 0
+            syncProgressListener?.invoke(null)
         }
     }
 

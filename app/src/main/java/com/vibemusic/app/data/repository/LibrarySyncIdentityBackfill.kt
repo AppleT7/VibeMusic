@@ -214,7 +214,8 @@ class LibrarySyncIdentityBackfill(
 
     suspend fun prepareAndReconcile(
         userId: String,
-        forceRetryMisses: Boolean = false
+        forceRetryMisses: Boolean = false,
+        onProgress: ((String) -> Unit)? = null
     ): Int = withContext(Dispatchers.IO) {
         val accountId = userId.trim().takeIf { it.isNotBlank() } ?: return@withContext 0
         val trackDao = db.trackDao()
@@ -277,8 +278,11 @@ class LibrarySyncIdentityBackfill(
         val newlyFoundCount = AtomicInteger(0)
         val notFoundCount = AtomicInteger(0)
         val transientErrCount = AtomicInteger(0)
+        val completedLookups = AtomicInteger(0)
 
         if (needLookup.isNotEmpty()) {
+            val totalLookup = needLookup.size
+            onProgress?.invoke("Поиск треков 0 / $totalLookup…")
             val semaphore = Semaphore(4)
             val lookups = coroutineScope {
                 needLookup.map { track ->
@@ -306,6 +310,9 @@ class LibrarySyncIdentityBackfill(
                             } catch (_: Throwable) {
                                 transientErrCount.incrementAndGet()
                                 null
+                            } finally {
+                                val done = completedLookups.incrementAndGet()
+                                onProgress?.invoke("Поиск треков $done / $totalLookup…")
                             }
                         }
                     }
@@ -424,17 +431,19 @@ class LibrarySyncIdentityBackfill(
                     val track = tracksById[ref.trackId] ?: continue
                     val snapshot = buildSnapshot(track) ?: continue
                     val mapping = syncDao.getMapping(accountId, snapshot.provider, snapshot.providerTrackId)
-                    enqueueDedup(
-                        LibrarySyncOutboxEntity(
-                            userId = accountId,
-                            entityType = "track",
-                            entityId = snapshot.entityKey,
-                            operation = "upsert",
-                            payloadJson = trackPayload(snapshot).toString(),
-                            createdAt = ts,
-                            baseServerRevision = mapping?.serverRevision
+                    if (mapping == null) {
+                        enqueueDedup(
+                            LibrarySyncOutboxEntity(
+                                userId = accountId,
+                                entityType = "track",
+                                entityId = snapshot.entityKey,
+                                operation = "upsert",
+                                payloadJson = trackPayload(snapshot).toString(),
+                                createdAt = ts,
+                                baseServerRevision = null
+                            )
                         )
-                    )
+                    }
                     enqueueDedup(
                         LibrarySyncOutboxEntity(
                             userId = accountId,
