@@ -43,11 +43,12 @@ struct RootView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            TabView {
+            TabView(selection: $store.selectedTab) {
                 MiniInset(showPlayer: $showPlayer) {
                     HomeView(showPlayer: $showPlayer)
                 }
                 .tabItem { Label("Главная", systemImage: "house.fill") }
+                .tag(0)
 
                 NavigationStack {
                     MiniInset(showPlayer: $showPlayer) {
@@ -55,6 +56,7 @@ struct RootView: View {
                     }
                 }
                 .tabItem { Label("Чарты", systemImage: "chart.bar.fill") }
+                .tag(1)
 
                 NavigationStack {
                     MiniInset(showPlayer: $showPlayer) {
@@ -62,6 +64,7 @@ struct RootView: View {
                     }
                 }
                 .tabItem { Label("Поиск", systemImage: "magnifyingglass") }
+                .tag(2)
 
                 NavigationStack {
                     MiniInset(showPlayer: $showPlayer) {
@@ -69,6 +72,7 @@ struct RootView: View {
                     }
                 }
                 .tabItem { Label("Друзья", systemImage: "person.2.fill") }
+                .tag(3)
 
                 NavigationStack {
                     MiniInset(showPlayer: $showPlayer) {
@@ -76,6 +80,7 @@ struct RootView: View {
                     }
                 }
                 .tabItem { Label("Ещё", systemImage: "square.grid.2x2.fill") }
+                .tag(4)
             }
             .tint(store.theme.accentColor)
 

@@ -340,7 +340,7 @@ struct ArtistLinksRow: View {
                 ForEach(Array(parts.enumerated()), id: \.offset) { idx, name in
                     Button {
                         store.searchQuery = name
-                        store.selectedTab = .search
+                        store.selectedTab = 2
                         Task { await store.runSearch() }
                     } label: {
                         Text(name)

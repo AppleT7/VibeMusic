@@ -321,6 +321,7 @@ final class AppStore: ObservableObject {
     @Published var chartsError: String = ""
 
     // Search
+    @Published var selectedTab: Int = 0
     @Published var searchQuery: String = ""
     @Published var searchProvider: String = "all"
     @Published var searchSourceNotice: String = ""
