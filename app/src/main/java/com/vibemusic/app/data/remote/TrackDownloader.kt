@@ -72,14 +72,13 @@ class TrackDownloader(
             ).apply { mkdirs() }
             val coversDir = File(context.filesDir, "covers").apply { mkdirs() }
 
-            val safeName = "${track.artist} - ${track.title}"
-                .replace(Regex("[\\\\/:*?\"<>|]"), "_")
-                .take(80)
-                .trim()
-                .ifEmpty { track.videoId }
+            val safeName = StreamDownloadPolicy.cleanTrackBaseName(
+                artist = track.artist,
+                title = track.title,
+                fallbackId = track.videoId
+            )
 
             val targetExt = if (audioFormat == "mp3") "mp3" else "m4a"
-            val expectedFile = File(musicDir, "${safeName}_${track.videoId}.$targetExt")
 
             var downloadedFile: File? = null
 
@@ -101,7 +100,7 @@ class TrackDownloader(
                 if (!directScUrl.isNullOrBlank()) {
                     val isHls = directScUrl.contains(".m3u8") || directScUrl.contains("/playlist")
                     val ext = if (directScUrl.contains("aac") || isHls) "m4a" else "mp3"
-                    val scFile = File(musicDir, "${safeName}_${track.videoId}.$ext")
+                    val scFile = StreamDownloadPolicy.uniqueCleanFile(musicDir, safeName, ext)
                     runCatching {
                         if (isHls) {
                             downloadHlsToFile(directScUrl, scFile, onProgress)
@@ -117,7 +116,7 @@ class TrackDownloader(
 
             // 2. Fast direct YouTube Innertube stream (IOS_PRODUCER -> direct m4a, no Python/yt-dlp boot!)
             if (downloadedFile == null && !track.videoId.startsWith("sc_")) {
-                val fallbackFile = File(musicDir, "${safeName}_${track.videoId}.m4a")
+                val fallbackFile = StreamDownloadPolicy.uniqueCleanFile(musicDir, safeName, "m4a")
                 val attemptedStreamUrls = mutableSetOf<String>()
 
                 suspend fun tryDirectStreams(streams: List<ResolvedVideoStream>) {
@@ -171,7 +170,7 @@ class TrackDownloader(
                     if (!scUrl.isNullOrBlank()) {
                         val isHls = scUrl.contains(".m3u8") || scUrl.contains("/playlist")
                         val ext = if (scUrl.contains("aac") || isHls) "m4a" else "mp3"
-                        val scFile = File(musicDir, "${safeName}_${track.videoId}.$ext")
+                        val scFile = StreamDownloadPolicy.uniqueCleanFile(musicDir, safeName, ext)
                         runCatching {
                             if (isHls) downloadHlsToFile(scUrl, scFile, onProgress)
                             else downloadStreamDirect(scUrl, scFile, StreamHttpConfig.USER_AGENT, onProgress)
@@ -197,7 +196,6 @@ class TrackDownloader(
                     videoId = track.videoId,
                     musicDir = musicDir,
                     targetExt = targetExt,
-                    expectedFile = expectedFile,
                     onProgress = onProgress
                 )
             }
@@ -452,16 +450,15 @@ class TrackDownloader(
         videoId: String,
         musicDir: File,
         targetExt: String,
-        expectedFile: File,
         onProgress: (Float) -> Unit
     ): File? {
         val first = runCatching {
-            runYtDlpDownloadAttempt(ytdlSource, safeName, videoId, musicDir, targetExt, expectedFile, onProgress)
+            runYtDlpDownloadAttempt(ytdlSource, safeName, videoId, musicDir, targetExt, onProgress)
         }.getOrNull()
         if (first != null) return first
         if (ensureYtDlpUpdated()) {
             return runCatching {
-                runYtDlpDownloadAttempt(ytdlSource, safeName, videoId, musicDir, targetExt, expectedFile, onProgress)
+                runYtDlpDownloadAttempt(ytdlSource, safeName, videoId, musicDir, targetExt, onProgress)
             }.getOrNull()
         }
         return null
@@ -473,35 +470,74 @@ class TrackDownloader(
         videoId: String,
         musicDir: File,
         targetExt: String,
-        expectedFile: File,
         onProgress: (Float) -> Unit
     ): File? {
         ensureInitialized()
-        val outputTemplate = File(musicDir, "${safeName}_${videoId}.%(ext)s").absolutePath
-        val request = YoutubeDLRequest(ytdlSource).apply {
-            addOption("--no-playlist")
-            addOption("--extractor-args", "youtube:player_client=ios_producer,android_vr,tv_embedded,ios,web")
-            addOption("-f", "bestaudio[ext=m4a]/bestaudio")
-            addOption("-x")
-            addOption("--audio-format", targetExt)
-            addOption("--audio-quality", "0")
-            addOption("--embed-thumbnail")
-            addOption("--add-metadata")
-            addOption("--socket-timeout", "15")
-            addOption("--retries", "2")
-            addOption("--extractor-retries", "1")
-            addOption("-o", outputTemplate)
-        }
-        YoutubeDL.getInstance().execute(request, "dl_${videoId}") { progress, _, _ ->
-            if (progress >= 0f) {
-                onProgress((progress / 100f).coerceIn(0f, 1f))
-            }
-        }
-        if (expectedFile.exists() && expectedFile.length() > 0) return expectedFile
+        val tmpToken = ".vm_dl_${videoId}_${System.nanoTime()}"
+        val outputTemplate = File(musicDir, "$tmpToken.%(ext)s").absolutePath
         val audioExtensions = setOf("mp3", "m4a", "opus", "webm", "ogg", "oga", "flac", "wav", "aac")
-        return musicDir.listFiles()?.firstOrNull {
-            it.isFile && it.length() > 0 && it.name.contains(videoId) &&
-                it.extension.lowercase() in audioExtensions
+        val clientConfigs = listOf(
+            "youtube:player_client=ios_producer,android_vr,tv_embedded",
+            "youtube:player_client=tv,ios,mweb"
+        )
+        try {
+            var produced: File? = null
+            var lastError: Throwable? = null
+            for (playerClient in clientConfigs) {
+                musicDir.listFiles { f -> f.isFile && f.name.startsWith("$tmpToken.") }
+                    ?.forEach { runCatching { it.delete() } }
+                val request = YoutubeDLRequest(ytdlSource).apply {
+                    addOption("--no-playlist")
+                    addOption("--extractor-args", playerClient)
+                    addOption("-f", "bestaudio[ext=m4a]/bestaudio")
+                    addOption("-x")
+                    addOption("--audio-format", targetExt)
+                    addOption("--audio-quality", "0")
+                    addOption("--embed-thumbnail")
+                    addOption("--add-metadata")
+                    addOption("--socket-timeout", "15")
+                    addOption("--retries", "2")
+                    addOption("--extractor-retries", "1")
+                    addOption("-o", outputTemplate)
+                }
+                val attempt = runCatching {
+                    YoutubeDL.getInstance().execute(request, "dl_${videoId}") { progress, _, _ ->
+                        if (progress >= 0f) {
+                            onProgress((progress / 100f).coerceIn(0f, 1f))
+                        }
+                    }
+                    musicDir.listFiles()?.firstOrNull {
+                        it.isFile && it.length() > 0L && it.name.startsWith("$tmpToken.") &&
+                            it.extension.lowercase() in audioExtensions
+                    }
+                }
+                if (attempt.isSuccess) {
+                    val file = attempt.getOrNull()
+                    if (file != null) {
+                        produced = file
+                        break
+                    }
+                } else {
+                    lastError = attempt.exceptionOrNull()
+                }
+            }
+            val tempAudio = produced ?: run {
+                if (lastError != null) throw lastError
+                return null
+            }
+            val finalFile = StreamDownloadPolicy.uniqueCleanFile(
+                dir = musicDir,
+                baseName = safeName,
+                ext = tempAudio.extension.ifBlank { targetExt }
+            )
+            if (!tempAudio.renameTo(finalFile)) {
+                tempAudio.copyTo(finalFile, overwrite = true)
+                runCatching { tempAudio.delete() }
+            }
+            return finalFile
+        } finally {
+            musicDir.listFiles { f -> f.isFile && f.name.startsWith("$tmpToken.") }
+                ?.forEach { runCatching { it.delete() } }
         }
     }
 
@@ -518,7 +554,7 @@ class TrackDownloader(
         ensureInitialized()
         val request = YoutubeDLRequest(targetUrl).apply {
             addOption("-f", "bestaudio[ext=m4a]/bestaudio")
-            addOption("--extractor-args", "youtube:player_client=ios_producer,android_vr,tv_embedded,ios,web")
+            addOption("--extractor-args", "youtube:player_client=ios_producer,android_vr,tv_embedded,tv,ios")
             addOption("--no-playlist")
             addOption("--socket-timeout", "15")
             addOption("--retries", "2")

@@ -2,6 +2,7 @@ package com.vibemusic.desktop.core
 
 import com.vibemusic.desktop.audio.AmbientSound
 import com.vibemusic.desktop.audio.DesktopAmbientMixer
+import com.vibemusic.desktop.net.YtDlpService
 
 private fun assertTrue(cond: Boolean, msg: String) {
     if (!cond) error("ASSERTION FAILED: $msg")
@@ -179,6 +180,56 @@ fun main() {
     )
     assertTrue(rainL.any { it != 0f } && rainR.any { it != 0f }, "non-silent synthesized audio")
     assertTrue(rainL.all { it in -1f..1f } && rainR.all { it in -1f..1f }, "clamped within [-1, 1]")
+
+    // 5. Clean download filenames, URL guards & yt-dlp friendly error messages
+    assertEquals(
+        "5opka - Косарь",
+        YtDlpService.cleanDownloadBaseName("5opka - Косарь [hbf1NKnQQlc]"),
+        "strips YouTube bracket ID"
+    )
+    assertEquals(
+        "5opka - Косарь",
+        YtDlpService.cleanDownloadBaseName("5opka - Косарь [1738444890]"),
+        "strips numeric SoundCloud bracket ID"
+    )
+    assertEquals(
+        "Artist Title",
+        YtDlpService.cleanDownloadBaseName("Artist: / Title?*..."),
+        "strips forbidden filename chars and trailing dots"
+    )
+    assertEquals(
+        "https://www.youtube.com/watch?v=hbf1NKnQQlc",
+        YtDlpService.normalizeYouTubeUrl("https://music.youtube.com/watch?v=hbf1NKnQQlc"),
+        "normalizes music.youtube.com"
+    )
+    assertTrue(YtDlpService.isSupportedDirectYtDlpUrl("https://www.youtube.com/watch?v=hbf1NKnQQlc"), "supports youtube")
+    assertTrue(YtDlpService.isSupportedDirectYtDlpUrl("https://music.youtube.com/watch?v=hbf1NKnQQlc"), "supports yt music")
+    assertTrue(YtDlpService.isSupportedDirectYtDlpUrl("https://soundcloud.com/5opka-sc/kosar"), "supports soundcloud")
+    assertTrue(!YtDlpService.isSupportedDirectYtDlpUrl("https://music.apple.com/us/album/kosar/123?i=456"), "rejects apple music")
+    assertEquals("hbf1NKnQQlc", YtDlpService.extractYouTubeVideoId("https://www.youtube.com/watch?v=hbf1NKnQQlc"), "extracts v param")
+    assertEquals("hbf1NKnQQlc", YtDlpService.extractYouTubeVideoId("https://youtu.be/hbf1NKnQQlc?si=abc"), "extracts youtu.be id")
+
+    assertTrue(YtDlpService.isAuthOrCookieError("ERROR: [youtube] Use --cookies-from-browser or --cookies"), "detects cookies error")
+    val friendly = YtDlpService.friendlyErrorMessage("ERROR: Sign in to confirm you're not a bot. Use --cookies-from-browser firefox")
+    assertTrue(!friendly.contains("--cookies"), "friendly error never leaks cookies flag")
+    assertTrue(friendly.contains("YouTube временно ограничил"), "friendly Russian message")
+
+    assertEquals("5opka - Косарь", LibraryScanner.cleanFallbackFileName("5opka - Косарь [1738444890]"), "cleans legacy bracket digits")
+    assertEquals("5opka - Алмазы", LibraryScanner.cleanFallbackFileName("5opka - Алмазы [gDGF0SE0aVk]"), "cleans legacy bracket yt id")
+    assertEquals("5opka - Алмазы", LibraryScanner.cleanFallbackFileName("5opka - Алмазы_gDGF0SE0aVk"), "cleans legacy underscore yt id")
+    assertEquals("5opka - Косарь", LibraryScanner.cleanFallbackFileName("5opka - Косарь_sc_1738444890"), "cleans legacy sc id")
+    assertEquals("5opka - Косарь", LibraryScanner.cleanFallbackFileName("5opka - Косарь_itunes_1600459512"), "cleans legacy itunes id")
+
+    val dlDir = java.nio.file.Files.createTempDirectory("vm-dl-name-test").toFile()
+    try {
+        val f1 = YtDlpService.resolveUniqueTargetFile(dlDir, "5opka - Косарь", "m4a")
+        assertEquals("5opka - Косарь.m4a", f1.name, "clean primary name")
+        f1.writeBytes(byteArrayOf(1))
+        val f2 = YtDlpService.resolveUniqueTargetFile(dlDir, "5opka - Косарь", "m4a")
+        assertEquals("5opka - Косарь (2).m4a", f2.name, "clean collision suffix")
+    } finally {
+        dlDir.deleteRecursively()
+    }
 
     println("DESKTOP_PARITY_TOOLS_TEST_OK")
 }

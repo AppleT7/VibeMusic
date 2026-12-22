@@ -1,5 +1,7 @@
 package com.vibemusic.app.data.remote
 
+import java.io.File
+
 /**
  * Small pure-JVM policies shared by the stream downloader and its offline unit tests.
  */
@@ -13,6 +15,50 @@ internal data class ParsedContentRange(
 
 internal object StreamDownloadPolicy {
     private val contentRangePattern = Regex("^bytes (\\d+)-(\\d+)/(\\d+)$", RegexOption.IGNORE_CASE)
+    private val illegalFilenameChars = Regex("[\\\\/:*?\"<>|]")
+    private val multiSpace = Regex("\\s+")
+
+    fun cleanTrackBaseName(
+        artist: String,
+        title: String,
+        fallbackId: String,
+        maxLen: Int = 80
+    ): String {
+        val cleanArtist = artist.trim()
+        val cleanTitle = title.trim()
+        val raw = when {
+            cleanArtist.isNotEmpty() && cleanTitle.isNotEmpty() -> "$cleanArtist - $cleanTitle"
+            cleanTitle.isNotEmpty() -> cleanTitle
+            cleanArtist.isNotEmpty() -> cleanArtist
+            else -> fallbackId
+        }
+        val cleaned = raw
+            .replace(illegalFilenameChars, " ")
+            .replace(multiSpace, " ")
+            .trim()
+            .trimEnd('.', ' ')
+            .take(maxLen)
+            .trim()
+            .trimEnd('.', ' ')
+        return cleaned.ifEmpty { fallbackId.trim().ifEmpty { "track" } }
+    }
+
+    fun uniqueCleanFile(dir: File, baseName: String, ext: String): File {
+        val cleanExt = ext.trim().trimStart('.').lowercase().ifEmpty { "m4a" }
+        val cleanBase = baseName
+            .replace(illegalFilenameChars, " ")
+            .replace(multiSpace, " ")
+            .trim()
+            .trimEnd('.', ' ')
+            .ifEmpty { "track" }
+        val primary = File(dir, "$cleanBase.$cleanExt")
+        if (!primary.exists()) return primary
+        for (index in 2..999) {
+            val candidate = File(dir, "$cleanBase ($index).$cleanExt")
+            if (!candidate.exists()) return candidate
+        }
+        return File(dir, "$cleanBase (${System.currentTimeMillis() % 10000}).$cleanExt")
+    }
 
     fun planRanges(
         contentLength: Long,

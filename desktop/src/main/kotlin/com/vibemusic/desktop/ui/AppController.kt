@@ -2037,16 +2037,31 @@ class AppController {
     fun downloadChart(entry: ChartEntry) {
         scope.launch {
             notify("Ищу «${entry.artist} — ${entry.title}» для загрузки…")
-            val search = ytdlp.search("${entry.artist} ${entry.title}", 1)
-            val first = search.getOrNull()?.firstOrNull()
-            if (first?.webpageUrl == null) {
-                notify("Не удалось найти трек в YouTube: ${search.exceptionOrNull()?.message ?: ""}", true)
+            val search = ytdlp.search("${entry.artist} ${entry.title}", 3)
+            val candidates = search.getOrNull().orEmpty().mapNotNull { it.webpageUrl?.takeIf { u -> u.isNotBlank() } }.distinct()
+            if (candidates.isEmpty()) {
+                val err = search.exceptionOrNull()?.message.orEmpty()
+                notify("Не удалось найти трек в YouTube${if (err.isNotBlank()) ": ${YtDlpService.friendlyErrorMessage(err)}" else ""}", true)
                 return@launch
             }
             notify("Скачиваю «${entry.title}»…")
-            ytdlp.downloadAudio(first.webpageUrl, File(settings.downloadDir), "best", "${entry.artist} - ${entry.title}")
-                .onSuccess { notify("Сохранено: ${it.name}"); scanLibrary() }
-                .onFailure { notify("Загрузка: ${it.message}", true) }
+            val dir = File(settings.downloadDir).apply { mkdirs() }
+            var saved: File? = null
+            var lastErr: Throwable? = null
+            for (url in candidates.take(2)) {
+                val res = ytdlp.downloadAudio(url, dir, "best", "${entry.artist} - ${entry.title}")
+                if (res.isSuccess) {
+                    saved = res.getOrThrow()
+                    break
+                }
+                lastErr = res.exceptionOrNull()
+            }
+            if (saved != null) {
+                notify("Сохранено: ${saved.nameWithoutExtension}")
+                scanLibrary()
+            } else {
+                notify("Загрузка: ${YtDlpService.friendlyErrorMessage(lastErr?.message.orEmpty())}", true)
+            }
         }
     }
 
@@ -2583,7 +2598,8 @@ class AppController {
     }
 
     fun downloadOnline(track: OnlineTrack) {
-        val name = "${track.artist} - ${track.title}".trim()
+        val name = "${track.artist} - ${track.title}".trim().ifBlank { track.title }
+        val cleanBase = YtDlpService.cleanDownloadBaseName(name)
         val permitted = track.downloadUrl?.takeIf { track.canDownload && it.startsWith("https://") }
         if (permitted != null) {
             downloadDirect(permitted, name)
@@ -2596,33 +2612,138 @@ class AppController {
         scope.launch {
             notify("Скачиваю «${track.title}»…")
             val dir = File(settings.downloadDir).apply { mkdirs() }
-            val result = when {
-                pageUrl != null -> ytdlp.downloadAudio(pageUrl, dir, "best", name)
-                directStream != null && !directStream.contains(".m3u8", ignoreCase = true) -> {
-                    runCatching {
-                        withContext(Dispatchers.IO) {
-                            val req = Request.Builder().url(directStream).header("User-Agent", "VibeMusic/1.0").build()
-                            http.newCall(req).execute().use { resp ->
-                                if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                                val ext = if (resp.request.url.encodedPath.endsWith(".m4a")) "m4a" else "mp3"
-                                val out = File(dir, name.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(80) + "." + ext)
-                                resp.body?.byteStream()?.use { input -> out.outputStream().use { input.copyTo(it) } }
-                                out
+            val failedVideoIds = mutableSetOf<String>()
+            track.providerTrackId?.takeIf { it.matches(Regex("^[A-Za-z0-9_-]{11}$")) }?.let(failedVideoIds::add)
+            YtDlpService.extractYouTubeVideoId(pageUrl)?.let(failedVideoIds::add)
+
+            fun isTruncatedPreview(file: File): Boolean =
+                track.durationMs > 85_000L && file.length() in 1L..900_000L
+
+            suspend fun downloadHttpToCleanFile(url: String, hintExt: String = "mp3"): File = withContext(Dispatchers.IO) {
+                if (url.contains(".m3u8", ignoreCase = true) || url.contains("/playlist", ignoreCase = true)) {
+                    val tmpFile = DesktopStreamResolver.downloadHlsToFile(http, url, dir, ".vm_hls_${System.nanoTime()}")
+                    val finalFile = YtDlpService.resolveUniqueTargetFile(dir, cleanBase, tmpFile.extension.ifBlank { "m4a" })
+                    if (!tmpFile.renameTo(finalFile)) {
+                        tmpFile.copyTo(finalFile, overwrite = true)
+                        runCatching { tmpFile.delete() }
+                    }
+                    return@withContext finalFile
+                }
+                val req = Request.Builder().url(url).header("User-Agent", "VibeMusic/1.0").build()
+                http.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                    val ext = when {
+                        resp.request.url.encodedPath.endsWith(".m4a", ignoreCase = true) -> "m4a"
+                        resp.request.url.encodedPath.endsWith(".mp3", ignoreCase = true) -> "mp3"
+                        else -> hintExt
+                    }
+                    val out = YtDlpService.resolveUniqueTargetFile(dir, cleanBase, ext)
+                    resp.body?.byteStream()?.use { input -> out.outputStream().use { input.copyTo(it) } }
+                    out
+                }
+            }
+
+            var savedFile: File? = null
+            var lastError: Throwable? = null
+
+            // 1. Primary source when yt-dlp directly supports the URL (YouTube / SoundCloud)
+            if (pageUrl != null && YtDlpService.isSupportedDirectYtDlpUrl(pageUrl)) {
+                if (YtDlpService.isSoundCloudUrl(pageUrl) && directStream != null &&
+                    !DesktopStreamResolver.isEncryptedStreamUrl(directStream)
+                ) {
+                    val scRes = runCatching { downloadHttpToCleanFile(directStream) }
+                    if (scRes.isSuccess) {
+                        val f = scRes.getOrThrow()
+                        if (!isTruncatedPreview(f)) savedFile = f
+                        else runCatching { f.delete() }
+                    } else {
+                        lastError = scRes.exceptionOrNull()
+                    }
+                }
+                if (savedFile == null) {
+                    val dlRes = ytdlp.downloadAudio(pageUrl, dir, "best", name)
+                    if (dlRes.isSuccess) {
+                        val f = dlRes.getOrThrow()
+                        if (YtDlpService.isSoundCloudUrl(pageUrl) && isTruncatedPreview(f)) {
+                            runCatching { f.delete() }
+                        } else {
+                            savedFile = f
+                        }
+                    } else {
+                        lastError = dlRes.exceptionOrNull()
+                    }
+                }
+            } else if (directStream != null && !directStream.contains(".m3u8", ignoreCase = true) &&
+                track.provider != SearchProviders.ITUNES && track.provider != "apple_music"
+            ) {
+                val res = runCatching { downloadHttpToCleanFile(directStream) }
+                if (res.isSuccess) {
+                    val f = res.getOrThrow()
+                    if (!isTruncatedPreview(f)) savedFile = f
+                    else runCatching { f.delete() }
+                } else {
+                    lastError = res.exceptionOrNull()
+                }
+            }
+
+            // 2. Fallback A: alternate YouTube uploads (fixes bot/cookie/age-restricted videos and iTunes/Apple URLs)
+            if (savedFile == null) {
+                val altCandidates = ytdlp.search("${track.artist} - ${track.title}".trim(), 5)
+                    .getOrNull()
+                    .orEmpty()
+                    .filter { cand ->
+                        val url = cand.webpageUrl
+                        if (url.isNullOrBlank()) return@filter false
+                        val vid = YtDlpService.extractYouTubeVideoId(url)
+                        vid == null || vid !in failedVideoIds
+                    }
+                    .take(2)
+                for (cand in altCandidates) {
+                    val url = cand.webpageUrl ?: continue
+                    val res = ytdlp.downloadAudio(url, dir, "best", name)
+                    if (res.isSuccess) {
+                        savedFile = res.getOrThrow()
+                        break
+                    }
+                    lastError = res.exceptionOrNull()
+                }
+            }
+
+            // 3. Fallback B: SoundCloud via MusicDiscoveryClient
+            if (savedFile == null) {
+                val cfg = prefs.supabaseConfig()
+                if (cfg.isConfigured) {
+                    val scMatches = discovery.search(cfg, "${track.artist} ${track.title}".trim(), SearchProviders.SOUNDCLOUD)
+                        .getOrNull()
+                        .orEmpty()
+                        .filter { it.durationMs == 0L || it.durationMs > 35_000L }
+                        .take(3)
+                    for (cand in scMatches) {
+                        val resolved = discovery.resolveSoundCloud(cfg, cand).getOrNull() ?: continue
+                        val stream = resolved.streamUrl?.takeIf {
+                            it.startsWith("https://") && !DesktopStreamResolver.isEncryptedStreamUrl(it)
+                        } ?: continue
+                        val res = runCatching { downloadHttpToCleanFile(stream) }
+                        if (res.isSuccess) {
+                            val f = res.getOrThrow()
+                            if (!isTruncatedPreview(f)) {
+                                savedFile = f
+                                break
                             }
+                            runCatching { f.delete() }
+                        } else {
+                            lastError = res.exceptionOrNull()
                         }
                     }
                 }
-                else -> {
-                    val found = ytdlp.search(name, 1).getOrNull()?.firstOrNull()?.webpageUrl
-                    if (found.isNullOrBlank()) Result.failure(IllegalStateException("Не удалось найти источник для загрузки"))
-                    else ytdlp.downloadAudio(found, dir, "best", name)
-                }
             }
-            result.onSuccess { file ->
-                notify("Сохранено: ${file.name}")
+
+            if (savedFile != null) {
+                notify("Сохранено: ${savedFile.nameWithoutExtension}")
                 scanLibrary(silent = true)
-            }.onFailure {
-                notify("Загрузка: ${it.message}", true)
+            } else {
+                val msg = YtDlpService.friendlyErrorMessage(lastError?.message.orEmpty())
+                notify("Загрузка: $msg", true)
             }
         }
     }
@@ -2634,15 +2755,15 @@ class AppController {
                     val req = Request.Builder().url(url).header("User-Agent", "VibeMusic/1.0").build()
                     http.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                        val ext = if (resp.request.url.encodedPath.endsWith(".m4a")) "m4a" else "mp3"
+                        val ext = if (resp.request.url.encodedPath.endsWith(".m4a", ignoreCase = true)) "m4a" else "mp3"
                         val dir = File(settings.downloadDir).apply { mkdirs() }
-                        val out = File(dir, name.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(80) + "." + ext)
+                        val out = YtDlpService.resolveUniqueTargetFile(dir, name, ext)
                         resp.body?.byteStream()?.use { input -> out.outputStream().use { input.copyTo(it) } }
                         out
                     }
                 }
-            }.onSuccess { notify("Сохранено: ${it.name}") }
-                .onFailure { notify("Загрузка: ${it.message}", true) }
+            }.onSuccess { notify("Сохранено: ${it.nameWithoutExtension}") }
+                .onFailure { notify("Загрузка: ${YtDlpService.friendlyErrorMessage(it.message.orEmpty())}", true) }
         }
     }
 

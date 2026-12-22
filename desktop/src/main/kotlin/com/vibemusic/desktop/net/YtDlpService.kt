@@ -18,6 +18,125 @@ import java.util.concurrent.TimeUnit
 class YtDlpService {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+    companion object {
+        private val ILLEGAL_FILENAME_CHARS = Regex("[\\\\/:*?\"<>|]")
+        private val LEGACY_BRACKET_ID = Regex("""\s*\[[A-Za-z0-9_-]{6,}\]\s*$""")
+        private val MULTI_SPACE = Regex("""\s+""")
+        private val YOUTUBE_ID_PARAM = Regex("""[?&]v=([A-Za-z0-9_-]{11})(?:&|$)""")
+        private val YOUTU_BE_PATH = Regex("""youtu\.be/([A-Za-z0-9_-]{11})(?:[?&/]|$)""")
+        private val COOKIE_FLAG_TEXT = Regex("""(?i)(?:use\s+)?--cookies(?:-from-browser)?\s*\S*""")
+        private val YT_CLIENT_CHAINS: List<String?> = listOf(
+            "youtube:player_client=ios_producer,android_vr,tv_embedded",
+            "youtube:player_client=tv,web_embedded,mweb",
+            null
+        )
+
+        fun cleanDownloadBaseName(titleHint: String, maxLen: Int = 80): String {
+            var cleaned = titleHint
+                .replace(LEGACY_BRACKET_ID, "")
+                .replace(ILLEGAL_FILENAME_CHARS, " ")
+                .replace(MULTI_SPACE, " ")
+                .trim()
+                .trimEnd('.', ' ')
+            cleaned = cleaned.replace(LEGACY_BRACKET_ID, "").trim().trimEnd('.', ' ')
+            if (cleaned.length > maxLen) {
+                cleaned = cleaned.take(maxLen).trim().trimEnd('.', ' ')
+            }
+            return cleaned.ifBlank { "track" }
+        }
+
+        fun resolveUniqueTargetFile(outputDir: File, baseName: String, ext: String): File {
+            val cleanBase = cleanDownloadBaseName(baseName)
+            val cleanExt = ext.trim().trimStart('.').lowercase().ifBlank { "m4a" }
+            val primary = File(outputDir, "$cleanBase.$cleanExt")
+            if (!primary.exists()) return primary
+            for (index in 2..999) {
+                val candidate = File(outputDir, "$cleanBase ($index).$cleanExt")
+                if (!candidate.exists()) return candidate
+            }
+            return File(outputDir, "$cleanBase (${System.currentTimeMillis() % 10000}).$cleanExt")
+        }
+
+        fun normalizeYouTubeUrl(url: String): String {
+            val trimmed = url.trim()
+            return trimmed
+                .replace(Regex("^https?://music\\.youtube\\.com/", RegexOption.IGNORE_CASE), "https://www.youtube.com/")
+                .replace(Regex("^https?://m\\.youtube\\.com/", RegexOption.IGNORE_CASE), "https://www.youtube.com/")
+        }
+
+        private fun hostOf(url: String?): String {
+            val raw = url?.trim().orEmpty()
+            if (raw.isBlank()) return ""
+            return runCatching {
+                java.net.URI(raw).host?.lowercase().orEmpty()
+            }.getOrDefault("")
+        }
+
+        fun isYouTubeUrl(url: String?): Boolean {
+            val host = hostOf(url)
+            return host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be"
+        }
+
+        fun isSoundCloudUrl(url: String?): Boolean {
+            val host = hostOf(url)
+            return host == "soundcloud.com" || host.endsWith(".soundcloud.com")
+        }
+
+        fun isSupportedDirectYtDlpUrl(url: String?): Boolean =
+            isYouTubeUrl(url) || isSoundCloudUrl(url)
+
+        fun extractYouTubeVideoId(url: String?): String? {
+            val raw = url?.trim().orEmpty()
+            if (raw.isBlank()) return null
+            YOUTUBE_ID_PARAM.find(raw)?.let { return it.groupValues[1] }
+            YOUTU_BE_PATH.find(raw)?.let { return it.groupValues[1] }
+            return null
+        }
+
+        fun isAuthOrCookieError(raw: String): Boolean {
+            val low = raw.lowercase()
+            return listOf(
+                "cookies",
+                "--cookies-from-browser",
+                "sign in to confirm",
+                "not a bot",
+                "confirm your age",
+                "login required",
+                "http error 403",
+                "requested format is not available"
+            ).any { low.contains(it) }
+        }
+
+        fun friendlyErrorMessage(raw: String): String {
+            val trimmed = raw.trim()
+            val low = trimmed.lowercase()
+            return when {
+                isAuthOrCookieError(trimmed) ->
+                    "YouTube временно ограничил этот ролик. Попробуйте другой вариант трека из поиска."
+                low.contains("unsupported url") ->
+                    "Источник не поддерживает прямую загрузку."
+                low.contains("превышено время ожидания") || low.contains("timed out") ->
+                    "Превышено время ожидания загрузки."
+                else -> {
+                    val sanitized = trimmed
+                        .lineSequence()
+                        .lastOrNull { it.isNotBlank() }
+                        .orEmpty()
+                        .replace(COOKIE_FLAG_TEXT, "")
+                        .replace(MULTI_SPACE, " ")
+                        .trim()
+                        .removePrefix("ERROR:")
+                        .trim()
+                    if (sanitized.isBlank() || isAuthOrCookieError(sanitized)) {
+                        "Не удалось скачать трек."
+                    } else {
+                        sanitized.take(180)
+                    }
+                }
+            }
+        }
+    }
+
     private fun isWindows(): Boolean = System.getProperty("os.name").lowercase().contains("win")
 
     fun findYtDlp(): File? {
@@ -119,20 +238,34 @@ class YtDlpService {
     suspend fun resolveStreamUrl(webpageUrl: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val tool = findYtDlp() ?: RuntimeToolInstaller.ensureYtDlp()
-            val args = listOf(
-                tool.absolutePath,
-                "--no-warnings",
-                "--no-playlist",
-                "--socket-timeout", "15",
-                "--retries", "2",
-                "--extractor-retries", "1",
-                "-f", "bestaudio[ext=m4a]/bestaudio[ext=mp4]/bestaudio/best",
-                "-g",
-                webpageUrl
-            )
-            val out = runInterruptible { run(args, 45) }
-            out.lineSequence().map { it.trim() }.firstOrNull { it.startsWith("http") }
-                ?: error("yt-dlp не вернул поток")
+            val normalizedUrl = normalizeYouTubeUrl(webpageUrl)
+            val clientChain = if (isYouTubeUrl(normalizedUrl)) YT_CLIENT_CHAINS else listOf(null)
+            var lastError: Throwable? = null
+            for (extractorArgs in clientChain) {
+                val args = buildList {
+                    add(tool.absolutePath)
+                    add("--no-warnings")
+                    add("--no-playlist")
+                    add("--socket-timeout"); add("15")
+                    add("--retries"); add("2")
+                    add("--extractor-retries"); add("1")
+                    if (extractorArgs != null) {
+                        add("--extractor-args"); add(extractorArgs)
+                    }
+                    add("-f"); add("bestaudio[ext=m4a]/bestaudio[ext=mp4]/bestaudio/best")
+                    add("-g")
+                    add(normalizedUrl)
+                }
+                val attempt = runCatching {
+                    val out = runInterruptible { run(args, 45) }
+                    out.lineSequence().map { it.trim() }.firstOrNull { it.startsWith("http") }
+                        ?: error("yt-dlp не вернул поток")
+                }
+                if (attempt.isSuccess) return@runCatching attempt.getOrThrow()
+                lastError = attempt.exceptionOrNull()
+                if (lastError is InterruptedException) throw lastError
+            }
+            throw (lastError ?: IllegalStateException("yt-dlp не вернул поток"))
         }
     }
 
@@ -146,38 +279,79 @@ class YtDlpService {
         runCatching {
             val tool = findYtDlp() ?: RuntimeToolInstaller.ensureYtDlp()
             outputDir.mkdirs()
+            val normalizedUrl = normalizeYouTubeUrl(webpageUrl)
             val requestedFormat = format.trim().lowercase()
             val convertFormat = requestedFormat in setOf("mp3", "m4a", "aac", "wav", "flac", "opus")
             // Original source audio does not require FFmpeg; install it only for conversion.
             val ffmpeg = if (convertFormat) findFfmpeg() ?: RuntimeToolInstaller.ensureFfmpeg() else null
-            val safeHint = titleHint.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(60).ifBlank { "track" }
-            val template = File(outputDir, "$safeHint [%(id)s].%(ext)s").absolutePath
-            val args = buildList {
-                add(tool.absolutePath)
-                add("--no-warnings")
-                add("--no-playlist")
-                add("--socket-timeout"); add("15")
-                add("--retries"); add("2")
-                add("--fragment-retries"); add("2")
-                add("--extractor-retries"); add("1")
-                if (convertFormat) {
-                    add("-x")
-                    add("--audio-format"); add(requestedFormat)
-                    add("--audio-quality"); add("0")
-                } else {
-                    add("-f"); add("bestaudio[ext=m4a]/bestaudio/best")
+            val availableFfmpeg = ffmpeg ?: findFfmpeg()
+            val cleanBase = cleanDownloadBaseName(titleHint)
+            val tmpPrefix = ".vm_dl_${java.util.UUID.randomUUID().toString().take(8)}"
+            val template = File(outputDir, "$tmpPrefix.%(ext)s").absolutePath
+            val ignoredTempExts = setOf("part", "ytdl", "webp", "jpg", "jpeg", "png", "json", "description", "temp")
+            val clientChain = if (isYouTubeUrl(normalizedUrl)) YT_CLIENT_CHAINS else listOf(null)
+            try {
+                var producedFile: File? = null
+                var lastError: Throwable? = null
+                for (extractorArgs in clientChain) {
+                    outputDir.listFiles { f -> f.isFile && f.name.startsWith("$tmpPrefix.") }
+                        ?.forEach { runCatching { it.delete() } }
+                    val args = buildList {
+                        add(tool.absolutePath)
+                        add("--no-warnings")
+                        add("--no-playlist")
+                        add("--socket-timeout"); add("15")
+                        add("--retries"); add("2")
+                        add("--fragment-retries"); add("2")
+                        add("--extractor-retries"); add("1")
+                        if (extractorArgs != null) {
+                            add("--extractor-args"); add(extractorArgs)
+                        }
+                        if (convertFormat) {
+                            add("-x")
+                            add("--audio-format"); add(requestedFormat)
+                            add("--audio-quality"); add("0")
+                        } else {
+                            add("-f"); add("bestaudio[ext=m4a]/bestaudio/best")
+                        }
+                        add("-o"); add(template)
+                        add("--print"); add("after_move:filepath")
+                        if (availableFfmpeg != null) {
+                            add("--ffmpeg-location"); add(availableFfmpeg.absolutePath)
+                            add("--add-metadata")
+                        }
+                        add(normalizedUrl)
+                    }
+                    val attempt = runCatching {
+                        val out = runInterruptible { run(args, timeoutSeconds) }
+                        val printedPath = out.lineSequence().map { it.trim() }
+                            .lastOrNull { it.isNotBlank() && File(it).exists() }
+                        val candidate = printedPath?.let(::File)
+                            ?: outputDir.listFiles { f ->
+                                f.isFile && f.length() > 0L &&
+                                    f.name.startsWith("$tmpPrefix.") &&
+                                    f.extension.lowercase() !in ignoredTempExts
+                            }?.maxByOrNull { it.length() }
+                        candidate ?: error("yt-dlp завершился, но файл не найден: ${out.takeLast(300)}")
+                    }
+                    if (attempt.isSuccess) {
+                        producedFile = attempt.getOrThrow()
+                        break
+                    }
+                    lastError = attempt.exceptionOrNull()
+                    if (lastError is InterruptedException) throw lastError
                 }
-                add("-o"); add(template)
-                add("--print"); add("after_move:filepath")
-                if (ffmpeg != null) {
-                    add("--ffmpeg-location"); add(ffmpeg.absolutePath)
+                val tempFile = producedFile ?: throw (lastError ?: IllegalStateException("Не удалось скачать трек"))
+                val targetFile = resolveUniqueTargetFile(outputDir, cleanBase, tempFile.extension.ifBlank { "m4a" })
+                if (!tempFile.renameTo(targetFile)) {
+                    tempFile.copyTo(targetFile, overwrite = true)
+                    runCatching { tempFile.delete() }
                 }
-                add(webpageUrl)
+                targetFile
+            } finally {
+                outputDir.listFiles { f -> f.isFile && f.name.startsWith("$tmpPrefix.") }
+                    ?.forEach { runCatching { it.delete() } }
             }
-            val out = runInterruptible { run(args, timeoutSeconds) }
-            val path = out.lineSequence().map { it.trim() }.lastOrNull { it.isNotBlank() && File(it).exists() }
-                ?: error("yt-dlp завершился, но файл не найден: ${out.takeLast(300)}")
-            File(path)
         }
     }
 

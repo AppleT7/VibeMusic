@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.nio.file.Files
 
 class StreamDownloadPolicyTest {
     @Test
@@ -64,5 +65,27 @@ class StreamDownloadPolicyTest {
         assertFalse(StreamDownloadPolicy.isValidPartialResponse(206, "invalid", requested, 4096L))
         assertTrue(StreamDownloadPolicy.isValidPartialResponse(206, "bytes 0-1023/4096", requested, 4096L))
         assertNull(StreamDownloadPolicy.parseContentRange("bytes */4096"))
+    }
+
+    @Test
+    fun cleanTrackBaseNameAndUniqueFileAvoidVideoIds() {
+        assertEquals(
+            "5opka - Косарь",
+            StreamDownloadPolicy.cleanTrackBaseName("5opka", "Косарь", "hbf1NKnQQlc")
+        )
+        assertEquals(
+            "Artist Name - Song",
+            StreamDownloadPolicy.cleanTrackBaseName("Artist: Name", "Song?...", "abc123")
+        )
+        val dir = Files.createTempDirectory("vm-clean-dl").toFile()
+        try {
+            val first = StreamDownloadPolicy.uniqueCleanFile(dir, "5opka - Косарь", "m4a")
+            assertEquals("5opka - Косарь.m4a", first.name)
+            first.writeBytes(byteArrayOf(1))
+            val second = StreamDownloadPolicy.uniqueCleanFile(dir, "5opka - Косарь", "m4a")
+            assertEquals("5opka - Косарь (2).m4a", second.name)
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

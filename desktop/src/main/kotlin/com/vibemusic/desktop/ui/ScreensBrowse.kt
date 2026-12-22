@@ -479,7 +479,13 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
                             SectionTitle("Скачано для офлайна", pal)
                             if (downloadedFiles.isEmpty()) Text("Загруженные файлы появятся здесь.", color = pal.textColor.copy(alpha = 0.58f), fontSize = 12.sp)
                             downloadedFiles.forEach { file ->
-                                Text(file.nameWithoutExtension, color = pal.textColor, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    com.vibemusic.desktop.core.LibraryScanner.cleanFallbackFileName(file.nameWithoutExtension),
+                                    color = pal.textColor,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             ActionButton("Открыть папку загрузок", pal) { c.navigate("library") }
                         }

@@ -2,12 +2,8 @@ name: Build & Release VibeMusic
 
 on:
   push:
-    branches:
-      - main
     tags:
       - "v*"
-    paths:
-      - "release-version.txt"
   workflow_dispatch:
   pull_request:
     branches: [main]
@@ -399,7 +395,6 @@ jobs:
       - build-android
       - build-windows
       - build-linux
-      - build-ios
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -434,14 +429,14 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "Publishing VibeMusic release: $tag"
 
-      - name: Download all platform packages
+      - name: Download Android, Windows, and Linux packages
         uses: actions/download-artifact@v8
         with:
           pattern: VibeMusic-*
           path: release-assets
           merge-multiple: true
 
-      - name: Verify release package set
+      - name: Verify core release package set
         shell: bash
         run: |
           set -euo pipefail
@@ -450,11 +445,10 @@ jobs:
           test -n "$(find release-assets -maxdepth 1 -type f -name '*.exe' -print -quit)"
           test -n "$(find release-assets -maxdepth 1 -type f -name '*.deb' -print -quit)"
           test -n "$(find release-assets -maxdepth 1 -type f -name '*.AppImage' -print -quit)"
-          test -s release-assets/VibeMusic-iOS-unsigned.ipa
-          echo "Verified release assets:"
+          echo "Verified core release assets:"
           ls -lh release-assets
 
-      - name: Create or update one cross-platform GitHub Release
+      - name: Create or update cross-platform GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.release.outputs.tag }}
@@ -465,4 +459,59 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             release-assets/*
+
+  attach-ios-release:
+    if: github.event_name != 'pull_request'
+    needs:
+      - publish-release
+      - build-ios
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Resolve release tag
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            tag="${GITHUB_REF_NAME}"
+          else
+            version="$(tr -d '[:space:]' < release-version.txt)"
+            version="${version#v}"
+            if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::release-version.txt must contain a stable semantic version such as 1.2.2"
+              exit 1
+            fi
+            tag="v$version"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Attaching iOS IPA to VibeMusic release: $tag"
+
+      - name: Download iOS unsigned package
+        uses: actions/download-artifact@v8
+        with:
+          name: VibeMusic-iOS-unsigned
+          path: release-assets
+
+      - name: Verify iOS release package
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s release-assets/VibeMusic-iOS-unsigned.ipa
+          ls -lh release-assets
+
+      - name: Attach iOS unsigned IPA to GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ steps.release.outputs.tag }}
+          make_latest: true
+          fail_on_unmatched_files: true
+          files: |
+            release-assets/VibeMusic-iOS-unsigned.ipa
             ios/SIDELOAD_IOS.md

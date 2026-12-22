@@ -108,8 +108,22 @@ object LibraryScanner {
         return out.distinctBy { it.path }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.artist + " " + it.title })
     }
 
+    private val legacyIdSuffixPatterns = listOf(
+        Regex("""\s*\[[A-Za-z0-9_-]{6,}\]\s*$"""),
+        Regex("""_(?:sc|itunes|rt)_[A-Za-z0-9_-]+\s*$"""),
+        Regex("""_[A-Za-z0-9_-]{11}\s*$""")
+    )
+
+    fun cleanFallbackFileName(rawName: String): String {
+        var cleaned = rawName.trim()
+        for (pattern in legacyIdSuffixPatterns) {
+            cleaned = cleaned.replace(pattern, "").trim()
+        }
+        return cleaned.ifBlank { rawName.trim() }
+    }
+
     private fun readTrack(file: File, cacheDir: File): LocalTrack {
-        val fallback = file.nameWithoutExtension
+        val fallback = cleanFallbackFileName(file.nameWithoutExtension)
         val dash = fallback.indexOf(" - ")
         val fallbackArtist = if (dash > 0) fallback.substring(0, dash).trim() else "Неизвестный исполнитель"
         val fallbackTitle = if (dash > 0) fallback.substring(dash + 3).trim() else fallback.trim()
