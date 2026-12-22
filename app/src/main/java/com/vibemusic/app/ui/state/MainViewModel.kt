@@ -391,6 +391,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isLibrarySyncing = MutableStateFlow(false)
     val isLibrarySyncing: StateFlow<Boolean> = _isLibrarySyncing.asStateFlow()
     private var autoSyncJob: Job? = null
+    @Volatile
+    private var notifyWhenSyncCompletes = false
 
     private val _socialError = MutableStateFlow<String?>(null)
     val socialError: StateFlow<String?> = _socialError.asStateFlow()
@@ -2355,7 +2357,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun syncLibrary() = syncLibrary(silent = false)
 
     fun syncLibrary(silent: Boolean) {
-        if (_isLibrarySyncing.value) return
+        if (_isLibrarySyncing.value) {
+            if (!silent) {
+                notifyWhenSyncCompletes = true
+                _messages.tryEmit("Синхронизация уже выполняется, подождите…")
+            }
+            return
+        }
         viewModelScope.launch {
             val account = accountState.value
             if (!account.isCloudAccount || !account.isCloudConfigured) {
@@ -2367,11 +2375,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
+            notifyWhenSyncCompletes = !silent
+            if (!silent) {
+                socialRepository.requestFreshCatalogRetry()
+                _messages.tryEmit("Синхронизирую медиатеку…")
+            }
             _isLibrarySyncing.value = true
             try {
                 socialRepository.syncLibraryOnce()
                     .onSuccess { summary ->
-                        if (!silent) {
+                        if (notifyWhenSyncCompletes) {
                             val details = mutableListOf(
                                 "отправлено ${summary.pushed}",
                                 "получено ${summary.applied}"
@@ -2385,7 +2398,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                     .onFailure { failure ->
-                        if (!silent) {
+                        if (notifyWhenSyncCompletes) {
                             _messages.tryEmit(
                                 "Не удалось синхронизировать медиатеку: " +
                                     (failure.localizedMessage ?: "ошибка сети или сервера")
@@ -2395,13 +2408,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
-                if (!silent) {
+                if (notifyWhenSyncCompletes) {
                     _messages.tryEmit(
                         "Не удалось синхронизировать медиатеку: " +
                             (failure.localizedMessage ?: "неизвестная ошибка")
                     )
                 }
             } finally {
+                notifyWhenSyncCompletes = false
                 _isLibrarySyncing.value = false
             }
         }

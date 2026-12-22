@@ -67,7 +67,7 @@ class DesktopLibrarySyncClient {
         initial: DesktopLibraryData,
         persist: (DesktopLibraryData) -> Unit,
         pageSize: Int = 100,
-        maxPages: Int = 10
+        maxPages: Int = 30
     ): DesktopSyncOutcome = withContext(Dispatchers.IO) {
         val cleanUrl = url.trim().trimEnd('/')
         val cleanKey = anonKey.trim()
@@ -85,7 +85,7 @@ class DesktopLibrarySyncClient {
             initial = initial,
             persist = persist,
             pageSize = pageSize.coerceIn(1, 500),
-            maxPages = maxPages.coerceIn(1, 20)
+            maxPages = maxPages.coerceIn(1, 50)
         ).execute()
     }
 

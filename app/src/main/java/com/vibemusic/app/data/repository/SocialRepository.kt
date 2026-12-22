@@ -2,6 +2,7 @@ package com.vibemusic.app.data.repository
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import com.vibemusic.app.data.local.AppDatabase
 import com.vibemusic.app.data.local.ChatMessageEntity
 import com.vibemusic.app.data.local.CommunityTrackEntity
@@ -28,6 +29,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class LibrarySyncSummary(
     val pushed: Int,
@@ -58,6 +60,12 @@ class SocialRepository(private val appContext: Context) {
 
     private var lastPublishedNowPlayingUri: String = ""
     private val tokenRefreshMutex = Mutex()
+    private val preparedInActiveSync = AtomicBoolean(false)
+    private val forceRetryMissesNextSync = AtomicBoolean(false)
+
+    fun requestFreshCatalogRetry() {
+        forceRetryMissesNextSync.set(true)
+    }
 
     companion object {
         const val SELF_NOTES_ID = "self_notes"
@@ -105,7 +113,10 @@ class SocialRepository(private val appContext: Context) {
             // Queue the pre-existing local collection once before draining ordinary
             // mutations. The snapshot marker and all operations share a Room transaction.
             libraryOutboxProducer.bootstrapExistingLibrary(account.userId)
-            libraryIdentityBackfill.prepareAndReconcile(account.userId)
+            if (preparedInActiveSync.compareAndSet(false, true)) {
+                val forceRetry = forceRetryMissesNextSync.getAndSet(false)
+                libraryIdentityBackfill.prepareAndReconcile(account.userId, forceRetryMisses = forceRetry)
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
@@ -154,6 +165,7 @@ class SocialRepository(private val appContext: Context) {
         }
 
         return try {
+            preparedInActiveSync.set(false)
             var pushed = 0
             var pushBatches = 0
             val safePushSize = pushBatchSize.coerceIn(1, 200)
@@ -200,6 +212,10 @@ class SocialRepository(private val appContext: Context) {
             }
             val pullLimitReached = pullPages == pageLimit && lastPulledCount == safePageSize
             verifyAccount()
+            Log.i(
+                "LibrarySync",
+                "syncLibraryOnce done: pushed=$pushed staged=$staged applied=$applied remaining=$pushQueueRemaining blocked=$blockedOperations"
+            )
             Result.success(
                 LibrarySyncSummary(
                     pushed = pushed,
@@ -213,7 +229,10 @@ class SocialRepository(private val appContext: Context) {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
+            Log.w("LibrarySync", "syncLibraryOnce failed: ${failure.message}")
             Result.failure(failure)
+        } finally {
+            preparedInActiveSync.set(false)
         }
     }
 

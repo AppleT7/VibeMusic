@@ -204,6 +204,39 @@ class YouTubeMusicSearchClient {
         }
     }
 
+    /**
+     * Sync-focused catalog search returning only canonical 11-char YouTube/YTM IDs.
+     * Throws if both YouTube Music and regular YouTube fail with transport errors so callers
+     * can distinguish transient network failures from genuine catalog misses.
+     */
+    suspend fun searchYouTubeCatalogForSync(query: String): List<OnlineTrackResult> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return@withContext emptyList()
+        val ytIdRegex = Regex("^[A-Za-z0-9_-]{11}$")
+        val results = mutableListOf<OnlineTrackResult>()
+        var ytmError: Throwable? = null
+        var webError: Throwable? = null
+
+        val ytmList = runCatching { searchYtm(trimmed, withSongsFilter = true) }
+            .onFailure { ytmError = it }
+            .getOrDefault(emptyList())
+            .filter { ytIdRegex.matches(it.videoId) }
+        results.addAll(ytmList)
+
+        if (results.size < 2 || ytmError != null) {
+            val webList = runCatching { searchRegularYouTube(trimmed) }
+                .onFailure { webError = it }
+                .getOrDefault(emptyList())
+                .filter { ytIdRegex.matches(it.videoId) }
+            results.addAll(webList)
+        }
+
+        if (results.isEmpty() && ytmError != null && webError != null) {
+            throw (ytmError ?: webError ?: java.io.IOException("YouTube catalog search failed"))
+        }
+        results.distinctBy { it.videoId }
+    }
+
     private fun expandArtistAliases(query: String): String {
         val aliases = mapOf(
             "фейс" to "face",
