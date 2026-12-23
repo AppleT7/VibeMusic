@@ -13,6 +13,10 @@ class LibraryTrackIdentityResolverTest {
             LibraryTrackIdentity("itunes", "123456789"),
             LibraryTrackIdentityResolver.fromDownloadedRemoteId("itunes_123456789")
         )
+        assertEquals(
+            LibraryTrackIdentityResolver.fromDownloadedRemoteId("itunes", "123456789"),
+            LibraryTrackIdentityResolver.fromDownloadedRemoteId("itunes", "itunes_123456789")
+        )
     }
 
     @Test

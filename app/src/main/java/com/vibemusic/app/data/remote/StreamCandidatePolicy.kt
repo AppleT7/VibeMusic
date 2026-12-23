@@ -29,6 +29,15 @@ internal object StreamCandidatePolicy {
         return bitrate - if (hasNParam(url)) N_PARAM_PENALTY else 0
     }
 
+    /** Playback-only policy: keep M4A scoring unchanged, but also accept WebM/Opus. */
+    fun scorePlaybackAudioCandidate(mimeType: String, url: String, bitrate: Int): Int? {
+        scoreAudioCandidate(mimeType, url, bitrate)?.let { return it }
+        val isWebmOpus = mimeType.startsWith("audio/webm", ignoreCase = true) &&
+            mimeType.contains("opus", ignoreCase = true)
+        if (!isWebmOpus || !url.startsWith("http")) return null
+        return bitrate - if (hasNParam(url)) N_PARAM_PENALTY else 0
+    }
+
     fun scoreAdaptiveVideoCandidate(mimeType: String, url: String, height: Int): Int? {
         if (!mimeType.startsWith("video/") || !url.startsWith("http") || height !in 240..720) return null
         var score = height
