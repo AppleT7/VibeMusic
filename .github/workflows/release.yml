@@ -2,6 +2,8 @@ name: Build & Release VibeMusic
 
 on:
   push:
+    branches:
+      - "release/v1.3.10"
     tags:
       - "v*"
   workflow_dispatch:
