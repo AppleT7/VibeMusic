@@ -344,7 +344,7 @@ class TrackDownloader(
                 .filter { isYouTubeVideoId(it.videoId) }
                 .take(2)
             for (cand in matches) {
-                val resolved = searchClient.resolvePlayableAudioStreams(cand.videoId, maxStreams, forceRefresh)
+                val resolved = searchClient.resolvePlayableAudioStreams(cand.videoId, maxStreams, forceRefresh, allowOpusAudio)
                 if (resolved.isNotEmpty()) return resolved
             }
         }
