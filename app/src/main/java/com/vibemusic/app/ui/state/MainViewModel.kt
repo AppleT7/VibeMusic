@@ -582,21 +582,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun syncedTrackToOnlineResult(track: TrackEntity): OnlineTrackResult? {
+        if (track.source != TrackSource.SYNCED) return null
+        val provider = track.remoteProvider.trim().lowercase()
+        val remoteId = track.remoteId?.trim().orEmpty()
+        if (remoteId.isBlank()) return null
+
+        val videoId = when (provider) {
+            "youtube", "youtube_music" -> remoteId.takeIf {
+                Regex("^[A-Za-z0-9_-]{11}$").matches(it)
+            }
+            "itunes" -> if (remoteId.startsWith("itunes_")) remoteId else "itunes_$remoteId"
+            "apple_music" -> remoteId
+            else -> null
+        } ?: return null
+
+        return OnlineTrackResult(
+            videoId = videoId,
+            title = track.title,
+            artist = track.artist,
+            album = track.album,
+            durationMs = track.durationMs,
+            thumbnailUrl = track.artworkUri.orEmpty(),
+            provider = provider
+        )
+    }
+
     fun playTracks(tracks: List<TrackEntity>, startIndex: Int = 0) {
         isMyWaveSessionActive = false
         val requested = tracks.getOrNull(startIndex)
-        if (requested != null && requested.source == TrackSource.SYNCED) {
-            playOnlineTrack(
-                OnlineTrackResult(
-                    videoId = requested.remoteId?.takeIf { it.isNotBlank() } ?: "sync_${requested.id}",
-                    title = requested.title,
-                    artist = requested.artist,
-                    album = requested.album,
-                    durationMs = requested.durationMs,
-                    thumbnailUrl = requested.artworkUri.orEmpty(),
-                    provider = requested.remoteProvider
-                )
-            )
+        if (requested?.source == TrackSource.SYNCED) {
+            val online = syncedTrackToOnlineResult(requested)
+            if (online != null) {
+                playOnlineTrack(online)
+            } else {
+                _messages.tryEmit("Не удалось восстановить источник «${requested.title}»")
+            }
             return
         }
         viewModelScope.launch {
@@ -604,17 +625,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (resolved.isEmpty()) {
                 val firstSynced = tracks.firstOrNull { it.source == TrackSource.SYNCED }
                 if (firstSynced != null) {
-                    playOnlineTrack(
-                        OnlineTrackResult(
-                            videoId = firstSynced.remoteId?.takeIf { it.isNotBlank() } ?: "sync_${firstSynced.id}",
-                            title = firstSynced.title,
-                            artist = firstSynced.artist,
-                            album = firstSynced.album,
-                            durationMs = firstSynced.durationMs,
-                            thumbnailUrl = firstSynced.artworkUri.orEmpty(),
-                            provider = firstSynced.remoteProvider
-                        )
-                    )
+                    val online = syncedTrackToOnlineResult(firstSynced)
+                    if (online != null) {
+                        playOnlineTrack(online)
+                    } else {
+                        _messages.tryEmit("Не удалось восстановить источник «${firstSynced.title}»")
+                    }
                     return@launch
                 }
                 _messages.tryEmit("Эти треки ещё не загружены на это устройство")
@@ -1307,36 +1323,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Download a cloud-synced catalog entry to this device, preserving its provider identity. */
     fun downloadSyncedTrack(track: TrackEntity) {
-        if (track.source != TrackSource.SYNCED) return
-        val provider = track.remoteProvider.trim().lowercase()
-        val remoteId = track.remoteId?.trim().orEmpty()
-        if (remoteId.isBlank()) {
-            _messages.tryEmit("Не удалось определить источник «${track.title}»")
-            return
-        }
-
-        val videoId = when (provider) {
-            "youtube", "youtube_music" -> remoteId.takeIf {
-                Regex("^[A-Za-z0-9_-]{11}$").matches(it)
-            }
-            "itunes" -> if (remoteId.startsWith("itunes_")) remoteId else "itunes_$remoteId"
-            "apple_music" -> remoteId
-            else -> null
-        }
-        if (videoId.isNullOrBlank()) {
+        val item = syncedTrackToOnlineResult(track)
+        if (item == null) {
             _messages.tryEmit("Для «${track.title}» не удалось восстановить исходный источник")
             return
         }
-
-        val item = OnlineTrackResult(
-            videoId = videoId,
-            title = track.title,
-            artist = track.artist,
-            album = track.album,
-            durationMs = track.durationMs,
-            thumbnailUrl = track.artworkUri.orEmpty(),
-            provider = provider
-        )
         viewModelScope.launch { performDownload(item) }
     }
 

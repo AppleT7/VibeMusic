@@ -511,7 +511,11 @@ fun TrackRow(
                             }
                         )
                     }
-                    if (track.source == TrackSource.SYNCED && onDownloadToDevice != null) {
+                    if (
+                        track.source == TrackSource.SYNCED &&
+                        track.remoteProvider.trim().lowercase() in setOf("youtube", "youtube_music", "itunes", "apple_music") &&
+                        onDownloadToDevice != null
+                    ) {
                         DropdownMenuItem(
                             text = { Text("Скачать на устройство", color = SpotifyGreen) },
                             leadingIcon = { Icon(Icons.Default.Download, null, tint = SpotifyGreen) },
