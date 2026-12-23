@@ -322,30 +322,40 @@ class TrackDownloader(
         allowOpusAudio: Boolean = false
     ): List<ResolvedVideoStream> {
         if (track.videoId.startsWith("sc_")) return emptyList()
+
+        // Catalogue IDs are not YouTube video IDs, even when they happen to be 11 characters.
+        // Resolve Apple Music and iTunes entries by title/artist before considering the ID shape.
+        if (track.videoId.startsWith("itunes_") || track.provider.equals("apple_music", ignoreCase = true)) {
+            val query = "${track.artist} - ${track.title}".trim()
+            if (query.isBlank()) return emptyList()
+            val matches = searchClient.searchSongs(query).getOrNull().orEmpty()
+                .filter { isYouTubeVideoId(it.videoId) }
+                .take(2)
+            for (candidate in matches) {
+                val resolved = searchClient.resolvePlayableAudioStreams(
+                    candidate.videoId, maxStreams, forceRefresh, allowOpusAudio
+                )
+                if (resolved.isNotEmpty()) return resolved
+            }
+            return emptyList()
+        }
+
         if (isYouTubeVideoId(track.videoId)) {
-            val primary = searchClient.resolvePlayableAudioStreams(track.videoId, maxStreams, forceRefresh, allowOpusAudio)
+            val primary = searchClient.resolvePlayableAudioStreams(
+                track.videoId, maxStreams, forceRefresh, allowOpusAudio
+            )
             if (primary.isNotEmpty()) return primary
             val query = "${track.artist} - ${track.title}".trim()
             if (query.isNotBlank()) {
                 val alternates = searchClient.searchSongs(query).getOrNull().orEmpty()
                     .filter { isYouTubeVideoId(it.videoId) && it.videoId != track.videoId }
                     .take(2)
-                for (alt in alternates) {
-                    val resolved = searchClient.resolvePlayableAudioStreams(alt.videoId, 1, forceRefresh, allowOpusAudio)
+                for (alternate in alternates) {
+                    val resolved = searchClient.resolvePlayableAudioStreams(
+                        alternate.videoId, 1, forceRefresh, allowOpusAudio
+                    )
                     if (resolved.isNotEmpty()) return resolved
                 }
-            }
-            return emptyList()
-        }
-        if (track.videoId.startsWith("itunes_") || track.provider == "apple_music") {
-            val query = "${track.artist} - ${track.title}".trim()
-            if (query.isBlank()) return emptyList()
-            val matches = searchClient.searchSongs(query).getOrNull().orEmpty()
-                .filter { isYouTubeVideoId(it.videoId) }
-                .take(2)
-            for (cand in matches) {
-                val resolved = searchClient.resolvePlayableAudioStreams(cand.videoId, maxStreams, forceRefresh)
-                if (resolved.isNotEmpty()) return resolved
             }
         }
         return emptyList()
