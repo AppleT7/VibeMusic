@@ -43,6 +43,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -79,11 +80,14 @@ class MusicRepository(
 
     val allTracks: Flow<List<TrackEntity>> = trackDao.observeAllTracks()
     val favoriteTracks: Flow<List<TrackEntity>> = trackDao.observeFavoriteTracks()
+    // Do not surface stale Room rows as downloaded after the underlying file was deleted.
     val downloadedTracks: Flow<List<TrackEntity>> = trackDao.observeBySource(TrackSource.DOWNLOADED)
+        .map { rows -> rows.filter(TrackAvailabilityPolicy::isDownloaded) }
     val localTracks: Flow<List<TrackEntity>> = trackDao.observeBySource(TrackSource.LOCAL)
     val recentTracks: Flow<List<TrackEntity>> = trackDao.observeRecentTracks(12)
     val mostPlayedTracks: Flow<List<TrackEntity>> = trackDao.observeMostPlayed(12)
-    val downloadedRemoteIds: Flow<List<String>> = trackDao.observeDownloadedRemoteIds()
+    val downloadedRemoteIds: Flow<List<String>> = downloadedTracks
+        .map { rows -> rows.mapNotNull { it.remoteId } }
     val playlistsWithTracks: Flow<List<PlaylistWithTracks>> = playlistDao.observePlaylistsWithTracks()
     val savedQueues: Flow<List<SavedQueueEntity>> = savedQueueDao.observeAll()
     val communityTracks: Flow<List<CommunityTrackEntity>> = communityTrackDao.observeAll()
@@ -98,14 +102,18 @@ class MusicRepository(
     suspend fun resolvePlayableTracks(tracks: List<TrackEntity>): List<Pair<Int, TrackEntity>> {
         val downloaded = trackDao.getAllTracksOnce().filter { it.source == TrackSource.DOWNLOADED }
         return tracks.mapIndexedNotNull { index, track ->
-            if (track.source != TrackSource.SYNCED) index to track
-            else {
-                val identity = LibraryTrackIdentityResolver.fromDownloadedTrack(track)
-                    ?: return@mapIndexedNotNull null
-                val match = downloaded.firstOrNull {
-                    LibraryTrackIdentityResolver.fromDownloadedTrack(it) == identity
-                } ?: return@mapIndexedNotNull null
-                index to match
+            when (track.source) {
+                TrackSource.SYNCED -> {
+                    val identity = LibraryTrackIdentityResolver.fromDownloadedTrack(track)
+                        ?: return@mapIndexedNotNull null
+                    val match = downloaded.firstOrNull {
+                        TrackAvailabilityPolicy.isDownloaded(it) &&
+                            LibraryTrackIdentityResolver.fromDownloadedTrack(it) == identity
+                    } ?: return@mapIndexedNotNull null
+                    index to match
+                }
+                TrackSource.DOWNLOADED -> if (TrackAvailabilityPolicy.isDownloaded(track)) index to track else null
+                TrackSource.LOCAL -> if (TrackAvailabilityPolicy.isAvailableOffline(track)) index to track else null
             }
         }
     }
@@ -412,6 +420,12 @@ class MusicRepository(
     suspend fun searchOnline(query: String): Result<List<OnlineTrackResult>> =
         searchClient.searchSongs(query)
 
+    private fun hasSameProviderIdentity(track: TrackEntity, item: OnlineTrackResult): Boolean {
+        val existing = LibraryTrackIdentityResolver.fromDownloadedRemoteId(track.remoteProvider, track.remoteId)
+        val requested = LibraryTrackIdentityResolver.fromDownloadedRemoteId(item.provider, item.videoId)
+        return existing != null && existing == requested
+    }
+
     suspend fun downloadOnlineTrack(
         item: OnlineTrackResult,
         audioFormat: String,
@@ -421,12 +435,12 @@ class MusicRepository(
         trackInsertMutex.withLock {
             val existing = trackDao.getAllTracksOnce()
             val downloadedById = existing.firstOrNull {
-                it.remoteId == item.videoId && TrackAvailabilityPolicy.isDownloaded(it)
+                hasSameProviderIdentity(it, item) && TrackAvailabilityPolicy.isDownloaded(it)
             }
             if (downloadedById != null) return Result.success(downloadedById)
 
             val hasSyncedIdentity = existing.any {
-                it.remoteId == item.videoId && it.source == TrackSource.SYNCED
+                hasSameProviderIdentity(it, item) && it.source == TrackSource.SYNCED
             }
             if (!hasSyncedIdentity) {
                 val duplicate = findDuplicate(existing, item.title, item.artist)
@@ -440,7 +454,7 @@ class MusicRepository(
         return result.map { entity ->
             trackInsertMutex.withLock {
                 val existing = trackDao.getAllTracksOnce()
-                val sameIdentity = existing.filter { it.remoteId == item.videoId }
+                val sameIdentity = existing.filter { hasSameProviderIdentity(it, item) }
                 val alreadyDownloaded = sameIdentity.firstOrNull {
                     TrackAvailabilityPolicy.isDownloaded(it)
                 }

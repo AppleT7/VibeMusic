@@ -512,7 +512,8 @@ fun TrackRow(
                         )
                     }
                     if (
-                        track.source == TrackSource.SYNCED &&
+                        !isOfflineAvailable &&
+                        track.source in setOf(TrackSource.SYNCED, TrackSource.DOWNLOADED) &&
                         track.remoteProvider.trim().lowercase() in setOf("youtube", "youtube_music", "itunes", "apple_music") &&
                         onDownloadToDevice != null
                     ) {
