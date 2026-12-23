@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
@@ -72,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.vibemusic.app.data.local.AiTrackDetector
 import com.vibemusic.app.data.local.TrackEntity
+import com.vibemusic.app.data.local.TrackAvailabilityPolicy
 import com.vibemusic.app.data.local.TrackSource
 import com.vibemusic.app.ui.theme.LocalCompactMode
 import com.vibemusic.app.ui.theme.LocalCornerRadius
@@ -153,7 +155,8 @@ fun TrackRow(
     isSelected: Boolean = false,
     onDelete: (() -> Unit)? = null,
     onDeleteFromDevice: (() -> Unit)? = null,
-    onRemoveFromPlaylist: (() -> Unit)? = null
+    onRemoveFromPlaylist: (() -> Unit)? = null,
+    onDownloadToDevice: (() -> Unit)? = null
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val compact = LocalCompactMode.current
@@ -164,6 +167,12 @@ fun TrackRow(
     val scope = rememberCoroutineScope()
     val swipeOffsetX = remember(track.uri) { Animatable(0f) }
 
+    val isOfflineAvailable = remember(track.source, track.uri, track.filePath) {
+        TrackAvailabilityPolicy.isAvailableOffline(track)
+    }
+    val isDownloaded = remember(track.source, track.uri, track.filePath) {
+        TrackAvailabilityPolicy.isDownloaded(track)
+    }
     val formatBadge = remember(track.filePath) {
         if (track.filePath.isBlank()) null
         else File(track.filePath).extension.uppercase().takeIf { it.length in 2..4 }
@@ -307,7 +316,7 @@ fun TrackRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    if (track.id > 0) {
+                    if (isOfflineAvailable) {
                         Icon(
                             imageVector = Icons.Default.DownloadDone,
                             contentDescription = "Офлайн",
@@ -502,7 +511,17 @@ fun TrackRow(
                             }
                         )
                     }
-                    if (onDelete != null && track.source != TrackSource.DOWNLOADED) {
+                    if (track.source == TrackSource.SYNCED && onDownloadToDevice != null) {
+                        DropdownMenuItem(
+                            text = { Text("Скачать на устройство", color = SpotifyGreen) },
+                            leadingIcon = { Icon(Icons.Default.Download, null, tint = SpotifyGreen) },
+                            onClick = {
+                                menuExpanded = false
+                                onDownloadToDevice()
+                            }
+                        )
+                    }
+                    if (onDelete != null && !isDownloaded) {
                         DropdownMenuItem(
                             text = { Text("Скрыть", color = SpotifyTextPrimary) },
                             leadingIcon = { Icon(Icons.Default.VisibilityOff, null, tint = SpotifyTextSecondary) },
@@ -512,7 +531,9 @@ fun TrackRow(
                             }
                         )
                     }
-                    if (onDeleteFromDevice != null || (onDelete != null && track.source == TrackSource.DOWNLOADED)) {
+                    if (isOfflineAvailable &&
+                        (onDeleteFromDevice != null || (onDelete != null && isDownloaded))
+                    ) {
                         DropdownMenuItem(
                             text = { Text("Удалить с устройства", color = Color(0xFFFF7070)) },
                             leadingIcon = { Icon(Icons.Default.DeleteForever, null, tint = Color(0xFFFF7070)) },

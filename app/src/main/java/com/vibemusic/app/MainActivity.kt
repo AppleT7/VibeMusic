@@ -1367,6 +1367,7 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                 onBatchDelete = { vm.batchDeleteTracks(it) },
                                 onDeleteTrack = { vm.deleteTrack(it) },
                                 onDeleteFromDevice = { trackToDeleteConfirm = it },
+                                onDownloadTrack = { vm.downloadSyncedTrack(it) },
                                 onMarkAllFavorites = { vm.markAllAsFavorites() },
                                 onDownloadAll = { vm.downloadAllTracks(it) },
                                 onCreatePlaylist = { showCreatePlaylist = true },

@@ -88,6 +88,7 @@ class YouTubeMusicSearchClient {
     }
 
     private val resolvedAudioCache = StreamUrlCache<List<ResolvedVideoStream>>(ttlMs = 180_000L)
+    private val resolvedPlaybackAudioCache = StreamUrlCache<List<ResolvedVideoStream>>(ttlMs = 180_000L)
 
     private val searchCache = object : LinkedHashMap<String, Pair<Long, List<OnlineTrackResult>>>(60, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, List<OnlineTrackResult>>>?): Boolean = size > 60
@@ -689,7 +690,11 @@ class YouTubeMusicSearchClient {
         }
     }
 
-    private fun queryInnertubeAudioCandidates(videoId: String, clientConfig: InnertubeClient): List<ResolvedVideoStream> {
+    private fun queryInnertubeAudioCandidates(
+        videoId: String,
+        clientConfig: InnertubeClient,
+        allowOpusAudio: Boolean = false
+    ): List<ResolvedVideoStream> {
         val streamingData = fetchInnertubeStreamingData(videoId, clientConfig) ?: return emptyList()
         val scored = mutableListOf<Pair<Int, ResolvedVideoStream>>()
         val adaptive = streamingData.optJSONArray("adaptiveFormats")
@@ -699,7 +704,11 @@ class YouTubeMusicSearchClient {
                 val mime = fmt.optString("mimeType")
                 val url = fmt.optString("url")
                 val bitrate = fmt.optInt("bitrate", fmt.optInt("averageBitrate", 0))
-                val score = StreamCandidatePolicy.scoreAudioCandidate(mime, url, bitrate) ?: continue
+                val score = (if (allowOpusAudio) {
+                    StreamCandidatePolicy.scorePlaybackAudioCandidate(mime, url, bitrate)
+                } else {
+                    StreamCandidatePolicy.scoreAudioCandidate(mime, url, bitrate)
+                }) ?: continue
                 scored += score to ResolvedVideoStream(
                     url = url,
                     isHls = false,
@@ -748,22 +757,28 @@ class YouTubeMusicSearchClient {
     suspend fun resolvePlayableAudioStreams(
         videoId: String,
         maxStreams: Int = 1,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        allowOpusAudio: Boolean = false
     ): List<ResolvedVideoStream> = withContext(Dispatchers.IO) {
         val limit = maxStreams.coerceAtLeast(1)
+        val cache = if (allowOpusAudio) resolvedPlaybackAudioCache else resolvedAudioCache
         if (!forceRefresh) {
-            // Prefer the cached playback URL immediately. DownloadTrack explicitly asks for a
-            // fresh candidate list only after this cached URL fails to transfer.
-            resolvedAudioCache.get(videoId)?.takeIf { it.isNotEmpty() }?.let {
+            cache.get(videoId)?.takeIf { it.isNotEmpty() }?.let {
                 return@withContext it.take(limit)
             }
+            if (allowOpusAudio) {
+                resolvedAudioCache.get(videoId)?.takeIf { it.isNotEmpty() }?.let {
+                    return@withContext it.take(limit)
+                }
+            }
         } else {
-            resolvedAudioCache.remove(videoId)
+            cache.remove(videoId)
+            if (allowOpusAudio) resolvedAudioCache.remove(videoId)
         }
         val out = mutableListOf<ResolvedVideoStream>()
         val seen = mutableSetOf<String>()
         for (clientConfig in innertubeClients) {
-            val candidates = queryInnertubeAudioCandidates(videoId, clientConfig)
+            val candidates = queryInnertubeAudioCandidates(videoId, clientConfig, allowOpusAudio)
             for (cand in candidates) {
                 if (out.size >= limit) break
                 if (!seen.add(cand.url)) continue
@@ -797,7 +812,7 @@ class YouTubeMusicSearchClient {
                 }
             }
         }
-        if (out.isNotEmpty()) resolvedAudioCache.put(videoId, out.toList())
+        if (out.isNotEmpty()) cache.put(videoId, out.toList())
         out
     }
 

@@ -14,6 +14,7 @@ import com.vibemusic.app.data.local.PlaylistTrackCrossRef
 import com.vibemusic.app.data.local.PlaylistWithTracks
 import com.vibemusic.app.data.local.SavedQueueEntity
 import com.vibemusic.app.data.local.TrackEntity
+import com.vibemusic.app.data.local.TrackAvailabilityPolicy
 import com.vibemusic.app.data.local.TrackMetadataCleaner
 import com.vibemusic.app.data.local.TrackSource
 import com.vibemusic.app.data.prefs.AppPreferences
@@ -418,31 +419,66 @@ class MusicRepository(
         onProgress: (Float) -> Unit
     ): Result<TrackEntity> {
         trackInsertMutex.withLock {
-            val existingById = trackDao.getByRemoteId(item.videoId)
-            if (existingById != null && File(existingById.filePath).exists()) {
-                return Result.success(existingById)
+            val existing = trackDao.getAllTracksOnce()
+            val downloadedById = existing.firstOrNull {
+                it.remoteId == item.videoId && TrackAvailabilityPolicy.isDownloaded(it)
             }
-            val dup = findDuplicate(trackDao.getAllTracksOnce(), item.title, item.artist)
-            if (dup != null) {
-                return Result.success(dup)
+            if (downloadedById != null) return Result.success(downloadedById)
+
+            val hasSyncedIdentity = existing.any {
+                it.remoteId == item.videoId && it.source == TrackSource.SYNCED
+            }
+            if (!hasSyncedIdentity) {
+                val duplicate = findDuplicate(existing, item.title, item.artist)
+                if (duplicate != null && TrackAvailabilityPolicy.isAvailableOffline(duplicate)) {
+                    return Result.success(duplicate)
+                }
             }
         }
+
         val result = downloader.downloadTrack(item, audioFormat, allowYtDlp = allowYtDlp, onProgress = onProgress)
         return result.map { entity ->
             trackInsertMutex.withLock {
-                val existingById = trackDao.getByRemoteId(item.videoId)
-                if (existingById != null && File(existingById.filePath).exists()) {
-                    if (entity.filePath != existingById.filePath) {
-                        runCatching { File(entity.filePath).delete() }
-                    }
-                    return@withLock existingById
+                val existing = trackDao.getAllTracksOnce()
+                val sameIdentity = existing.filter { it.remoteId == item.videoId }
+                val alreadyDownloaded = sameIdentity.firstOrNull {
+                    TrackAvailabilityPolicy.isDownloaded(it)
                 }
-                val dup = findDuplicate(trackDao.getAllTracksOnce(), entity.title, entity.artist)
-                if (dup != null) {
-                    if (entity.filePath != dup.filePath) {
+                if (alreadyDownloaded != null) {
+                    if (entity.filePath != alreadyDownloaded.filePath) {
                         runCatching { File(entity.filePath).delete() }
                     }
-                    return@withLock dup
+                    return@withLock alreadyDownloaded
+                }
+
+                // Upgrade metadata-only rows in place so playlist links and cloud mappings keep their IDs.
+                val metadataRow = sameIdentity.firstOrNull { it.source == TrackSource.SYNCED }
+                    ?: sameIdentity.firstOrNull { it.source == TrackSource.DOWNLOADED }
+                if (metadataRow != null) {
+                    val upgraded = metadataRow.copy(
+                        title = entity.title,
+                        artist = entity.artist,
+                        album = entity.album.ifBlank { metadataRow.album },
+                        durationMs = entity.durationMs.takeIf { it > 0L } ?: metadataRow.durationMs,
+                        uri = entity.uri,
+                        filePath = entity.filePath,
+                        artworkUri = entity.artworkUri ?: metadataRow.artworkUri,
+                        source = TrackSource.DOWNLOADED,
+                        remoteId = item.videoId,
+                        remoteProvider = entity.remoteProvider.ifBlank {
+                            item.provider.ifBlank { metadataRow.remoteProvider }
+                        }
+                    )
+                    trackDao.update(upgraded)
+                    return@withLock upgraded
+                }
+
+                val duplicate = findDuplicate(existing, entity.title, entity.artist)
+                if (duplicate != null && TrackAvailabilityPolicy.isAvailableOffline(duplicate)) {
+                    if (entity.filePath != duplicate.filePath) {
+                        runCatching { File(entity.filePath).delete() }
+                    }
+                    return@withLock duplicate
                 }
                 val id = trackDao.insert(entity)
                 entity.copy(id = id)

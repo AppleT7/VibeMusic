@@ -184,7 +184,8 @@ class TrackDownloader(
 
             val ytdlSource = when {
                 track.videoId.startsWith("sc_") -> track.watchUrl.ifBlank { "ytsearch1:${track.artist} - ${track.title}" }
-                track.videoId.startsWith("itunes_") -> "ytsearch1:${track.artist} - ${track.title}"
+                track.videoId.startsWith("itunes_") || track.provider == "apple_music" ->
+                    "ytsearch1:${track.artist} - ${track.title}"
                 else -> "https://www.youtube.com/watch?v=${track.videoId}"
             }
 
@@ -246,8 +247,10 @@ class TrackDownloader(
                 if (!scUrl.isNullOrBlank()) return@runCatching scUrl
             }
 
-            if (isYouTubeVideoId(track.videoId) || track.videoId.startsWith("itunes_")) {
-                val streams = resolveYouTubeStreamsForTrack(track, maxStreams = 1, forceRefresh = forceRefresh)
+            if (isYouTubeVideoId(track.videoId) || track.videoId.startsWith("itunes_") || track.provider == "apple_music") {
+                val streams = resolveYouTubeStreamsForTrack(
+                    track, maxStreams = 1, forceRefresh = forceRefresh, allowOpusAudio = true
+                )
                 val fast = streams.firstOrNull()?.url
                 if (!fast.isNullOrBlank()) return@runCatching fast
             }
@@ -292,7 +295,8 @@ class TrackDownloader(
 
             val targetUrl = when {
                 track.videoId.startsWith("sc_") -> track.watchUrl.ifBlank { "ytsearch1:${track.artist} - ${track.title}" }
-                track.videoId.startsWith("itunes_") -> "ytsearch1:${track.artist} - ${track.title}"
+                track.videoId.startsWith("itunes_") || track.provider == "apple_music" ->
+                    "ytsearch1:${track.artist} - ${track.title}"
                 else -> "https://www.youtube.com/watch?v=${track.videoId}"
             }
             val infoUrl = resolveWithYtDlp(targetUrl)
@@ -314,11 +318,12 @@ class TrackDownloader(
     private suspend fun resolveYouTubeStreamsForTrack(
         track: OnlineTrackResult,
         maxStreams: Int,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        allowOpusAudio: Boolean = false
     ): List<ResolvedVideoStream> {
         if (track.videoId.startsWith("sc_")) return emptyList()
         if (isYouTubeVideoId(track.videoId)) {
-            val primary = searchClient.resolvePlayableAudioStreams(track.videoId, maxStreams, forceRefresh)
+            val primary = searchClient.resolvePlayableAudioStreams(track.videoId, maxStreams, forceRefresh, allowOpusAudio)
             if (primary.isNotEmpty()) return primary
             val query = "${track.artist} - ${track.title}".trim()
             if (query.isNotBlank()) {
@@ -326,13 +331,13 @@ class TrackDownloader(
                     .filter { isYouTubeVideoId(it.videoId) && it.videoId != track.videoId }
                     .take(2)
                 for (alt in alternates) {
-                    val resolved = searchClient.resolvePlayableAudioStreams(alt.videoId, 1, forceRefresh)
+                    val resolved = searchClient.resolvePlayableAudioStreams(alt.videoId, 1, forceRefresh, allowOpusAudio)
                     if (resolved.isNotEmpty()) return resolved
                 }
             }
             return emptyList()
         }
-        if (track.videoId.startsWith("itunes_")) {
+        if (track.videoId.startsWith("itunes_") || track.provider == "apple_music") {
             val query = "${track.artist} - ${track.title}".trim()
             if (query.isBlank()) return emptyList()
             val matches = searchClient.searchSongs(query).getOrNull().orEmpty()

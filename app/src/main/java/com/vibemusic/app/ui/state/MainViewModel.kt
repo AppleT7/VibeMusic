@@ -22,6 +22,7 @@ import com.vibemusic.app.data.local.PlaylistEntity
 import com.vibemusic.app.data.local.PlaylistWithTracks
 import com.vibemusic.app.data.local.SavedQueueEntity
 import com.vibemusic.app.data.local.TrackEntity
+import com.vibemusic.app.data.local.TrackAvailabilityPolicy
 import com.vibemusic.app.data.local.TrackSource
 import com.vibemusic.app.data.local.TrackMetadataCleaner
 import com.vibemusic.app.data.prefs.AppBgPreset
@@ -1100,7 +1101,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             // 1. Check offline library first
             val local = allTracks.value.firstOrNull {
-                TrackMetadataCleaner.coreTitleKey(it.title) == TrackMetadataCleaner.coreTitleKey(item.title) &&
+                TrackAvailabilityPolicy.isAvailableOffline(it) &&
+                    TrackMetadataCleaner.coreTitleKey(it.title) == TrackMetadataCleaner.coreTitleKey(item.title) &&
                     TrackMetadataCleaner.artistsMatch(it.artist, item.artist)
             }
             if (local != null) {
@@ -1303,6 +1305,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Download a cloud-synced catalog entry to this device, preserving its provider identity. */
+    fun downloadSyncedTrack(track: TrackEntity) {
+        if (track.source != TrackSource.SYNCED) return
+        val provider = track.remoteProvider.trim().lowercase()
+        val remoteId = track.remoteId?.trim().orEmpty()
+        if (remoteId.isBlank()) {
+            _messages.tryEmit("Не удалось определить источник «${track.title}»")
+            return
+        }
+
+        val videoId = when (provider) {
+            "youtube", "youtube_music" -> remoteId.takeIf {
+                Regex("^[A-Za-z0-9_-]{11}$").matches(it)
+            }
+            "itunes" -> if (remoteId.startsWith("itunes_")) remoteId else "itunes_$remoteId"
+            "apple_music" -> remoteId
+            else -> null
+        }
+        if (videoId.isNullOrBlank()) {
+            _messages.tryEmit("Для «${track.title}» не удалось восстановить исходный источник")
+            return
+        }
+
+        val item = OnlineTrackResult(
+            videoId = videoId,
+            title = track.title,
+            artist = track.artist,
+            album = track.album,
+            durationMs = track.durationMs,
+            thumbnailUrl = track.artworkUri.orEmpty(),
+            provider = provider
+        )
+        viewModelScope.launch { performDownload(item) }
+    }
+
     private suspend fun performDownload(item: OnlineTrackResult) {
         if (_downloadProgress.value.containsKey(item.videoId)) return
         _downloadProgress.value = _downloadProgress.value + (item.videoId to 0.01f)
@@ -1323,9 +1360,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             // 1. Offline library track match
             val local = allTracks.value.firstOrNull {
-                it.remoteId == item.videoId ||
-                    (TrackMetadataCleaner.coreTitleKey(it.title) == TrackMetadataCleaner.coreTitleKey(item.title) &&
-                        TrackMetadataCleaner.artistsMatch(it.artist, item.artist))
+                TrackAvailabilityPolicy.isAvailableOffline(it) &&
+                    (it.remoteId == item.videoId ||
+                        (TrackMetadataCleaner.coreTitleKey(it.title) == TrackMetadataCleaner.coreTitleKey(item.title) &&
+                            TrackMetadataCleaner.artistsMatch(it.artist, item.artist)))
             }
             if (local != null) {
                 playerController.playQueue(listOf(local), 0)

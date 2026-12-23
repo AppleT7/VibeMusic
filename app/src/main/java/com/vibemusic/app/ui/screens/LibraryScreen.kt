@@ -136,6 +136,7 @@ fun LibraryScreen(
     onBatchDelete: (Set<Long>) -> Unit = {},
     onDeleteTrack: (TrackEntity) -> Unit,
     onDeleteFromDevice: (TrackEntity) -> Unit,
+    onDownloadTrack: (TrackEntity) -> Unit = {},
     onMarkAllFavorites: () -> Unit,
     onDownloadAll: (List<TrackEntity>) -> Unit,
     onCreatePlaylist: () -> Unit,
@@ -922,7 +923,8 @@ fun LibraryScreen(
                                     onShowTrackInfo = { onShowTrackInfo(track) },
                                     onBlockArtist = { onBlockArtist(track.artist) },
                                     onDelete = { onDeleteTrack(track) },
-                                    onDeleteFromDevice = { onDeleteFromDevice(track) }
+                                    onDeleteFromDevice = { onDeleteFromDevice(track) },
+                                    onDownloadToDevice = { onDownloadTrack(track) }
                                 )
                                 }
                             }
