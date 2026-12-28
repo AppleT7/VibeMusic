@@ -26,7 +26,9 @@ fun main() = runBlocking {
         if (!ok) failures++
     }
 
-    val musicDir = File("/tmp/vibemusic-music").apply { mkdirs() }
+    val offlineMode = System.getenv("VIBEMUSIC_SMOKE_OFFLINE")?.trim() == "1"
+    val tmpRoot = File(System.getProperty("java.io.tmpdir"))
+    val musicDir = File(tmpRoot, "vibemusic-music").apply { mkdirs() }
     val toneMp3 = File(musicDir, "test-tone.mp3")
     val toneWav = File(musicDir, "test-tone-2.wav")
     if (!toneMp3.isFile || toneMp3.length() < 20_000L) {
@@ -100,37 +102,47 @@ fun main() = runBlocking {
 
     // Charts via network
     val charts = ChartsClient()
-    val chartRes = charts.fetchCharts("Мир")
-    check("apple-charts", chartRes.isSuccess && chartRes.getOrNull()!!.isNotEmpty(),
-        chartRes.exceptionOrNull()?.message ?: "entries=${chartRes.getOrNull()?.size} top=${chartRes.getOrNull()?.firstOrNull()?.let { "${it.title} — ${it.artist}" }}")
+    if (offlineMode) {
+        println("SKIP  apple-charts — VIBEMUSIC_SMOKE_OFFLINE=1")
+    } else {
+        val chartRes = charts.fetchCharts("Мир")
+        check("apple-charts", chartRes.isSuccess && chartRes.getOrNull()!!.isNotEmpty(),
+            chartRes.exceptionOrNull()?.message ?: "entries=${chartRes.getOrNull()?.size} top=${chartRes.getOrNull()?.firstOrNull()?.let { "${it.title} — ${it.artist}" }}")
+    }
 
     // yt-dlp search
     val ytdlp = YtDlpService()
     check("ytdlp-present", ytdlp.findYtDlp() != null, ytdlp.toolsStatus())
-    val search = ytdlp.search("Rick Astley Never Gonna Give You Up", 3)
-    check("ytdlp-search", search.isSuccess && search.getOrNull()!!.isNotEmpty(),
-        search.exceptionOrNull()?.message ?: "results=${search.getOrNull()?.size} first=${search.getOrNull()?.firstOrNull()?.title}")
-    if (search.isSuccess) {
-        val first = search.getOrNull()!!.firstOrNull()
-        val web = first?.webpageUrl
-        if (web != null) {
-            val stream = ytdlp.resolveStreamUrl(web)
-            check("ytdlp-stream-resolve", stream.isSuccess && stream.getOrNull()!!.startsWith("http"),
-                stream.exceptionOrNull()?.message ?: "urlLen=${stream.getOrNull()?.length}")
+    if (offlineMode) {
+        println("SKIP  ytdlp-search — VIBEMUSIC_SMOKE_OFFLINE=1")
+        println("SKIP  ytdlp-stream-resolve — VIBEMUSIC_SMOKE_OFFLINE=1")
+        println("SKIP  itunes-search — VIBEMUSIC_SMOKE_OFFLINE=1")
+    } else {
+        val search = ytdlp.search("Rick Astley Never Gonna Give You Up", 3)
+        check("ytdlp-search", search.isSuccess && search.getOrNull()!!.isNotEmpty(),
+            search.exceptionOrNull()?.message ?: "results=${search.getOrNull()?.size} first=${search.getOrNull()?.firstOrNull()?.title}")
+        if (search.isSuccess) {
+            val first = search.getOrNull()!!.firstOrNull()
+            val web = first?.webpageUrl
+            if (web != null) {
+                val stream = ytdlp.resolveStreamUrl(web)
+                check("ytdlp-stream-resolve", stream.isSuccess && stream.getOrNull()!!.startsWith("http"),
+                    stream.exceptionOrNull()?.message ?: "urlLen=${stream.getOrNull()?.length}")
+            }
         }
+
+        // iTunes search (fallback source)
+        val itunes = charts.searchItunes("Rick Astley")
+        check("itunes-search", itunes.isSuccess && itunes.getOrNull()!!.isNotEmpty(),
+            itunes.exceptionOrNull()?.message ?: "results=${itunes.getOrNull()?.size} first=${itunes.getOrNull()?.firstOrNull()?.title}")
     }
 
-    // iTunes search (fallback source)
-    val itunes = charts.searchItunes("Rick Astley")
-    check("itunes-search", itunes.isSuccess && itunes.getOrNull()!!.isNotEmpty(),
-        itunes.exceptionOrNull()?.message ?: "results=${itunes.getOrNull()?.size} first=${itunes.getOrNull()?.firstOrNull()?.title}")
-
     // yt-dlp download -> MP3 using a local HTTP source (proves downloader/ffmpeg pipeline without CDN dependency)
-    val dlDir = File("/tmp/vibemusic-downloads").apply { mkdirs() }
+    val dlDir = File(tmpRoot, "vibemusic-downloads").apply { mkdirs() }
     dlDir.listFiles()?.forEach { if (it.name.startsWith("smoke")) it.delete() }
     val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
     server.createContext("/") { ex ->
-        val bytes = File("/tmp/vibemusic-music/test-tone.mp3").readBytes()
+        val bytes = toneMp3.readBytes()
         ex.responseHeaders.add("Content-Type", "audio/mpeg")
         ex.sendResponseHeaders(200, bytes.size.toLong())
         ex.responseBody.use { it.write(bytes) }
@@ -144,10 +156,14 @@ fun main() = runBlocking {
         dl.exceptionOrNull()?.message ?: "file=${f?.name} bytes=${f?.length()}")
 
     // Security guards and real Supabase REST connectivity (uses generated build config / env)
-    val supabase = SupabaseClient()
-    val conn = supabase.testConnection(AppBuildInfo.supabaseUrl, AppBuildInfo.supabaseAnonKey)
-    check("supabase-rest-connection", conn.isSuccess,
-        conn.exceptionOrNull()?.message ?: "configured=${AppBuildInfo.supabaseUrl.isNotBlank()} schema=ok")
+    if (offlineMode) {
+        println("SKIP  supabase-rest-connection — VIBEMUSIC_SMOKE_OFFLINE=1")
+    } else {
+        val supabase = SupabaseClient()
+        val conn = supabase.testConnection(AppBuildInfo.supabaseUrl, AppBuildInfo.supabaseAnonKey)
+        check("supabase-rest-connection", conn.isSuccess,
+            conn.exceptionOrNull()?.message ?: "configured=${AppBuildInfo.supabaseUrl.isNotBlank()} schema=ok")
+    }
     val badEmail = EmailDomainValidator.validate("user@gmial.com")
     val goodEmailShape = EmailDomainValidator.validate("user@example.com")
     check("email-domain-typo-guard", badEmail.isFailure || goodEmailShape.isSuccess,

@@ -1428,4 +1428,42 @@ class MusicRepository(
         }
         repaired + sidxFixedCount.get()
     }
+
+    data class LibraryFileHealthReport(
+        val demotedCount: Int,
+        val missingLocalCount: Int,
+        val healthyCount: Int
+    )
+
+    /**
+     * Checks DOWNLOADED and LOCAL rows against disk reality.
+     * Missing DOWNLOADED rows are demoted back to SYNCED placeholders so favorites/playlists
+     * stay intact and can be re-downloaded in-place.
+     */
+    suspend fun verifyAndRepairLibraryFiles(): LibraryFileHealthReport = withContext(Dispatchers.IO) {
+        val allTracks = trackDao.getAllTracksOnce()
+        val plan = com.vibemusic.app.player.MixedQueueNavigator.buildRepairPlan(allTracks) { path ->
+            runCatching { File(path).isFile }.getOrDefault(false)
+        }
+        val byId = allTracks.associateBy { it.id }
+        var demoted = 0
+        for (id in plan.demoteToSyncedIds) {
+            val row = byId[id] ?: continue
+            val fallbackUri = row.remoteId?.takeIf { it.isNotBlank() }?.let { "vibemusic-sync://$it" }
+                ?: "vibemusic-sync://missing-${row.id}"
+            trackDao.update(
+                row.copy(
+                    source = TrackSource.SYNCED,
+                    filePath = "",
+                    uri = fallbackUri
+                )
+            )
+            demoted++
+        }
+        LibraryFileHealthReport(
+            demotedCount = demoted,
+            missingLocalCount = plan.missingLocalIds.size,
+            healthyCount = plan.healthyCount
+        )
+    }
 }

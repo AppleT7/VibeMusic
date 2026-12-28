@@ -77,10 +77,12 @@ object DesktopQuoteCardRenderer {
         quote: String,
         trackTitle: String,
         artist: String,
-        accentHex: Int = 0x1ED760
+        accentHex: Int = 0x1ED760,
+        bgTopHex: Int = 0x0F172A,
+        bgBottomHex: Int = 0x090D16
     ): File {
         outputFile.parentFile?.mkdirs()
-        val img = render(quote, trackTitle, artist, accentHex)
+        val img = render(quote, trackTitle, artist, accentHex, bgTopHex, bgBottomHex)
         ImageIO.write(img, "png", outputFile)
         return outputFile
     }

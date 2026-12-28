@@ -333,6 +333,22 @@
     const box = document.getElementById('search-results');
     if (box) box.innerHTML = VM.views.searchResults();
   }
+  const RECENT_SEARCH_KEY = 'vm_recent_searches_v1';
+  function loadRecentSearches() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(RECENT_SEARCH_KEY) || '[]');
+      return Array.isArray(parsed) ? parsed.filter((s) => typeof s === 'string' && s.trim().length >= 2).slice(0, 8) : [];
+    } catch (_) { return []; }
+  }
+  function saveRecentSearch(q) {
+    const clean = String(q || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    if (clean.length < 2) return;
+    const prev = Array.isArray(state.recentSearches) ? state.recentSearches : [];
+    state.recentSearches = [clean].concat(prev.filter((item) => item.toLowerCase() !== clean.toLowerCase())).slice(0, 8);
+    try { localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(state.recentSearches)); } catch (_) {}
+  }
+  state.recentSearches = loadRecentSearches();
+
   async function runSearch() {
     const q = String(state.search.query || '').trim();
     if (!q) {
@@ -341,6 +357,7 @@
       updateSearchResultsDom();
       return;
     }
+    saveRecentSearch(q);
     const seq = ++searchSeq;
     state.search.loading = true;
     state.search.searched = true;
@@ -563,13 +580,31 @@
     if (next === -1) {
       VM.toast('Воспроизведение остановится в конце текущего трека');
     } else if (next > 0) {
+      const fadeMs = 8000;
+      const totalMs = next * 60000;
       state.sleepTimeout = setTimeout(() => {
-        try { VM.getAudio().pause(); } catch (_) {}
-        state.sleepMinutes = 0; state.sleepTimeout = null;
-        VM.toast('Таймер сна: воспроизведение остановлено');
-        render();
-      }, next * 60000);
-      VM.toast('Таймер сна: ' + next + ' мин');
+        const a = VM.getAudio();
+        const savedVol = VM.player.volume;
+        const steps = 16;
+        let step = 0;
+        const fadeTimer = setInterval(() => {
+          step += 1;
+          if (state.sleepMinutes !== next) {
+            clearInterval(fadeTimer);
+            try { if (!VM.player.muted) a.volume = savedVol; } catch (_) {}
+            return;
+          }
+          try { if (!VM.player.muted) a.volume = VM.clamp(savedVol * ((steps - step) / steps), 0, 1); } catch (_) {}
+          if (step >= steps) {
+            clearInterval(fadeTimer);
+            try { a.pause(); if (!VM.player.muted) a.volume = savedVol; } catch (_) {}
+            state.sleepMinutes = 0; state.sleepTimeout = null;
+            VM.toast('Таймер сна: воспроизведение плавно остановлено');
+            render();
+          }
+        }, fadeMs / steps);
+      }, Math.max(0, totalMs - fadeMs));
+      VM.toast('Таймер сна: ' + next + ' мин (плавное затухание)');
     } else {
       VM.toast('Таймер сна выключен');
     }
@@ -725,6 +760,16 @@
       case 'play-chart': {
         const list = state.route === 'home' ? state.charts.items.slice(0, 5) : state.charts.items;
         playFromList(list, parseInt(el.dataset.index || '0', 10));
+        break;
+      }
+      case 'queue-chart': {
+        const item = state.charts.items[parseInt(el.dataset.index || '0', 10)];
+        if (item && VM.addToQueue(item)) VM.toast('Добавлено в очередь: ' + item.title);
+        break;
+      }
+      case 'queue-search': {
+        const item = state.search.items[parseInt(el.dataset.index || '0', 10)];
+        if (item && VM.addToQueue(item)) VM.toast('Добавлено в очередь: ' + item.title);
         break;
       }
       case 'play-chart-all': {
@@ -957,6 +1002,9 @@
         const saved = VM.themeStudio.get(el.dataset.id);
         if (!saved) { VM.toast('Это оформление уже недоступно', true); break; }
         state.theme = normalizeTheme(saved.theme);
+        if (VM.homeLayout && saved.theme && saved.theme.homeLayout) {
+          VM.homeLayout.update(state.theme.preset, saved.theme.homeLayout);
+        }
         applyAndSaveTheme();
         render();
         VM.toast('Оформление применено: ' + saved.name);
@@ -1083,6 +1131,26 @@
         await VM.modals.openShareTrack(VM.player.current);
         break;
       case 'player-lyrics': await VM.toggleLyrics(); break;
+      case 'player-queue': VM.toggleQueue(); break;
+      case 'player-queue-play': VM.playQueueIndex(Number(t.dataset.index)); break;
+      case 'player-queue-move': VM.moveQueueIndex(Number(t.dataset.index), Number(t.dataset.dir)); break;
+      case 'player-queue-remove': VM.removeQueueIndex(Number(t.dataset.index)); break;
+      case 'player-queue-clear':
+        VM.clearQueue();
+        VM.toast('Очередь очищена (текущий трек сохранён)');
+        break;
+      case 'player-queue-save': {
+        const list = (VM.player.queue || []).filter(Boolean);
+        if (!list.length) { VM.toast('Очередь пуста', true); break; }
+        const name = (window.prompt('Название нового плейлиста:', 'Из очереди') || '').trim();
+        if (!name) break;
+        const pl = VM.collection.createPlaylist(name);
+        if (!pl) { VM.toast('Не удалось создать плейлист', true); break; }
+        let added = 0;
+        list.forEach((tr) => { if (VM.collection.addTrackToPlaylist(pl.id, tr)) added++; });
+        VM.toast('Создан плейлист «' + pl.name + '» (' + added + ' тр.)');
+        break;
+      }
       case 'player-eq': VM.toggleEqualizer(); break;
       case 'player-eq-preset': {
         const title = VM.applyEqPreset(t.dataset.preset || '');
@@ -1090,7 +1158,43 @@
         break;
       }
       case 'player-eq-reset': VM.resetEq(); VM.toast('Эквалайзер сброшен'); break;
+      case 'player-audio-fx': {
+        const mode = VM.applyAudioFxMode(t.dataset.fx || 'normal');
+        VM.toast('Режим звука: ' + mode.label);
+        break;
+      }
+      case 'player-track-radio': {
+        const cur = VM.player.current;
+        if (!cur || !VM.waveEngine) { VM.toast('Сначала включите трек', true); break; }
+        VM.waveEngine.setSeedTracks([cur]);
+        VM.toast('Запускаем радио по треку «' + (cur.title || '') + '»…');
+        const res = await VM.waveEngine.start();
+        if (res && !res.ok && res.message) VM.toast(res.message, true);
+        render();
+        break;
+      }
+      case 'search-history-pick': {
+        const q = String(el.dataset.query || '').trim();
+        if (!q) break;
+        state.search.query = q;
+        const inp = document.getElementById('search-input');
+        if (inp) inp.value = q;
+        await runSearch();
+        break;
+      }
+      case 'search-history-clear': {
+        state.recentSearches = [];
+        try { localStorage.removeItem(RECENT_SEARCH_KEY); } catch (_) {}
+        render();
+        break;
+      }
+      case 'player-quote-card': {
+        const ok = VM.exportLyricsQuoteCard(VM.player.current, VM.player.lyricsText, t.dataset.theme || 'vibe_dark');
+        VM.toast(ok ? 'Открытка с цитатой сохранена (PNG)' : 'Сначала загрузите текст песни', !ok);
+        break;
+      }
       case 'player-speed': VM.cycleSpeed(); break;
+      case 'player-crossfade': VM.cycleCrossfade(); break;
       case 'player-timer': cycleSleepTimer(); break;
       case 'player-favorite': toggleFavorite(); break;
       case 'collection-sync': {
@@ -1333,7 +1437,11 @@
         }
         if (kind === 'theme-save-preset') {
           const fd = new FormData(form);
-          const result = VM.themeStudio.save(String(fd.get('name') || ''), state.theme);
+          const themeToSave = Object.assign({}, state.theme);
+          if (VM.homeLayout) {
+            themeToSave.homeLayout = VM.homeLayout.getConfig(state.theme.preset);
+          }
+          const result = VM.themeStudio.save(String(fd.get('name') || ''), themeToSave);
           if (!result.ok) {
             const messages = {
               name: 'Введите название оформления',
@@ -1610,6 +1718,7 @@
     };
     VM.onPlayerChange = () => {
       if (VM.waveEngine) VM.waveEngine.onPlayerChange();
+      if (typeof VM.saveQueueSnapshot === 'function') VM.saveQueueSnapshot();
       if (VM.listeningStats) VM.listeningStats.onPlaybackChange(VM.player.current, VM.player.playing);
       render();
     };

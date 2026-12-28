@@ -1384,6 +1384,7 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                     showWifiTransfer = true
                                 },
                                 onOpenDuplicateCleaner = { showDuplicateCleaner = true },
+                                onVerifyFiles = { vm.verifyLibraryFiles() },
                                 onScanDevice = { vm.scanDeviceMusic() },
                                 onBlockArtist = { vm.blockArtist(it) },
                                 canSyncLibrary = accountState.isCloudAccount && accountState.isCloudConfigured,

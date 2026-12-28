@@ -29,6 +29,8 @@ data class DesktopSettings(
     val dockActions: List<String> = listOf("LYRICS", "SPEED", "EQUALIZER", "OUTPUT", "SLEEP", "MORE"),
     val hudLayoutsJson: String = "",
     val volume: Int = 80,
+    val crossfadeSeconds: Int = 0,
+    val audioOutputDeviceId: String = "",
     val eqBands: List<Float> = List(10) { 0f },
     val eqEnabled: Boolean = false,
     val downloadDir: String = "",
@@ -45,7 +47,8 @@ data class DesktopSettings(
     val waveCharacter: String = "MIX",
     val waveLanguage: String = "ALL",
     val waveHistoryKeys: List<String> = emptyList(),
-    val waveDislikedKeys: List<String> = emptyList()
+    val waveDislikedKeys: List<String> = emptyList(),
+    val recentSearches: List<String> = emptyList()
 )
 
 class DesktopPrefs {

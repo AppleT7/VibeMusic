@@ -573,6 +573,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun verifyLibraryFiles() {
+        if (_isScanning.value) return
+        viewModelScope.launch {
+            _isScanning.value = true
+            val report = runCatching { repository.verifyAndRepairLibraryFiles() }.getOrNull()
+            _isScanning.value = false
+            if (report == null) {
+                _messages.tryEmit("Не удалось проверить файлы библиотеки")
+                return@launch
+            }
+            val msg = when {
+                report.demotedCount == 0 && report.missingLocalCount == 0 ->
+                    "Все файлы на месте (проверено: ${report.healthyCount})"
+                else -> buildString {
+                    append("Проверено: ${report.healthyCount}")
+                    if (report.demotedCount > 0) {
+                        append(" • переведено в облако для повторной загрузки: ${report.demotedCount}")
+                    }
+                    if (report.missingLocalCount > 0) {
+                        append(" • не найдено локальных файлов: ${report.missingLocalCount}")
+                    }
+                }
+            }
+            _messages.tryEmit(msg)
+        }
+    }
+
     fun enrichMetadata(forceRefresh: Boolean = true) {
         if (!_isOnline.value) {
             _messages.tryEmit("Нужен интернет для поиска обложек и авторов.")
@@ -616,9 +643,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val requested = tracks.getOrNull(startIndex)
         if (requested?.source == TrackSource.SYNCED) {
             viewModelScope.launch {
-                val resolvedOffline = repository.resolvePlayableTracks(listOf(requested)).firstOrNull()?.second
-                if (resolvedOffline != null) {
-                    playerController.playQueue(listOf(resolvedOffline), 0)
+                val resolved = repository.resolvePlayableTracks(tracks)
+                val exactOfflineIdx = resolved.indexOfFirst { it.first == startIndex }
+                if (exactOfflineIdx >= 0) {
+                    playerController.playQueue(resolved.map { it.second }, exactOfflineIdx)
+                    return@launch
+                }
+                if (!_isOnline.value) {
+                    val playableOriginalIndices = resolved.map { it.first }.toSet()
+                    val fallbackOrigIdx = com.vibemusic.app.player.MixedQueueNavigator.nextIndex(
+                        queue = tracks,
+                        currentIndex = startIndex,
+                        repeatMode = com.vibemusic.app.player.MixedRepeatMode.ALL
+                    ) { candidate ->
+                        val idx = tracks.indexOf(candidate)
+                        idx in playableOriginalIndices
+                    }
+                    val fallbackResolvedIdx = fallbackOrigIdx?.let { orig ->
+                        resolved.indexOfFirst { it.first == orig }
+                    } ?: -1
+                    if (fallbackResolvedIdx >= 0) {
+                        playerController.playQueue(resolved.map { it.second }, fallbackResolvedIdx)
+                        _messages.tryEmit("Нет сети: «${requested.title}» в облаке, запущен следующий скачанный трек")
+                        return@launch
+                    }
+                    _messages.tryEmit("Нет интернета: скачайте треки на устройство для офлайн-прослушивания")
                     return@launch
                 }
                 val online = TrackSearchMatchValidator.toOnlineTrackResult(requested)
@@ -630,7 +679,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val resolved = repository.resolvePlayableTracks(tracks)
             if (resolved.isEmpty()) {
                 val firstSynced = tracks.firstOrNull { it.source == TrackSource.SYNCED }
-                if (firstSynced != null) {
+                if (firstSynced != null && _isOnline.value) {
                     playOnlineTrack(TrackSearchMatchValidator.toOnlineTrackResult(firstSynced))
                     return@launch
                 }

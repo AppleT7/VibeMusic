@@ -229,6 +229,14 @@
     playAttempt: 0, selectionAttempt: 0, activeTrackId: null,
     loading: false, volume: 0.95, muted: false, speed: 1,
     lyricsOpen: false, lyricsLoading: false, lyricsText: '', lyricsError: '', lyricsTrackId: '',
+    queueOpen: false,
+    audioFxMode: 'normal',
+    crossfadeSec: (() => {
+      try {
+        const v = Number(localStorage.getItem('vm_crossfade_sec') || '0');
+        return [0, 2, 4, 6].includes(v) ? v : 0;
+      } catch (_) { return 0; }
+    })(),
     eqOpen: false, eqEnabled: false, eqBands: Array(10).fill(0),
   });
   try {
@@ -1630,16 +1638,259 @@
   };
 
   VM.toggleShuffle = () => { player.shuffle = !player.shuffle; emit(); };
+  VM.toggleQueue = () => { player.queueOpen = !player.queueOpen; emit(); };
+  VM.playQueueIndex = (index) => {
+    const i = Number(index);
+    if (!Number.isInteger(i) || i < 0 || i >= player.queue.length) return false;
+    playIndex(i);
+    return true;
+  };
+  VM.removeQueueIndex = (index) => {
+    const i = Number(index);
+    if (!Number.isInteger(i) || i < 0 || i >= player.queue.length || i === player.index) return false;
+    player.queue.splice(i, 1);
+    if (i < player.index) player.index -= 1;
+    emit();
+    return true;
+  };
+  VM.moveQueueIndex = (index, direction) => {
+    const i = Number(index);
+    const next = i + (Number(direction) < 0 ? -1 : 1);
+    if (!Number.isInteger(i) || i < 0 || i >= player.queue.length || next < 0 || next >= player.queue.length) return false;
+    const [item] = player.queue.splice(i, 1);
+    player.queue.splice(next, 0, item);
+    if (player.index === i) player.index = next;
+    else if (i < player.index && next >= player.index) player.index -= 1;
+    else if (i > player.index && next <= player.index) player.index += 1;
+    emit();
+    return true;
+  };
+  VM.clearQueue = () => {
+    if (player.current) {
+      player.queue = [player.current];
+      player.index = 0;
+    } else {
+      player.queue = [];
+      player.index = -1;
+    }
+    emit();
+  };
   VM.cycleRepeat = () => {
     player.repeat = player.repeat === 'all' ? 'one' : (player.repeat === 'one' ? 'off' : 'all');
     emit();
   };
+  VM.AUDIO_FX_MODES = [
+    { id: 'normal', label: 'Обычный', speed: 1.0, preservesPitch: true, eqPreset: null },
+    { id: 'slowed', label: 'Slowed', speed: 0.85, preservesPitch: false, eqPreset: 'Bass Boost' },
+    { id: 'nightcore', label: 'Nightcore', speed: 1.22, preservesPitch: false, eqPreset: 'Pop' },
+    { id: 'bass_boost', label: 'Бас+', speed: 1.0, preservesPitch: true, eqPreset: 'Bass Boost' },
+    { id: 'podcast', label: '1.5×', speed: 1.5, preservesPitch: true, eqPreset: 'Vocal' },
+  ];
+
+  function applyAudioPitchAndRate(audio, speed, preservesPitch) {
+    if (!audio) return;
+    try { audio.playbackRate = speed; } catch (_) {}
+    try {
+      if ('preservesPitch' in audio) audio.preservesPitch = preservesPitch;
+      else if ('mozPreservesPitch' in audio) audio.mozPreservesPitch = preservesPitch;
+      else if ('webkitPreservesPitch' in audio) audio.webkitPreservesPitch = preservesPitch;
+    } catch (_) {}
+  }
+
+  VM.applyAudioFxMode = (modeId) => {
+    const mode = VM.AUDIO_FX_MODES.find((m) => m.id === modeId) || VM.AUDIO_FX_MODES[0];
+    player.audioFxMode = mode.id;
+    player.speed = mode.speed;
+    applyAudioPitchAndRate(audioEl, mode.speed, mode.preservesPitch);
+    applyAudioPitchAndRate(localAudioEl, mode.speed, mode.preservesPitch);
+    if (mode.eqPreset && typeof VM.applyEqPreset === 'function') {
+      VM.applyEqPreset(mode.eqPreset);
+    } else if (mode.id === 'normal' && typeof VM.resetEq === 'function') {
+      VM.resetEq();
+    }
+    emit();
+    return mode;
+  };
+
+  VM.playNext = (track) => {
+    if (!track || !track.title) return false;
+    if (!player.queue.length || player.index < 0) {
+      VM.playFromList([track], 0);
+      return true;
+    }
+    const insertAt = Math.min(player.queue.length, player.index + 1);
+    player.queue.splice(insertAt, 0, track);
+    emit();
+    return true;
+  };
+
+  VM.addToQueue = (track) => {
+    if (!track || !track.title) return false;
+    if (!player.queue.length) {
+      VM.playFromList([track], 0);
+      return true;
+    }
+    player.queue.push(track);
+    emit();
+    return true;
+  };
+
+  VM.QUOTE_CARD_THEMES = [
+    { id: 'vibe_dark', label: 'Vibe Dark', top: '#0f172a', bot: '#090d16', card: 'rgba(255,255,255,0.07)', text: '#f8fafc', muted: '#cbd5e1', accent: '#1ed760' },
+    { id: 'neon_glass', label: 'Неон', top: '#1e0b3a', bot: '#090d1f', card: 'rgba(255,255,255,0.09)', text: '#ffffff', muted: '#ddd6fe', accent: '#ff56b2' },
+    { id: 'warm_sunset', label: 'Закат', top: '#3b1518', bot: '#120a14', card: 'rgba(255,255,255,0.08)', text: '#fff7ed', muted: '#fed7aa', accent: '#fb923c' },
+    { id: 'soundcloud', label: 'SoundCloud', top: '#2b1306', bot: '#0e0b0a', card: 'rgba(255,255,255,0.08)', text: '#ffffff', muted: '#fed7aa', accent: '#ff5500' },
+    { id: 'minimal_light', label: 'Светлая', top: '#f8fafc', bot: '#e2e8f0', card: 'rgba(15,23,42,0.06)', text: '#0f172a', muted: '#475569', accent: '#0ea5e9' },
+  ];
+
+  VM.exportLyricsQuoteCard = (track, rawText, themeId) => {
+    if (typeof document === 'undefined') return false;
+    const lines = String(rawText || '')
+      .replace(/\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]/g, '')
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 6);
+    if (!lines.length) return false;
+    const W = 1080, H = 1350;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return false;
+    const theme = VM.QUOTE_CARD_THEMES.find((t) => t.id === themeId) || VM.QUOTE_CARD_THEMES[0];
+    const accent = themeId ? theme.accent : ((VM.state && VM.state.theme && VM.state.theme.accent) || theme.accent);
+    const grad = ctx.createLinearGradient(0, 0, W, H);
+    grad.addColorStop(0, theme.top);
+    grad.addColorStop(1, theme.bot);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = theme.card;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(72, 110, W - 144, H - 220, 44);
+    else ctx.rect(72, 110, W - 144, H - 220);
+    ctx.fill();
+
+    ctx.fillStyle = accent;
+    ctx.fillRect(112, 170, 12, 120);
+
+    ctx.fillStyle = theme.text;
+    ctx.font = '700 48px system-ui, -apple-system, Segoe UI, sans-serif';
+    let y = 370;
+    for (const rawLine of lines) {
+      const words = rawLine.split(/\s+/);
+      let cur = '';
+      for (const word of words) {
+        const cand = cur ? cur + ' ' + word : word;
+        if (ctx.measureText(cand).width <= W - 240 || !cur) {
+          cur = cand;
+        } else {
+          if (y < H - 340) { ctx.fillText(cur, 120, y); y += 68; }
+          cur = word;
+        }
+      }
+      if (cur && y < H - 340) { ctx.fillText(cur, 120, y); y += 74; }
+    }
+
+    ctx.fillStyle = accent;
+    ctx.font = '700 34px system-ui, -apple-system, sans-serif';
+    ctx.fillText(String((track && track.title) || 'VibeMusic').slice(0, 42), 120, H - 250);
+    ctx.fillStyle = theme.muted;
+    ctx.font = '500 28px system-ui, -apple-system, sans-serif';
+    ctx.fillText(String((track && track.artist) || '').slice(0, 52), 120, H - 202);
+    ctx.fillStyle = theme.muted;
+    ctx.font = '700 24px system-ui, -apple-system, sans-serif';
+    ctx.fillText('VibeMusic', 120, H - 144);
+
+    const a = document.createElement('a');
+    const safeName = String((track && track.title) || 'quote').replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 36) || 'quote';
+    a.href = canvas.toDataURL('image/png');
+    a.download = `quote_${safeName}_${theme.id}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    return true;
+  };
+
+  const QUEUE_STORAGE_KEY = 'vm_queue_snapshot_v1';
+  VM.saveQueueSnapshot = () => {
+    try {
+      const safeQueue = (player.queue || [])
+        .filter((tr) => tr && tr.title && tr.provider !== 'local_file')
+        .slice(0, 80)
+        .map((tr) => ({
+          id: tr.id, title: tr.title, artist: tr.artist || '', album: tr.album || '',
+          artworkUrl: tr.artworkUrl || '', streamUrl: tr.streamUrl || '', webpageUrl: tr.webpageUrl || '',
+          source: tr.source || '', provider: tr.provider || '', providerTrackId: tr.providerTrackId || '',
+          durationMs: Number(tr.durationMs || 0), isPreview: Boolean(tr.isPreview),
+        }));
+      localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify({
+        queue: safeQueue,
+        index: safeQueue.length ? VM.clamp(player.index, 0, safeQueue.length - 1) : -1,
+        shuffle: Boolean(player.shuffle),
+        repeat: player.repeat || 'all',
+      }));
+      return true;
+    } catch (_) { return false; }
+  };
+
+  VM.restoreQueueSnapshot = () => {
+    try {
+      const raw = localStorage.getItem(QUEUE_STORAGE_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.queue) || !parsed.queue.length) return false;
+      player.queue = parsed.queue.filter((tr) => tr && tr.title).slice(0, 80);
+      if (!player.queue.length) return false;
+      player.index = VM.clamp(Number(parsed.index) || 0, 0, player.queue.length - 1);
+      player.current = player.queue[player.index] || null;
+      player.shuffle = Boolean(parsed.shuffle);
+      if (['off', 'all', 'one'].includes(parsed.repeat)) player.repeat = parsed.repeat;
+      emit();
+      return true;
+    } catch (_) { return false; }
+  };
+
+  VM.cycleCrossfade = () => {
+    const steps = [0, 2, 4, 6];
+    const idx = steps.indexOf(Number(player.crossfadeSec) || 0);
+    player.crossfadeSec = steps[(idx + 1) % steps.length];
+    try { localStorage.setItem('vm_crossfade_sec', String(player.crossfadeSec)); } catch (_) {}
+    if (player.crossfadeSec === 0) {
+      const a = VM.getAudio();
+      if (a && !player.muted) { try { a.volume = player.volume; } catch (_) {} }
+    }
+    VM.toast(player.crossfadeSec ? 'Кроссфейд: ' + player.crossfadeSec + ' сек' : 'Кроссфейд выключен');
+    emit();
+    return player.crossfadeSec;
+  };
+
+  function applyCrossfadeEnvelope(a) {
+    if (!a || player.muted) return;
+    const cf = Number(player.crossfadeSec) || 0;
+    const dur = Number(a.duration);
+    const pos = Number(a.currentTime);
+    if (!cf || !isFinite(dur) || dur < cf * 2 + 4 || !isFinite(pos)) {
+      if (Math.abs((a.volume || 0) - player.volume) > 0.02) {
+        try { a.volume = player.volume; } catch (_) {}
+      }
+      return;
+    }
+    const rem = Math.max(0, dur - pos);
+    let factor = 1;
+    if (pos < cf) factor = 0.2 + 0.8 * (pos / cf);
+    else if (rem < cf) factor = 0.12 + 0.88 * (rem / cf);
+    try { a.volume = VM.clamp(player.volume * factor, 0, 1); } catch (_) {}
+  }
+
   VM.cycleSpeed = () => {
     const a = VM.getAudio();
     const steps = [1, 1.25, 1.5, 0.75];
     const idx = steps.indexOf(player.speed);
     player.speed = steps[(idx + 1) % steps.length];
-    try { a.playbackRate = player.speed; } catch (_) {}
+    player.audioFxMode = 'normal';
+    applyAudioPitchAndRate(a, player.speed, true);
     VM.toast('Скорость: ' + player.speed + '×');
     emit();
   };
@@ -1700,6 +1951,7 @@
   VM.initPlayer = () => {
     if (initDone) return;
     initDone = true;
+    VM.restoreQueueSnapshot();
     audioEl = document.getElementById('audio');
     localAudioEl = document.getElementById('audio-local');
     activeAudioEl = audioEl;
@@ -1707,6 +1959,7 @@
       a.volume = player.volume;
       a.addEventListener('timeupdate', () => {
         if (a !== VM.getAudio()) return;
+        applyCrossfadeEnvelope(a);
         updateProgressDom();
         const now = Date.now();
         if (now - lastPosUpdate > 900) { lastPosUpdate = now; setMediaPosition(); }

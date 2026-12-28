@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Cloud
@@ -34,7 +35,6 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Checkbox
@@ -995,6 +995,26 @@ fun SearchScreen(c: AppController, pal: VibePalette) {
                     else "Сервис: ${SearchProviders.label(provider)}",
                     color = pal.textColor.copy(alpha = 0.58f), fontSize = 11.sp
                 )
+                if (c.settings.recentSearches.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Недавние:", color = pal.textColor.copy(alpha = 0.52f), fontSize = 11.sp)
+                        c.settings.recentSearches.take(8).forEach { hist ->
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    query = hist
+                                    c.searchOnline(hist, useYtDlp = false, provider = provider)
+                                },
+                                label = { Text(hist.take(26), fontSize = 11.sp, maxLines = 1) }
+                            )
+                        }
+                        ActionButton("Очистить", pal) { c.clearRecentSearches() }
+                    }
+                }
             }
         }
 
@@ -1138,7 +1158,7 @@ private fun OnlineRow(
                     Icon(Icons.Default.Add, contentDescription = "В очередь", tint = pal.textColor.copy(alpha = 0.72f), modifier = Modifier.size(19.dp))
                 }
                 IconButton(onClick = { showPlaylistPicker = true }, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.PlaylistAdd, contentDescription = "В плейлист", tint = pal.textColor.copy(alpha = 0.72f), modifier = Modifier.size(19.dp))
+                    Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = "В плейлист", tint = pal.textColor.copy(alpha = 0.72f), modifier = Modifier.size(19.dp))
                 }
                 IconButton(onClick = { c.downloadOnline(track) }, modifier = Modifier.size(34.dp)) {
                     Icon(Icons.Default.Download, contentDescription = "Скачать", tint = pal.textColor.copy(alpha = 0.72f), modifier = Modifier.size(19.dp))

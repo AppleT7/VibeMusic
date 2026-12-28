@@ -386,6 +386,45 @@ fun SettingsScreen(c: AppController, pal: VibePalette) {
                     fontSize = 12.sp
                 )
                 Text("Папка загрузок: $downloadDir", color = pal.textColor.copy(alpha = 0.75f), fontSize = 12.sp)
+                val outputDevices = remember(c.audio.isAvailable) { c.audio.listAudioOutputDevices() }
+                val selectedOutputId = com.vibemusic.desktop.core.DesktopAudioOutputSelector.resolveSelectedId(
+                    c.settings.audioOutputDeviceId,
+                    outputDevices
+                )
+                Text("Устройство вывода звука:", color = pal.textColor.copy(alpha = 0.75f), fontSize = 12.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    outputDevices.forEach { dev ->
+                        FilterChip(
+                            selected = dev.id == selectedOutputId,
+                            onClick = {
+                                c.audio.setAudioOutputDevice(dev.id)
+                                c.updateSettings { s -> s.copy(audioOutputDeviceId = dev.id) }
+                                c.notify("Вывод звука: ${dev.label}")
+                            },
+                            label = { Text(dev.label.take(36), fontSize = 11.sp, maxLines = 1) }
+                        )
+                    }
+                }
+                Text("Кроссфейд (плавный переход треков):", color = pal.textColor.copy(alpha = 0.75f), fontSize = 12.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(0, 2, 4, 6).forEach { sec ->
+                        FilterChip(
+                            selected = c.settings.crossfadeSeconds == sec,
+                            onClick = {
+                                c.audio.setCrossfadeSeconds(sec)
+                                c.updateSettings { s -> s.copy(crossfadeSeconds = sec) }
+                                c.notify(if (sec == 0) "Кроссфейд выключен" else "Кроссфейд: ${sec}с")
+                            },
+                            label = { Text(if (sec == 0) "Выкл" else "${sec} сек", fontSize = 11.sp) }
+                        )
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)

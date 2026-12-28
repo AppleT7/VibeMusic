@@ -2,6 +2,8 @@ package com.vibemusic.desktop.audio
 
 import com.vibemusic.desktop.core.AppBuildInfo
 import com.vibemusic.desktop.core.DesktopAppPaths
+import com.vibemusic.desktop.core.DesktopAudioOutputOption
+import com.vibemusic.desktop.core.DesktopAudioOutputSelector
 import com.vibemusic.desktop.core.AudioState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,7 +44,9 @@ class DesktopAudioEngine {
     private var lastNonZeroVolume: Int = 80
     @Volatile var muted: Boolean = false
         private set
+    @Volatile private var crossfadeSeconds: Int = 0
     private var rate: Float = 1f
+    private var audioOutputDeviceId: String = ""
 
     private var trackFinishedListener: (() -> Unit)? = null
     private var trackStartedListener: (() -> Unit)? = null
@@ -161,7 +165,15 @@ class DesktopAudioEngine {
                 }
 
                 override fun timeChanged(mediaPlayer: MediaPlayer, newTime: Long) {
-                    _state.update { it.copy(positionMs = newTime.coerceAtLeast(0L)) }
+                    val pos = newTime.coerceAtLeast(0L)
+                    val dur = _state.value.durationMs
+                    if (!muted && crossfadeSeconds > 0 && dur > 0L) {
+                        val eff = com.vibemusic.desktop.core.DesktopCrossfadeCurve.effectiveVolume(
+                            volume, pos, dur, crossfadeSeconds
+                        )
+                        runCatching { mediaPlayer.audio().setVolume(eff) }
+                    }
+                    _state.update { it.copy(positionMs = pos) }
                 }
 
                 override fun error(mediaPlayer: MediaPlayer) {
@@ -171,6 +183,9 @@ class DesktopAudioEngine {
                 }
             })
             p.audio().setVolume(volume)
+            if (audioOutputDeviceId.isNotBlank()) {
+                runCatching { p.audio().setOutputDevice(null, audioOutputDeviceId) }
+            }
             _state.update { it.copy(engine = "VLC", volume = volume, error = null) }
             val pending = synchronized(pendingPlaybackLock) {
                 initializationComplete = true
@@ -320,6 +335,13 @@ class DesktopAudioEngine {
         }
     }
 
+    fun setCrossfadeSeconds(seconds: Int) {
+        crossfadeSeconds = seconds.coerceIn(0, 12)
+        if (crossfadeSeconds == 0 && !muted) {
+            runCatching { player?.audio()?.setVolume(volume) }
+        }
+    }
+
     fun setRate(value: Float) {
         rate = value.coerceIn(0.5f, 2.0f)
         runCatching { player?.controls()?.setRate(rate) }
@@ -330,6 +352,26 @@ class DesktopAudioEngine {
         gains = FloatArray(10) { i -> if (enabled) (bands.getOrNull(i) ?: 0f).coerceIn(-12f, 12f) else 0f }
         preamp = if (enabled) preampDb.coerceIn(-12f, 12f) else 0f
         applyEqualizer()
+    }
+
+    fun listAudioOutputDevices(): List<DesktopAudioOutputOption> {
+        val raw = runCatching {
+            val devices = player?.audio()?.outputDevices().orEmpty()
+            devices.map { d -> (d.deviceId ?: "") to (d.longName ?: d.deviceId ?: "") }
+        }.getOrDefault(emptyList())
+        return DesktopAudioOutputSelector.normalize(raw)
+    }
+
+    fun getSelectedAudioOutputDeviceId(): String = audioOutputDeviceId
+
+    fun setAudioOutputDevice(deviceId: String): Boolean {
+        val clean = deviceId.trim()
+        audioOutputDeviceId = clean
+        val p = player ?: return false
+        return runCatching {
+            p.audio().setOutputDevice(null, clean.ifBlank { null })
+            true
+        }.getOrDefault(false)
     }
 
     private fun applyEqualizer() {

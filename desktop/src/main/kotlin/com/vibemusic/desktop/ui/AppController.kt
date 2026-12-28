@@ -15,7 +15,12 @@ import com.vibemusic.desktop.core.AuthSession
 import com.vibemusic.desktop.core.ChartEntry
 import com.vibemusic.desktop.core.ChatMessage
 import com.vibemusic.desktop.core.CommunityTrack
+import com.vibemusic.desktop.core.DesktopAudioFxMode
 import com.vibemusic.desktop.core.DesktopPrefs
+import com.vibemusic.desktop.core.DesktopQueuePersistence
+import com.vibemusic.desktop.core.DesktopQueueSnapshot
+import com.vibemusic.desktop.core.DesktopQueueTrackSnapshot
+import com.vibemusic.desktop.core.DesktopSearchHistory
 import com.vibemusic.desktop.core.DesktopAppPaths
 import com.vibemusic.desktop.core.DesktopSettings
 import com.vibemusic.desktop.core.DesktopSleepTimerPolicy
@@ -162,6 +167,8 @@ class AppController {
     val ambientMixer = DesktopAmbientMixer()
     var ambientVolumes by mutableStateOf(AmbientSound.entries.associateWith { 0f })
     var showAmbientDialog by mutableStateOf(false)
+    var activeAudioFxMode by mutableStateOf(DesktopAudioFxMode.NORMAL)
+    var waveAdHocSeed by mutableStateOf<Pair<String, String>?>(null)
     val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main + CoroutineExceptionHandler { _, throwable ->
             notify("Ошибка: ${throwable.message ?: throwable.javaClass.simpleName}", true)
@@ -299,7 +306,12 @@ class AppController {
             }
         }
         audio.setVolume(settings.volume)
+        audio.setCrossfadeSeconds(settings.crossfadeSeconds)
+        restoreQueueState()
         audio.setEqualizer(settings.eqBands, 0f, settings.eqEnabled)
+        if (settings.audioOutputDeviceId.isNotBlank()) {
+            audio.setAudioOutputDevice(settings.audioOutputDeviceId)
+        }
         audio.setOnTrackFinished {
             // VLC callbacks can arrive on a native thread; update Compose state on Main.
             scope.launch { handleTrackFinished() }
@@ -718,7 +730,8 @@ class AppController {
         if (waveActive) startMyWave()
     }
 
-    fun startMyWave() {
+    fun startMyWave(keepAdHocSeed: Boolean = false) {
+        if (!keepAdHocSeed) waveAdHocSeed = null
         waveSession += 1
         waveLoading = false
         waveActive = true
@@ -729,6 +742,81 @@ class AppController {
         shuffle = false
         repeatMode = DesktopRepeatMode.OFF
         loadMoreWave()
+    }
+
+    fun startTrackRadio(item: PlayItem) {
+        val cleanArtist = item.artist.trim()
+        val cleanTitle = item.title.trim()
+        if (cleanArtist.isBlank() && cleanTitle.isBlank()) return
+        waveAdHocSeed = cleanArtist to cleanTitle
+        notify("Радио по треку: $cleanTitle")
+        startMyWave(keepAdHocSeed = true)
+    }
+
+    fun playNextItem(item: PlayItem) {
+        if (queue.isEmpty() || queueIndex !in queue.indices) {
+            playQueue(listOf(item), 0)
+            return
+        }
+        val insertAt = (queueIndex + 1).coerceIn(0, queue.size)
+        val updated = queue.toMutableList()
+        updated.add(insertAt, item)
+        queue = updated
+        persistQueueState()
+        notify("«${item.title}» будет следующим")
+    }
+
+    fun addQueueItem(item: PlayItem) {
+        if (queue.isEmpty()) {
+            playQueue(listOf(item), 0)
+            return
+        }
+        queue = queue + item
+        persistQueueState()
+        notify("Добавлено в очередь: ${item.title}")
+    }
+
+    private fun queueStateFile(): File = File(DesktopAppPaths.appDataDir, "queue-state.json")
+
+    private fun persistQueueState() {
+        val snap = DesktopQueueSnapshot(
+            queueIndex = queueIndex,
+            shuffle = shuffle,
+            repeatMode = repeatMode.name,
+            tracks = queue.take(DesktopQueuePersistence.MAX_TRACKS).map { it.toQueueSnapshot() }
+        )
+        runCatching { DesktopQueuePersistence.save(queueStateFile(), snap) }
+    }
+
+    private fun restoreQueueState() {
+        val snap = DesktopQueuePersistence.load(queueStateFile()) ?: return
+        if (snap.tracks.isEmpty()) return
+        queue = snap.tracks.map { it.toPlayItem() }
+        queueIndex = snap.queueIndex.coerceIn(0, queue.lastIndex)
+        shuffle = snap.shuffle
+        repeatMode = runCatching { DesktopRepeatMode.valueOf(snap.repeatMode) }.getOrDefault(DesktopRepeatMode.OFF)
+    }
+
+    private fun PlayItem.toQueueSnapshot() = DesktopQueueTrackSnapshot(
+        id = id, title = title, artist = artist, artworkUrl = artworkUrl,
+        localPath = localPath, localArtworkPath = localArtworkPath, streamUrl = streamUrl,
+        webpageUrl = webpageUrl, source = source, durationMs = durationMs,
+        provider = provider, providerTrackId = providerTrackId
+    )
+
+    private fun DesktopQueueTrackSnapshot.toPlayItem() = PlayItem(
+        id = id, title = title, artist = artist, artworkUrl = artworkUrl,
+        localPath = localPath, localArtworkPath = localArtworkPath, streamUrl = streamUrl,
+        webpageUrl = webpageUrl, source = source, durationMs = durationMs,
+        provider = provider, providerTrackId = providerTrackId
+    )
+
+    fun removeRecentSearch(query: String) {
+        updateSettings { it.copy(recentSearches = DesktopSearchHistory.remove(it.recentSearches, query)) }
+    }
+
+    fun clearRecentSearches() {
+        updateSettings { it.copy(recentSearches = emptyList()) }
     }
 
     fun waveBasisSummary(): Pair<String, List<String>> {
@@ -790,9 +878,12 @@ class AppController {
         val mood = enumValueOrDefault(DesktopWaveMood.entries.toTypedArray(), settings.waveMood, DesktopWaveMood.ANY)
         val character = enumValueOrDefault(DesktopWaveCharacter.entries.toTypedArray(), settings.waveCharacter, DesktopWaveCharacter.MIX)
         val language = enumValueOrDefault(DesktopWaveLanguage.entries.toTypedArray(), settings.waveLanguage, DesktopWaveLanguage.ALL)
-        val seedTracks = waveSeedTrackIds.mapNotNull { seedId ->
-            library.firstOrNull { it.id == seedId }?.let { it.artist to it.title }
-                ?: collection.favorites.firstOrNull { it.id == seedId }?.let { it.artist to it.title }
+        val seedTracks = buildList {
+            waveAdHocSeed?.let { add(it) }
+            waveSeedTrackIds.forEach { seedId ->
+                library.firstOrNull { it.id == seedId }?.let { add(it.artist to it.title) }
+                    ?: collection.favorites.firstOrNull { it.id == seedId }?.let { add(it.artist to it.title) }
+            }
         }
         val queries = DesktopWaveFilterPolicy.buildQueries(
             library = library,
@@ -1285,7 +1376,24 @@ class AppController {
         audio.setEqualizer(bands, 0f, enabled)
     }
 
-    fun setRate(rate: Float) = audio.setRate(rate)
+    fun setRate(rate: Float) {
+        audio.setRate(rate)
+        if (kotlin.math.abs(rate - activeAudioFxMode.rate) > 0.02f) {
+            activeAudioFxMode = DesktopAudioFxMode.NORMAL
+        }
+    }
+
+    fun applyAudioFxMode(mode: DesktopAudioFxMode) {
+        activeAudioFxMode = mode
+        audio.setRate(mode.rate)
+        val fxBands = mode.eqBands
+        if (fxBands != null) {
+            audio.setEqualizer(fxBands, mode.preampDb, true)
+        } else {
+            audio.setEqualizer(settings.eqBands, 0f, settings.eqEnabled)
+        }
+        notify("Режим звука: ${mode.label}")
+    }
 
     fun pickAndScanFolder(chooseFolder: () -> String?) {
         val folder = chooseFolder() ?: return
@@ -1450,6 +1558,7 @@ class AppController {
         onlineQuery = query
         val trimmed = query.trim()
         if (trimmed.isBlank()) return
+        updateSettings { it.copy(recentSearches = DesktopSearchHistory.record(it.recentSearches, trimmed)) }
         scope.launch {
             onlineSearching = true
             onlineResults = emptyList()
@@ -2303,6 +2412,7 @@ class AppController {
     fun playFromQueue(index: Int) {
         if (index !in queue.indices) return
         queueIndex = index
+        persistQueueState()
         startItem(queue[index])
     }
 
@@ -2314,6 +2424,7 @@ class AppController {
         preloadedFiles.clear()
         queue = items
         queueIndex = index.coerceIn(0, items.lastIndex)
+        persistQueueState()
         startItem(queue[queueIndex])
     }
 
@@ -2677,15 +2788,32 @@ class AppController {
         }
 
         val scheduled = nextState.minutes
-        notify("Таймер сна: $scheduled мин")
+        notify("Таймер сна: $scheduled мин (плавное затухание)")
         sleepTimerJob = scope.launch {
-            delay(scheduled * 60_000L)
-            val activeNow = DesktopSleepTimerState(sleepTimerMinutes, sleepTimerStopAtEndOfTrack)
-            if (DesktopSleepTimerPolicy.shouldPauseOnCountdownExpiry(activeNow, scheduled)) {
+            val fadeMs = 8_000L
+            val totalMs = scheduled * 60_000L
+            delay((totalMs - fadeMs).coerceAtLeast(0L))
+            val activePreFade = DesktopSleepTimerState(sleepTimerMinutes, sleepTimerStopAtEndOfTrack)
+            if (!DesktopSleepTimerPolicy.shouldPauseOnCountdownExpiry(activePreFade, scheduled)) return@launch
+            val savedVol = settings.volume.coerceIn(0, 100)
+            val steps = 16
+            for (step in 1..steps) {
+                val activeNow = DesktopSleepTimerState(sleepTimerMinutes, sleepTimerStopAtEndOfTrack)
+                if (!DesktopSleepTimerPolicy.shouldPauseOnCountdownExpiry(activeNow, scheduled)) {
+                    audio.setVolume(savedVol)
+                    return@launch
+                }
+                val v = ((savedVol * (steps - step)) / steps).coerceAtLeast(0)
+                audio.setVolume(v)
+                delay(fadeMs / steps)
+            }
+            val activeEnd = DesktopSleepTimerState(sleepTimerMinutes, sleepTimerStopAtEndOfTrack)
+            if (DesktopSleepTimerPolicy.shouldPauseOnCountdownExpiry(activeEnd, scheduled)) {
                 audio.pause()
+                audio.setVolume(savedVol)
                 sleepTimerMinutes = 0
                 sleepTimerJob = null
-                notify("Таймер сна: воспроизведение остановлено")
+                notify("Таймер сна: воспроизведение плавно остановлено")
             }
         }
     }

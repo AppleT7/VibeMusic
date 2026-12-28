@@ -95,7 +95,51 @@ fun main() {
         expect(DesktopAudioOutputSelector.resolveSelectedId("pulse_2", outputs) == "pulse_2", "Available device stays selected")
         expect(DesktopAudioOutputSelector.resolveSelectedId("missing", outputs) == "", "Missing device falls back to default")
 
-        println("DESKTOP_RESILIENCE_AND_TOOLS_TEST_OK (9 suites)")
+        // 10. DesktopAudioFxMode lookup, rates and 10-band EQ curves
+        expect(DesktopAudioFxMode.fromId("slowed") == DesktopAudioFxMode.SLOWED_REVERB, "slowed resolves cleanly")
+        expect(DesktopAudioFxMode.fromId("nightcore").rate > 1.15f, "nightcore speeds up playback")
+        expect(DesktopAudioFxMode.fromId("unknown") == DesktopAudioFxMode.NORMAL, "unknown falls back to NORMAL")
+        DesktopAudioFxMode.entries.forEach { fx ->
+            expect(fx.rate in 0.5f..2.0f, "FX rate out of range: ${fx.name}")
+            if (fx.eqBands != null) expect(fx.eqBands.size == 10, "FX EQ bands must have 10 entries: ${fx.name}")
+        }
+
+        // 11. DesktopCrossfadeCurve smooth fade-in, mid steady, and fade-out
+        expect(DesktopCrossfadeCurve.effectiveVolume(80, 0L, 180_000L, 0) == 80, "0s crossfade keeps full volume")
+        expect(DesktopCrossfadeCurve.effectiveVolume(80, 0L, 180_000L, 4) < 30, "4s crossfade starts soft")
+        expect(DesktopCrossfadeCurve.effectiveVolume(80, 90_000L, 180_000L, 4) == 80, "mid track stays full volume")
+        expect(DesktopCrossfadeCurve.effectiveVolume(80, 179_000L, 180_000L, 4) < 35, "final second fades smoothly")
+
+        // 12. DesktopSearchHistory dedup, ordering, cap, remove
+        var hist = emptyList<String>()
+        hist = DesktopSearchHistory.record(hist, "  5opka  ")
+        hist = DesktopSearchHistory.record(hist, "Phonk")
+        hist = DesktopSearchHistory.record(hist, "5OPKA")
+        expect(hist == listOf("5OPKA", "Phonk"), "Search history must dedup case-insensitively and move latest first: $hist")
+        hist = DesktopSearchHistory.remove(hist, "phonk")
+        expect(hist == listOf("5OPKA"), "Search history remove failed: $hist")
+
+        // 13. DesktopQueuePersistence save/load roundtrip and missing local-file filtering
+        val qFile = File(tempDir, "queue-state.json")
+        val existingTrack = File(tempDir, "ok.mp3").apply { writeBytes(ByteArray(32)) }
+        val savedOk = DesktopQueuePersistence.save(
+            qFile,
+            DesktopQueueSnapshot(
+                queueIndex = 1,
+                shuffle = true,
+                repeatMode = "ALL",
+                tracks = listOf(
+                    DesktopQueueTrackSnapshot("t1", "Missing Local", "Art", localPath = File(tempDir, "gone.mp3").absolutePath),
+                    DesktopQueueTrackSnapshot("t2", "Good Local", "Art", localPath = existingTrack.absolutePath),
+                    DesktopQueueTrackSnapshot("t3", "Cloud Stream", "Art", streamUrl = "https://example.com/a.mp3")
+                )
+            )
+        )
+        expect(savedOk, "Queue snapshot save must succeed")
+        val loadedQ = DesktopQueuePersistence.load(qFile)
+        expect(loadedQ != null && loadedQ.tracks.size == 2 && loadedQ.tracks[0].id == "t2" && loadedQ.shuffle, "Loaded queue must skip missing local files and keep valid tracks")
+
+        println("DESKTOP_RESILIENCE_AND_TOOLS_TEST_OK (13 suites)")
     } finally {
         tempDir.deleteRecursively()
     }

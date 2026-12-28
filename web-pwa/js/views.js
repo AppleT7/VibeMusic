@@ -62,6 +62,9 @@
     const offlineBtn = opts.offlineAction && !(opts.downloadAction && t.canDownload === true && t.downloadUrl)
       ? `<button class="icon-btn ${savedOffline ? 'accent' : ''}" type="button" data-action="${opts.offlineAction}" ${opts.offlineAttrs || ''} aria-label="${savedOffline ? 'Сохранено офлайн' : 'Сохранить офлайн'}">${savedOffline ? '✓' : '↓'}</button>`
       : '';
+    const queueBtn = opts.queueAction
+      ? `<button class="icon-btn" type="button" data-action="${opts.queueAction}" ${opts.queueAttrs || ''} aria-label="В очередь" title="Добавить в очередь">+</button>`
+      : '';
     return `<div class="track-row ${cur ? 'playing' : ''}">
       ${opts.rank != null ? `<div class="track-rank">${opts.rank}</div>` : ''}
       ${artworkHtml(t.artworkUrl, 'artwork')}
@@ -71,6 +74,7 @@
         ${opts.sub ? `<div class="track-sub">${esc(opts.sub)}</div>` : ''}
       </div>
       <div class="track-actions">
+        ${queueBtn}
         ${shareBtn}
         ${sourceBtn}
         ${downloadBtn}
@@ -319,6 +323,7 @@
     const s = VM.state.charts;
     const rows = s.items.map((t, i) => trackRow(t, {
       rank: t.rank || (i + 1), playAction: 'play-chart', playAttrs: `data-index="${i}"`,
+      queueAction: 'queue-chart', queueAttrs: `data-index="${i}"`,
       shareAction: 'share-chart', shareAttrs: `data-index="${i}"`,
       sourceAction: 'open-chart-source', sourceAttrs: `data-index="${i}"`,
       offlineAction: 'save-offline-chart', offlineAttrs: `data-index="${i}"`,
@@ -365,6 +370,7 @@
     }
     const rows = s.items.map((t, i) => trackRow(t, {
       playAction: 'play-search', playAttrs: `data-index="${i}"`,
+      queueAction: 'queue-search', queueAttrs: `data-index="${i}"`,
       shareAction: 'share-search', shareAttrs: `data-index="${i}"`,
       sourceAction: 'open-search-source', sourceAttrs: `data-index="${i}"`,
       downloadAction: 'download-search', downloadAttrs: `data-index="${i}"`,
@@ -405,6 +411,12 @@
           <div class="search-provider-chips">
             ${(VM.SEARCH_PROVIDERS || []).map((p) => `<button class="chip ${activeProvider === p.id ? 'active' : ''}" type="button" data-action="search-provider" data-provider="${p.id}">${esc(p.label)}</button>`).join('')}
           </div>
+          ${Array.isArray(VM.state.recentSearches) && VM.state.recentSearches.length ? `
+          <div class="row wrap" style="gap:6px;margin-top:8px;align-items:center">
+            <span class="tiny muted">Недавние:</span>
+            ${VM.state.recentSearches.slice(0, 8).map((q) => `<button class="chip" type="button" data-action="search-history-pick" data-query="${esc(q)}">${esc(q)}</button>`).join('')}
+            <button class="link-btn tiny" type="button" data-action="search-history-clear">Очистить</button>
+          </div>` : ''}
           <div class="search-source-legend">
             <span>SoundCloud — полные потоки, когда доступны</span>
             <span>YouTube — официальный плеер</span>
@@ -1017,6 +1029,34 @@
       '</p><div class="eq-bands">' + controls + '</div></section>';
   }
 
+  function queuePanel(p) {
+    const items = (p.queue || []).slice(0, 60).map((track, idx) => {
+      const isCur = idx === p.index;
+      return `<div class="queue-item ${isCur ? 'is-current' : ''}">
+        <button class="queue-item-main" type="button" data-action="player-queue-play" data-index="${idx}">
+          <span class="queue-num">${idx + 1}</span>
+          <span class="queue-meta"><strong>${esc(track.title || 'Без названия')}</strong><small>${esc(track.artist || '')}</small></span>
+        </button>
+        <div class="queue-item-actions">
+          ${idx > 0 ? `<button class="icon-btn tiny" type="button" data-action="player-queue-move" data-index="${idx}" data-dir="-1" aria-label="Выше">↑</button>` : ''}
+          ${idx < p.queue.length - 1 ? `<button class="icon-btn tiny" type="button" data-action="player-queue-move" data-index="${idx}" data-dir="1" aria-label="Ниже">↓</button>` : ''}
+          ${!isCur ? `<button class="icon-btn tiny" type="button" data-action="player-queue-remove" data-index="${idx}" aria-label="Убрать">✕</button>` : ''}
+        </div>
+      </div>`;
+    }).join('');
+    return `<section class="queue-panel">
+      <div class="row wrap" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+        <strong>Очередь (${(p.queue || []).length})</strong>
+        <div class="row wrap" style="gap:6px">
+          <button class="btn small" type="button" data-action="player-queue-save">В плейлист</button>
+          <button class="btn small" type="button" data-action="player-queue-clear">Очистить</button>
+          <button class="link-btn" type="button" data-action="player-queue">Закрыть</button>
+        </div>
+      </div>
+      <div class="queue-list">${items || '<p class="note">Очередь пуста.</p>'}</div>
+    </section>`;
+  }
+
   function playerStandard(cur) {
     const p = VM.player;
     const t = VM.state.theme;
@@ -1052,19 +1092,29 @@
           <div class="volume-wrap">${icon('volume')}<input type="range" min="0" max="1" step="0.01" value="${p.volume}" data-player-volume aria-label="Громкость"></div>
           <div class="row wrap" style="gap:6px">
             <button class="btn small" type="button" data-action="player-favorite">${icon('heart')} ${fav ? 'В избранном' : 'В избранное'}</button>
+            <button class="btn small" type="button" data-action="player-track-radio">Радио по треку</button>
             <button class="btn small ${isSavedOffline(cur.id) ? 'primary' : ''}" type="button" data-action="player-save-offline">${isSavedOffline(cur.id) ? '✓ Офлайн' : '↓ Сохранить офлайн'}</button>
             <button class="btn small" type="button" data-action="player-download-file">↓ Скачать файл</button>
             <button class="btn small" type="button" data-action="player-speed">${esc(String(p.speed))}×</button>
+            <button class="btn small ${p.crossfadeSec ? 'primary' : ''}" type="button" data-action="player-crossfade">${p.crossfadeSec ? 'Кроссфейд ' + p.crossfadeSec + 'с' : 'Кроссфейд'}</button>
             <button class="btn small" type="button" data-action="player-timer">${VM.state.sleepMinutes === -1 ? 'До конца' : (VM.state.sleepMinutes ? 'Сон ' + VM.state.sleepMinutes + 'м' : 'Таймер сна')}</button>
             <button class="btn small" type="button" data-action="player-lyrics">${p.lyricsOpen ? 'Скрыть текст' : 'Текст песни'}</button>
+            <button class="btn small ${p.queueOpen ? 'primary' : ''}" type="button" data-action="player-queue">Очередь (${p.queue.length})</button>
             <button class="btn small ${p.eqOpen ? 'primary' : ''}" type="button" data-action="player-eq">10-полосный EQ</button>
+          </div>
+          <div class="row wrap" style="gap:6px;margin-top:8px">
+            ${(VM.AUDIO_FX_MODES || []).map((fx) => `<button class="btn small ${p.audioFxMode === fx.id ? 'primary' : ''}" type="button" data-action="player-audio-fx" data-fx="${esc(fx.id)}">${esc(fx.label)}</button>`).join('')}
           </div>
         </div>
         ${p.eqOpen ? equalizerPanel(p) : ''}
+        ${p.queueOpen ? queuePanel(p) : ''}
         ${p.lyricsOpen ? `<section class="lyrics-panel">
-          <div class="row wrap" style="justify-content:space-between;align-items:center">
+          <div class="row wrap" style="justify-content:space-between;align-items:center;gap:8px">
             <strong>Текст песни</strong>
-            <button class="link-btn" type="button" data-action="player-lyrics">Закрыть</button>
+            <div class="row wrap" style="gap:6px;align-items:center">
+              ${p.lyricsText ? (VM.QUOTE_CARD_THEMES || []).map((qt) => `<button class="btn small" type="button" data-action="player-quote-card" data-theme="${esc(qt.id)}" title="Скачать открытку (${esc(qt.label)})">PNG: ${esc(qt.label)}</button>`).join('') : ''}
+              <button class="link-btn" type="button" data-action="player-lyrics">Закрыть</button>
+            </div>
           </div>
           ${p.lyricsLoading ? '<p class="note">Загружаем текст…</p>' : ''}
           ${p.lyricsError ? `<p class="note error-text">${esc(p.lyricsError)}</p>` : ''}

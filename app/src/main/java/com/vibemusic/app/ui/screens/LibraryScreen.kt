@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
@@ -148,6 +149,7 @@ fun LibraryScreen(
     onOpenTravelPack: () -> Unit = {},
     onOpenWifiTransfer: () -> Unit = {},
     onOpenDuplicateCleaner: () -> Unit = {},
+    onVerifyFiles: () -> Unit = {},
     onScanDevice: () -> Unit,
     onBlockArtist: (String) -> Unit = {},
     canSyncLibrary: Boolean = false,
@@ -975,6 +977,14 @@ fun LibraryScreen(
                     style = screenStyle,
                     tint = Color(0xFFF59E0B),
                     onClick = { showActionsSheet = false; onOpenDuplicateCleaner() }
+                )
+                LibraryActionSheetRow(
+                    icon = Icons.Default.CheckCircle,
+                    title = "Проверить файлы",
+                    subtitle = "Найти пропавшие загрузки и восстановить статус",
+                    style = screenStyle,
+                    tint = Color(0xFF10B981),
+                    onClick = { showActionsSheet = false; onVerifyFiles() }
                 )
                 LibraryActionSheetRow(
                     icon = Icons.Default.FlightTakeoff,

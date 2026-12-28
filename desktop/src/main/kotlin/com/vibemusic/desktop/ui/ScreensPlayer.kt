@@ -65,6 +65,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vibemusic.desktop.core.DesktopAudioFxMode
+import com.vibemusic.desktop.core.DesktopQuoteCardRenderer
 import com.vibemusic.desktop.core.DesktopRepeatMode
 import com.vibemusic.desktop.core.PlayerLayoutStyle
 import com.vibemusic.desktop.core.SeekbarStyle
@@ -211,6 +213,7 @@ fun PlayerScreen(c: AppController, pal: VibePalette) {
     var showQueue by remember { mutableStateOf(false) }
     var showSaveQueueDialog by remember { mutableStateOf(false) }
     var saveQueueName by remember { mutableStateOf("") }
+    var showQuoteCardDialog by remember { mutableStateOf(false) }
 
     val duration = state.durationMs.coerceAtLeast(0L)
     val playScale = pal.buttonScale.coerceIn(0.75f, 1.35f)
@@ -422,6 +425,9 @@ fun PlayerScreen(c: AppController, pal: VibePalette) {
                 ActionButton(if (isFav) "♥ В избранном" else "♡ В избранное", pal, primary = isFav, enabled = currentItem != null) {
                     currentItem?.let { c.toggleFavorite(it) }
                 }
+                ActionButton("Радио", pal, enabled = currentItem != null) {
+                    currentItem?.let { c.startTrackRadio(it) }
+                }
                 val actions = pal.dockActions.ifEmpty { listOf("LYRICS", "SPEED", "EQUALIZER", "SLEEP", "QUEUE") }
                 actions.forEach { key ->
                     when (key) {
@@ -456,6 +462,20 @@ fun PlayerScreen(c: AppController, pal: VibePalette) {
                 }
             }
 
+            // Audio FX Studio Strip (Normal / Slowed / Nightcore / Bass+ / Vocal / 1.5x)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DesktopAudioFxMode.entries.forEach { fx ->
+                    val selected = c.activeAudioFxMode == fx
+                    ActionButton(fx.label, pal, primary = selected) {
+                        c.applyAudioFxMode(fx)
+                    }
+                }
+            }
+
             // Volume + Mute
             Row(
                 Modifier.fillMaxWidth(0.55f),
@@ -479,7 +499,13 @@ fun PlayerScreen(c: AppController, pal: VibePalette) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             SectionTitle(if (c.lyricsSyncedLines.isNotEmpty()) "Синхронизированный текст" else "Текст песни", pal)
-                            ActionButton("Закрыть", pal) { c.showLyrics = false }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val canExportCard = c.lyricsSyncedLines.isNotEmpty() || c.lyricsText.isNotBlank()
+                                ActionButton("Открытка", pal, enabled = canExportCard) {
+                                    showQuoteCardDialog = true
+                                }
+                                ActionButton("Закрыть", pal) { c.showLyrics = false }
+                            }
                         }
                         when {
                             c.lyricsLoading -> Text("Загружаем текст…", color = pal.textColor.copy(alpha = 0.65f), fontSize = 13.sp)
@@ -549,6 +575,114 @@ fun PlayerScreen(c: AppController, pal: VibePalette) {
                 }
             }
         }
+    }
+
+    if (showQuoteCardDialog) {
+        val allLines = remember(c.lyricsSyncedLines, c.lyricsText) {
+            if (c.lyricsSyncedLines.isNotEmpty()) c.lyricsSyncedLines.map { it.text.trim() }.filter { it.isNotEmpty() }
+            else c.lyricsText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        }
+        val activeStart = remember(allLines, state.positionMs) {
+            if (c.lyricsSyncedLines.isNotEmpty()) c.lyricsSyncedLines.indexOfLast { state.positionMs >= it.timeMs }.coerceAtLeast(0)
+            else 0
+        }
+        var selectedIndices by remember(showQuoteCardDialog) {
+            mutableStateOf(
+                (activeStart until (activeStart + 3).coerceAtMost(allLines.size)).toSet().ifEmpty { setOf(0) }
+            )
+        }
+        data class QuoteTheme(val id: String, val label: String, val top: Int, val bot: Int, val accent: Int)
+        val themes = remember(pal.accent) {
+            listOf(
+                QuoteTheme("vibe", "Vibe Dark", 0x0F172A, 0x090D16, (pal.accent and 0xFFFFFF).toInt()),
+                QuoteTheme("neon", "Неон", 0x1E0B3A, 0x090D1F, 0xFF56B2),
+                QuoteTheme("sunset", "Закат", 0x3B1518, 0x120A14, 0xFB923C),
+                QuoteTheme("soundcloud", "SoundCloud", 0x2B1306, 0x0E0B0A, 0xFF5500),
+                QuoteTheme("midnight", "Ночь", 0x0A192F, 0x020617, 0x38BDF8)
+            )
+        }
+        var selectedTheme by remember(showQuoteCardDialog) { mutableStateOf(themes.first()) }
+        val chosenQuote = selectedIndices.sorted().mapNotNull { allLines.getOrNull(it) }.joinToString("\n")
+
+        AlertDialog(
+            onDismissRequest = { showQuoteCardDialog = false },
+            containerColor = pal.cardColor,
+            titleContentColor = pal.textColor,
+            textContentColor = pal.textColor,
+            title = { Text("Открытка с цитатой (1080×1350 PNG)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text("Оформление карточки:", fontSize = 12.sp, color = pal.textColor.copy(alpha = 0.7f))
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        themes.forEach { th ->
+                            ActionButton(th.label, pal, primary = selectedTheme.id == th.id) { selectedTheme = th }
+                        }
+                    }
+                    Text("Выберите до 4 строк (${selectedIndices.size}/4):", fontSize = 12.sp, color = pal.textColor.copy(alpha = 0.7f))
+                    Column(
+                        Modifier.fillMaxWidth().height(210.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        allLines.take(60).forEachIndexed { idx, line ->
+                            val picked = idx in selectedIndices
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (picked) pal.accentColor.copy(alpha = 0.22f) else pal.surfaceColor.copy(alpha = 0.45f))
+                                    .clickable {
+                                        selectedIndices = if (picked) {
+                                            if (selectedIndices.size > 1) selectedIndices - idx else selectedIndices
+                                        } else if (selectedIndices.size < 4) {
+                                            selectedIndices + idx
+                                        } else {
+                                            selectedIndices.drop(1).toSet() + idx
+                                        }
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = line,
+                                    color = if (picked) pal.accentColor else pal.textColor.copy(alpha = 0.85f),
+                                    fontSize = 13.sp,
+                                    fontWeight = if (picked) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = chosenQuote.isNotBlank(),
+                    onClick = {
+                        val safeTitle = state.currentTitle.replace(Regex("[^\\p{L}\\p{N}_-]+"), "_").take(36).ifBlank { "quote" }
+                        val defaultDir = java.io.File(System.getProperty("user.home"), "Pictures/VibeMusic")
+                        val target = java.io.File(defaultDir, "quote_${safeTitle}_${selectedTheme.id}_${System.currentTimeMillis() / 1000}.png")
+                        runCatching {
+                            DesktopQuoteCardRenderer.exportPng(
+                                outputFile = target,
+                                quote = chosenQuote,
+                                trackTitle = state.currentTitle,
+                                artist = state.currentArtist,
+                                accentHex = selectedTheme.accent,
+                                bgTopHex = selectedTheme.top,
+                                bgBottomHex = selectedTheme.bot
+                            )
+                        }.onSuccess { saved ->
+                            c.notify("Открытка сохранена: ${saved.absolutePath}")
+                        }.onFailure { err ->
+                            c.notify("Не удалось сохранить открытку: ${err.message ?: "ошибка"}")
+                        }
+                        showQuoteCardDialog = false
+                    }
+                ) { Text("Сохранить PNG", color = pal.accentColor, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { showQuoteCardDialog = false }) { Text("Закрыть") } }
+        )
     }
 
     if (showSaveQueueDialog) {

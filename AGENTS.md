@@ -15,7 +15,7 @@ Read `PROJECT_STATE.md` and `ROADMAP.md` before planning or editing.
 
 ## Source of Truth
 
-- **Canonical version:** `release-version.txt` (currently `1.4.0`). Never hardcode version bumps separately — update `release-version.txt` and run `python3 scripts/sync_release_version.py`.
+- **Canonical version:** `release-version.txt` (currently `1.4.1`). Never hardcode version bumps separately — update `release-version.txt` and run `python3 scripts/sync_release_version.py`.
 - **Current status & gaps:** `PROJECT_STATE.md` and `PLATFORM_PARITY_AUDIT.md`.
 - **Task queue:** `ROADMAP.md` (autopilot picks unchecked items under `## Active Queue (Autopilot-Safe)`).
 - **Cloud sync contract:** `LIBRARY_SYNC_CONTRACT.md` (strict provider-ID rules; no local paths/URIs/audio bytes in cloud).
