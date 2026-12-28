@@ -138,6 +138,7 @@ fun LibraryScreen(
     onBatchDelete: (Set<Long>) -> Unit = {},
     onDeleteTrack: (TrackEntity) -> Unit,
     onDeleteFromDevice: (TrackEntity) -> Unit,
+    onDownloadTrack: (TrackEntity) -> Unit = {},
     onMarkAllFavorites: () -> Unit,
     onDownloadAll: (List<TrackEntity>) -> Unit,
     onCreatePlaylist: () -> Unit,
@@ -154,8 +155,7 @@ fun LibraryScreen(
     librarySyncStatus: String? = null,
     onSyncLibrary: () -> Unit = {},
     stylePreset: AppStylePreset = AppStylePreset.VIBEMUSIC,
-    downloadProgress: Map<String, Float> = emptyMap(),
-    onDownloadTrack: (TrackEntity) -> Unit = {}
+    downloadProgress: Map<String, Float> = emptyMap()
 ) {
     val screenStyle = remember(stylePreset) { SearchLibraryStyleMapper.from(stylePreset) }
     val accent = Color(screenStyle.accentHex)

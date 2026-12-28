@@ -33,8 +33,8 @@ android {
         applicationId = "com.vibemusic.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1003009
-        versionName = "1.3.9"
+        versionCode = 1004000
+        versionName = "1.4.0"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }

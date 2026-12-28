@@ -1371,6 +1371,7 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                 onBatchDelete = { vm.batchDeleteTracks(it) },
                                 onDeleteTrack = { vm.deleteTrack(it) },
                                 onDeleteFromDevice = { trackToDeleteConfirm = it },
+                                onDownloadTrack = { vm.downloadSyncedTrack(it) },
                                 onMarkAllFavorites = { vm.markAllAsFavorites() },
                                 onDownloadAll = { vm.downloadAllTracks(it) },
                                 onCreatePlaylist = { showCreatePlaylist = true },
@@ -1390,8 +1391,7 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                 librarySyncStatus = librarySyncStatus,
                                 onSyncLibrary = { vm.syncLibrary() },
                                 stylePreset = prefsState.stylePreset,
-                                downloadProgress = downloadProgress,
-                                onDownloadTrack = { vm.downloadLibraryTrack(it) }
+                                downloadProgress = downloadProgress
                             )
                         }
                         target == BottomTab.PROFILE.name -> {

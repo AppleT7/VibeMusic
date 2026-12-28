@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.vibemusic.app.data.local.AiTrackDetector
 import com.vibemusic.app.data.local.TrackEntity
+import com.vibemusic.app.data.local.TrackAvailabilityPolicy
 import com.vibemusic.app.data.local.TrackSource
 import com.vibemusic.app.ui.theme.LocalCompactMode
 import com.vibemusic.app.ui.theme.LocalCornerRadius
@@ -160,11 +161,11 @@ fun TrackRow(
     downloadProgress: Float? = null,
     onDownloadTrack: (() -> Unit)? = null
 ) {
-    val isOfflineAvailable = remember(track.id, track.source, track.filePath, track.uri) {
-        track.id > 0 &&
-            track.source != TrackSource.SYNCED &&
-            !track.uri.startsWith("vibemusic-sync://") &&
-            (track.source == TrackSource.LOCAL || track.filePath.isNotBlank())
+    val isOfflineAvailable = remember(track.source, track.uri, track.filePath) {
+        TrackAvailabilityPolicy.isAvailableOffline(track)
+    }
+    val isDownloaded = remember(track.source, track.uri, track.filePath) {
+        TrackAvailabilityPolicy.isDownloaded(track)
     }
     var menuExpanded by remember { mutableStateOf(false) }
     val compact = LocalCompactMode.current
@@ -174,7 +175,6 @@ fun TrackRow(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val swipeOffsetX = remember(track.uri) { Animatable(0f) }
-
     val formatBadge = remember(track.filePath) {
         if (track.filePath.isBlank()) null
         else File(track.filePath).extension.uppercase().takeIf { it.length in 2..4 }
@@ -560,7 +560,7 @@ fun TrackRow(
                             }
                         )
                     }
-                    if (onDelete != null && track.source != TrackSource.DOWNLOADED) {
+                    if (onDelete != null && !isDownloaded) {
                         DropdownMenuItem(
                             text = { Text("Скрыть", color = SpotifyTextPrimary) },
                             leadingIcon = { Icon(Icons.Default.VisibilityOff, null, tint = SpotifyTextSecondary) },
@@ -570,7 +570,9 @@ fun TrackRow(
                             }
                         )
                     }
-                    if (isOfflineAvailable && (onDeleteFromDevice != null || (onDelete != null && track.source == TrackSource.DOWNLOADED))) {
+                    if (isOfflineAvailable &&
+                        (onDeleteFromDevice != null || (onDelete != null && isDownloaded))
+                    ) {
                         DropdownMenuItem(
                             text = { Text("Удалить с устройства", color = Color(0xFFFF7070)) },
                             leadingIcon = { Icon(Icons.Default.DeleteForever, null, tint = Color(0xFFFF7070)) },

@@ -14,6 +14,7 @@ import com.vibemusic.app.data.local.PlaylistTrackCrossRef
 import com.vibemusic.app.data.local.PlaylistWithTracks
 import com.vibemusic.app.data.local.SavedQueueEntity
 import com.vibemusic.app.data.local.TrackEntity
+import com.vibemusic.app.data.local.TrackAvailabilityPolicy
 import com.vibemusic.app.data.local.TrackMetadataCleaner
 import com.vibemusic.app.data.local.TrackSource
 import com.vibemusic.app.data.prefs.AppPreferences
@@ -43,6 +44,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -79,11 +81,14 @@ class MusicRepository(
 
     val allTracks: Flow<List<TrackEntity>> = trackDao.observeAllTracks()
     val favoriteTracks: Flow<List<TrackEntity>> = trackDao.observeFavoriteTracks()
+    // Do not surface stale Room rows as downloaded after the underlying file was deleted.
     val downloadedTracks: Flow<List<TrackEntity>> = trackDao.observeBySource(TrackSource.DOWNLOADED)
+        .map { rows -> rows.filter(TrackAvailabilityPolicy::isDownloaded) }
     val localTracks: Flow<List<TrackEntity>> = trackDao.observeBySource(TrackSource.LOCAL)
     val recentTracks: Flow<List<TrackEntity>> = trackDao.observeRecentTracks(12)
     val mostPlayedTracks: Flow<List<TrackEntity>> = trackDao.observeMostPlayed(12)
-    val downloadedRemoteIds: Flow<List<String>> = trackDao.observeDownloadedRemoteIds()
+    val downloadedRemoteIds: Flow<List<String>> = downloadedTracks
+        .map { rows -> rows.mapNotNull { it.remoteId } }
     val playlistsWithTracks: Flow<List<PlaylistWithTracks>> = playlistDao.observePlaylistsWithTracks()
     val savedQueues: Flow<List<SavedQueueEntity>> = savedQueueDao.observeAll()
     val communityTracks: Flow<List<CommunityTrackEntity>> = communityTrackDao.observeAll()
@@ -100,23 +105,24 @@ class MusicRepository(
             TrackSearchMatchValidator.isOfflinePlayable(it) { path -> File(path).exists() }
         }
         return tracks.mapIndexedNotNull { index, track ->
-            if (track.source != TrackSource.SYNCED &&
-                TrackSearchMatchValidator.isOfflinePlayable(track) { path -> File(path).exists() }
-            ) {
-                index to track
-            } else {
-                val identity = LibraryTrackIdentityResolver.fromDownloadedTrack(track)
-                val exactMatch = if (identity != null) {
-                    offlineTracks.firstOrNull {
-                        LibraryTrackIdentityResolver.fromDownloadedTrack(it) == identity
-                    }
-                } else null
-                val fallbackMatch = exactMatch ?: findDuplicate(offlineTracks, track.title, track.artist)
-                    ?.takeIf { cand ->
-                        track.durationMs <= 15_000L || cand.durationMs <= 15_000L ||
-                            kotlin.math.abs(cand.durationMs - track.durationMs) <= 15_000L
-                    }
-                fallbackMatch?.let { index to it }
+            when (track.source) {
+                TrackSource.SYNCED -> {
+                    val identity = LibraryTrackIdentityResolver.fromDownloadedTrack(track)
+                    val exactMatch = if (identity != null) {
+                        offlineTracks.firstOrNull {
+                            TrackAvailabilityPolicy.isDownloaded(it) &&
+                                LibraryTrackIdentityResolver.fromDownloadedTrack(it) == identity
+                        }
+                    } else null
+                    val fallbackMatch = exactMatch ?: findDuplicate(offlineTracks, track.title, track.artist)
+                        ?.takeIf { cand ->
+                            track.durationMs <= 15_000L || cand.durationMs <= 15_000L ||
+                                kotlin.math.abs(cand.durationMs - track.durationMs) <= 15_000L
+                        }
+                    fallbackMatch?.let { index to it }
+                }
+                TrackSource.DOWNLOADED -> if (TrackAvailabilityPolicy.isDownloaded(track)) index to track else null
+                TrackSource.LOCAL -> if (TrackAvailabilityPolicy.isAvailableOffline(track)) index to track else null
             }
         }
     }
@@ -460,6 +466,12 @@ class MusicRepository(
     suspend fun searchOnline(query: String): Result<List<OnlineTrackResult>> =
         searchClient.searchSongs(query)
 
+    private fun hasSameProviderIdentity(track: TrackEntity, item: OnlineTrackResult): Boolean {
+        val existing = LibraryTrackIdentityResolver.fromDownloadedRemoteId(track.remoteProvider, track.remoteId)
+        val requested = LibraryTrackIdentityResolver.fromDownloadedRemoteId(item.provider, item.videoId)
+        return existing != null && existing == requested
+    }
+
     suspend fun downloadOnlineTrack(
         item: OnlineTrackResult,
         audioFormat: String,
@@ -468,26 +480,23 @@ class MusicRepository(
     ): Result<TrackEntity> {
         var upgradeTarget: TrackEntity? = null
         trackInsertMutex.withLock {
-            val all = trackDao.getAllTracksOnce()
-            val normalizedId = TrackSearchMatchValidator.normalizeRemoteVideoId(item.provider, item.videoId)
-            val existingById = trackDao.getByRemoteId(item.videoId)
-                ?: if (normalizedId != item.videoId && normalizedId.isNotBlank()) trackDao.getByRemoteId(normalizedId) else null
-                ?: all.firstOrNull {
-                    val bare = item.videoId.removePrefix("itunes_").removePrefix("sc_")
-                    bare.isNotBlank() && it.remoteId == bare &&
-                        (item.provider.isBlank() || it.remoteProvider.equals(item.provider, ignoreCase = true))
-                }
-            if (existingById != null) {
-                if (TrackSearchMatchValidator.isOfflinePlayable(existingById) { p -> File(p).exists() }) {
-                    return Result.success(existingById)
-                }
-                upgradeTarget = existingById
+            val existing = trackDao.getAllTracksOnce()
+            val downloadedById = existing.firstOrNull {
+                hasSameProviderIdentity(it, item) && TrackAvailabilityPolicy.isDownloaded(it)
+            }
+            if (downloadedById != null) return Result.success(downloadedById)
+
+            val syncedById = existing.firstOrNull {
+                hasSameProviderIdentity(it, item) && it.source == TrackSource.SYNCED
+            }
+            if (syncedById != null) {
+                upgradeTarget = syncedById
             } else {
-                val dupOffline = findDuplicate(all, item.title, item.artist)
-                if (dupOffline != null && TrackSearchMatchValidator.isOfflinePlayable(dupOffline) { p -> File(p).exists() }) {
-                    return Result.success(dupOffline)
+                val duplicate = findDuplicate(existing, item.title, item.artist)
+                if (duplicate != null && TrackAvailabilityPolicy.isAvailableOffline(duplicate)) {
+                    return Result.success(duplicate)
                 }
-                val dupSynced = all.firstOrNull { cand ->
+                val dupSynced = existing.firstOrNull { cand ->
                     cand.source == TrackSource.SYNCED &&
                         TrackMetadataCleaner.coreTitleKey(cand.title, cand.artist) ==
                         TrackMetadataCleaner.coreTitleKey(item.title, item.artist) &&
@@ -496,42 +505,51 @@ class MusicRepository(
                 if (dupSynced != null) upgradeTarget = dupSynced
             }
         }
+
         val result = downloader.downloadTrack(item, audioFormat, allowYtDlp = allowYtDlp, onProgress = onProgress)
         return result.map { entity ->
             trackInsertMutex.withLock {
-                val targetToUpgrade = upgradeTarget
-                    ?: trackDao.getByRemoteId(item.videoId)?.takeIf {
-                        !TrackSearchMatchValidator.isOfflinePlayable(it) { p -> File(p).exists() }
+                val existing = trackDao.getAllTracksOnce()
+                val sameIdentity = existing.filter { hasSameProviderIdentity(it, item) }
+                val alreadyDownloaded = sameIdentity.firstOrNull {
+                    TrackAvailabilityPolicy.isDownloaded(it)
+                }
+                if (alreadyDownloaded != null) {
+                    if (entity.filePath != alreadyDownloaded.filePath) {
+                        runCatching { File(entity.filePath).delete() }
                     }
-                if (targetToUpgrade != null) {
-                    val upgraded = targetToUpgrade.copy(
-                        title = targetToUpgrade.title.ifBlank { entity.title },
-                        artist = if (TrackMetadataCleaner.isUnknownArtist(targetToUpgrade.artist)) entity.artist else targetToUpgrade.artist,
-                        album = targetToUpgrade.album.ifBlank { entity.album },
-                        durationMs = if (entity.durationMs > 0L) entity.durationMs else targetToUpgrade.durationMs,
+                    return@withLock alreadyDownloaded
+                }
+
+                // Upgrade metadata-only rows in place so playlist links and cloud mappings keep their IDs.
+                val metadataRow = upgradeTarget
+                    ?: sameIdentity.firstOrNull { it.source == TrackSource.SYNCED }
+                    ?: sameIdentity.firstOrNull { it.source == TrackSource.DOWNLOADED }
+                if (metadataRow != null) {
+                    val upgraded = metadataRow.copy(
+                        title = metadataRow.title.ifBlank { entity.title },
+                        artist = if (TrackMetadataCleaner.isUnknownArtist(metadataRow.artist)) entity.artist else metadataRow.artist,
+                        album = metadataRow.album.ifBlank { entity.album },
+                        durationMs = entity.durationMs.takeIf { it > 0L } ?: metadataRow.durationMs,
                         uri = entity.uri,
                         filePath = entity.filePath,
-                        artworkUri = targetToUpgrade.artworkUri?.takeIf { it.isNotBlank() } ?: entity.artworkUri,
+                        artworkUri = metadataRow.artworkUri?.takeIf { it.isNotBlank() } ?: entity.artworkUri,
                         source = TrackSource.DOWNLOADED,
-                        remoteId = entity.remoteId ?: targetToUpgrade.remoteId,
-                        remoteProvider = entity.remoteProvider.ifBlank { targetToUpgrade.remoteProvider }
+                        remoteId = entity.remoteId ?: item.videoId,
+                        remoteProvider = entity.remoteProvider.ifBlank {
+                            item.provider.ifBlank { metadataRow.remoteProvider }
+                        }
                     )
                     trackDao.update(upgraded)
                     return@withLock upgraded
                 }
-                val existingById = trackDao.getByRemoteId(item.videoId)
-                if (existingById != null && File(existingById.filePath).exists()) {
-                    if (entity.filePath != existingById.filePath) {
+
+                val duplicate = findDuplicate(existing, entity.title, entity.artist)
+                if (duplicate != null && TrackAvailabilityPolicy.isAvailableOffline(duplicate)) {
+                    if (entity.filePath != duplicate.filePath) {
                         runCatching { File(entity.filePath).delete() }
                     }
-                    return@withLock existingById
-                }
-                val dup = findDuplicate(trackDao.getAllTracksOnce(), entity.title, entity.artist)
-                if (dup != null && TrackSearchMatchValidator.isOfflinePlayable(dup) { p -> File(p).exists() }) {
-                    if (entity.filePath != dup.filePath) {
-                        runCatching { File(entity.filePath).delete() }
-                    }
-                    return@withLock dup
+                    return@withLock duplicate
                 }
                 val id = trackDao.insert(entity)
                 entity.copy(id = id)

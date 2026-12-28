@@ -37,6 +37,17 @@ class StreamCandidatePolicyTest {
     }
 
     @Test
+    fun playbackAllowsWebmOpusButDownloadPolicyRemainsM4aOnly() {
+        val opus = """audio/webm; codecs="opus""""
+        val url = "https://rr.googlevideo.com/videoplayback?expire=1"
+
+        assertNull(StreamCandidatePolicy.scoreAudioCandidate(opus, url, 160_000))
+        assertEquals(160_000, StreamCandidatePolicy.scorePlaybackAudioCandidate(opus, url, 160_000))
+        assertNull(StreamCandidatePolicy.scorePlaybackAudioCandidate("audio/mpeg", url, 160_000))
+        assertNull(StreamCandidatePolicy.scorePlaybackAudioCandidate(opus, "/relative", 160_000))
+    }
+
+    @Test
     fun adaptiveVideoPrefersCompatibleMp4AndPenalizesNParam() {
         val avcMp4 = """video/mp4; codecs="avc1.4d401f""""
         val vp9Webm = """video/webm; codecs="vp9""""
