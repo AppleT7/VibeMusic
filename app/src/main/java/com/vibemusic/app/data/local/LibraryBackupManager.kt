@@ -106,7 +106,7 @@ object LibraryBackupManager {
 
             val trackDao = db.trackDao()
             val playlistDao = db.playlistDao()
-            val existing = trackDao.getAllTracksOnce()
+            val existing = trackDao.getAllTracksOnce().toMutableList()
             var restoredCount = 0
 
             val tracksArr = root.optJSONArray("tracks") ?: JSONArray()
@@ -114,34 +114,74 @@ object LibraryBackupManager {
                 val obj = tracksArr.optJSONObject(i) ?: continue
                 val title = obj.optCleanString("title")
                 val artist = obj.optCleanString("artist")
+                val album = obj.optCleanString("album")
                 val uri = obj.optCleanString("uri")
                 val remoteId = obj.optCleanString("remoteId")
+                val remoteProvider = obj.optCleanString("remoteProvider")
+                if (title.isBlank()) continue
                 val match = existing.firstOrNull {
                     (remoteId.isNotBlank() && it.remoteId == remoteId) ||
-                        it.uri == uri ||
+                        (uri.isNotBlank() && it.uri == uri) ||
                         (TrackMetadataCleaner.coreTitleKey(it.title) == TrackMetadataCleaner.coreTitleKey(title) &&
                             TrackMetadataCleaner.artistsMatch(it.artist, artist))
                 }
                 if (match != null) {
                     val lyrics = obj.optCleanString("lyrics").takeIf { it.isNotBlank() } ?: match.lyrics
                     val tags = obj.optCleanString("moodTags").takeIf { it.isNotBlank() } ?: match.moodTags
-                    trackDao.update(
-                        match.copy(
-                            isFavorite = match.isFavorite || obj.optBoolean("isFavorite", false),
-                            playCount = maxOf(match.playCount, obj.optInt("playCount", 0)),
-                            lastPlayedAt = maxOf(match.lastPlayedAt, obj.optLong("lastPlayedAt", 0L)),
-                            lyrics = lyrics,
-                            moodTags = tags,
-                            lyricsOffsetMs = obj.optLong("lyricsOffsetMs", match.lyricsOffsetMs),
-                            dislikedInWave = obj.optBoolean("dislikedInWave", match.dislikedInWave),
-                            totalListenMs = maxOf(match.totalListenMs, obj.optLong("totalListenMs", 0L))
-                        )
+                    val updated = match.copy(
+                        isFavorite = match.isFavorite || obj.optBoolean("isFavorite", false),
+                        playCount = maxOf(match.playCount, obj.optInt("playCount", 0)),
+                        lastPlayedAt = maxOf(match.lastPlayedAt, obj.optLong("lastPlayedAt", 0L)),
+                        lyrics = lyrics,
+                        moodTags = tags,
+                        lyricsOffsetMs = obj.optLong("lyricsOffsetMs", match.lyricsOffsetMs),
+                        dislikedInWave = obj.optBoolean("dislikedInWave", match.dislikedInWave),
+                        totalListenMs = maxOf(match.totalListenMs, obj.optLong("totalListenMs", 0L)),
+                        remoteProvider = match.remoteProvider.ifBlank { remoteProvider }
                     )
+                    trackDao.update(updated)
+                    val idx = existing.indexOfFirst { it.id == match.id }
+                    if (idx >= 0) existing[idx] = updated
+                    restoredCount++
+                } else {
+                    // Fresh reinstall restore: insert missing track as cloud/metadata TrackSource.SYNCED
+                    // so favorites & playlists are immediately visible and downloadable in 1 tap.
+                    val inferredProvider = when {
+                        remoteProvider.isNotBlank() -> remoteProvider
+                        remoteId.startsWith("itunes_") -> "itunes"
+                        remoteId.startsWith("sc_") -> "soundcloud"
+                        Regex("^[A-Za-z0-9_-]{11}$").matches(remoteId) -> "youtube"
+                        else -> ""
+                    }
+                    val restoredUri = when {
+                        remoteId.isNotBlank() -> "vibemusic-sync://${inferredProvider.ifBlank { "backup" }}/$remoteId"
+                        else -> "vibemusic-sync://backup/${java.util.UUID.randomUUID()}"
+                    }
+                    val inserted = TrackEntity(
+                        title = title,
+                        artist = artist.ifBlank { "Неизвестный исполнитель" },
+                        album = album,
+                        uri = restoredUri,
+                        filePath = "",
+                        source = TrackSource.SYNCED,
+                        remoteId = remoteId.takeIf { it.isNotBlank() },
+                        remoteProvider = inferredProvider,
+                        isFavorite = obj.optBoolean("isFavorite", false),
+                        playCount = obj.optInt("playCount", 0),
+                        lastPlayedAt = obj.optLong("lastPlayedAt", 0L),
+                        lyrics = obj.optCleanString("lyrics").takeIf { it.isNotBlank() },
+                        moodTags = obj.optCleanString("moodTags"),
+                        lyricsOffsetMs = obj.optLong("lyricsOffsetMs", 0L),
+                        dislikedInWave = obj.optBoolean("dislikedInWave", false),
+                        totalListenMs = obj.optLong("totalListenMs", 0L)
+                    )
+                    val newId = trackDao.insert(inserted)
+                    existing.add(inserted.copy(id = newId))
                     restoredCount++
                 }
             }
 
-            val existingPlaylists = playlistDao.getAllPlaylistsOnce()
+            val existingPlaylists = playlistDao.getAllPlaylistsOnce().toMutableList()
             val playlistsArr = root.optJSONArray("playlists") ?: JSONArray()
             for (i in 0 until playlistsArr.length()) {
                 val pObj = playlistsArr.optJSONObject(i) ?: continue
@@ -149,6 +189,7 @@ object LibraryBackupManager {
                 if (name.isBlank()) continue
                 val pid = existingPlaylists.firstOrNull { it.name.equals(name, ignoreCase = true) }?.id
                     ?: playlistDao.insertPlaylist(PlaylistEntity(name = name, description = pObj.optCleanString("description")))
+                        .also { newPid -> existingPlaylists.add(PlaylistEntity(id = newPid, name = name, description = pObj.optCleanString("description"))) }
                 val pTracks = pObj.optJSONArray("tracks") ?: continue
                 for (j in 0 until pTracks.length()) {
                     val refObj = pTracks.optJSONObject(j) ?: continue
@@ -160,8 +201,10 @@ object LibraryBackupManager {
                             (TrackMetadataCleaner.coreTitleKey(it.title) == TrackMetadataCleaner.coreTitleKey(title) &&
                                 TrackMetadataCleaner.artistsMatch(it.artist, artist))
                     } ?: continue
-                    val pos = playlistDao.nextPosition(pid)
-                    playlistDao.addTrackToPlaylist(PlaylistTrackCrossRef(pid, match.id, pos))
+                    if (playlistDao.getCrossRef(pid, match.id) == null) {
+                        val pos = playlistDao.nextPosition(pid)
+                        playlistDao.addTrackToPlaylist(PlaylistTrackCrossRef(pid, match.id, pos))
+                    }
                 }
             }
             restoredCount

@@ -258,10 +258,44 @@ object DesktopCatalogMatcher {
             val candCore = coreTitleKey(cTitle, cArtist)
             val candRawCore = coreTitleKey(cand.title, "")
             val candEnCore = compactKey(transliterateRuToEn(cTitle))
+            val candArtistUnknown = isGenericArtist(cArtist)
             val candHasVariation = hasVariationTag(cand.title)
 
+            // 1. Hard Artist Guard
+            val matchedArtist = if (!artistUnknown) {
+                artistsMatch(cArtist, cleanArtist) || artistsMatch(cand.artist, cleanArtist)
+            } else false
+            if (!artistUnknown && !candArtistUnknown && !matchedArtist) {
+                continue
+            }
+
+            // 2. Hard Duration Guard
+            val hasDurationDiff = trackDurationMs > 20_000L && cand.durationMs > 20_000L
+            var durationClose20s = false
+            var durationScore = 0
+            if (hasDurationDiff) {
+                val diffMs = abs(cand.durationMs - trackDurationMs)
+                if (diffMs > 45_000L) continue
+                when {
+                    diffMs <= 8_000L -> {
+                        durationScore = 30
+                        durationClose20s = true
+                    }
+                    diffMs <= 20_000L -> {
+                        durationScore = 15
+                        durationClose20s = true
+                    }
+                    diffMs > 25_000L -> {
+                        durationScore = -25
+                    }
+                }
+            }
+
+            // 3. Hard Title Guard (title-only word overlap, >=5-char word-aligned substring)
             var score = 0
             var titleMatched = false
+            val candTitleWords = tokenizeWords(cTitle)
+            val shorterCoreLen = minOf(targetCore.length, candCore.length)
 
             when {
                 targetCore.isNotBlank() && (
@@ -272,55 +306,33 @@ object DesktopCatalogMatcher {
                     score += 60
                     titleMatched = true
                 }
-                targetCore.length >= 3 && (
-                    (candCore.isNotBlank() && (candCore.contains(targetCore) || targetCore.contains(candCore))) ||
-                        (candRawCore.isNotBlank() && candRawCore.contains(targetCore))
-                    ) -> {
-                    score += 40
+                shorterCoreLen >= 5 && (candCore.contains(targetCore) || targetCore.contains(candCore)) &&
+                    targetWords.isNotEmpty() &&
+                    targetWords.count { it in candTitleWords } * 5 >= targetWords.size * 3 -> {
+                    score += 35
                     titleMatched = true
                 }
-                else -> {
-                    val candWords = tokenizeWords("${cand.artist} ${cand.title}")
-                    if (targetWords.isNotEmpty()) {
-                        val hits = targetWords.count { it in candWords }
-                        if (hits * 2 >= targetWords.size) {
-                            score += 25
-                            titleMatched = true
-                        }
+                targetWords.isNotEmpty() && candTitleWords.isNotEmpty() -> {
+                    val hits = targetWords.count { it in candTitleWords }
+                    val enoughWords = if (targetWords.size <= 2) {
+                        hits == targetWords.size
+                    } else {
+                        hits * 4 >= targetWords.size * 3
+                    }
+                    if (enoughWords) {
+                        score += 25
+                        titleMatched = true
                     }
                 }
             }
 
             if (!titleMatched) continue
 
-            if (!artistUnknown) {
-                val matchedArtist = artistsMatch(cArtist, cleanArtist) ||
-                    artistsMatch(cand.artist, cleanArtist)
-                if (matchedArtist) {
-                    score += 35
-                } else if (!isGenericArtist(cArtist)) {
-                    score -= 25
-                }
+            if (matchedArtist) {
+                score += 35
             }
 
-            val hasDurationDiff = trackDurationMs > 15_000L && cand.durationMs > 15_000L
-            var durationClose20s = false
-            if (hasDurationDiff) {
-                val diffMs = abs(cand.durationMs - trackDurationMs)
-                when {
-                    diffMs <= 8_000L -> {
-                        score += 30
-                        durationClose20s = true
-                    }
-                    diffMs <= 20_000L -> {
-                        score += 15
-                        durationClose20s = true
-                    }
-                    diffMs > 90_000L -> {
-                        score -= 15
-                    }
-                }
-            }
+            score += durationScore
 
             if (targetHasVariation && candHasVariation) {
                 score += 20
@@ -334,7 +346,11 @@ object DesktopCatalogMatcher {
                 else -> 2
             }
 
-            val threshold = if (artistUnknown && durationClose20s) 15 else 25
+            val threshold = if (artistUnknown) {
+                if (durationClose20s) 55 else 75
+            } else {
+                45
+            }
             if (score >= threshold && score > bestScore) {
                 bestScore = score
                 bestCandidate = cand
@@ -368,6 +384,7 @@ data class CachedCatalogIdentity(
 
 @Serializable
 data class SyncIdentityCache(
+    val schemaVersion: Int = 3,
     val identities: Map<String, CachedCatalogIdentity> = emptyMap(),
     val reconciledByAccount: Map<String, Set<String>> = emptyMap()
 )
@@ -849,9 +866,11 @@ class DesktopSyncIdentityBackfill(
 
     private fun loadCache(): SyncIdentityCache {
         if (!cacheFile.isFile) return SyncIdentityCache()
-        return runCatching {
+        val decoded = runCatching {
             json.decodeFromString(SyncIdentityCache.serializer(), cacheFile.readText(Charsets.UTF_8))
         }.getOrDefault(SyncIdentityCache())
+        // Invalidate poisoned pre-v3 cache entries so wrong mappings are re-verified cleanly
+        return if (decoded.schemaVersion < 3) SyncIdentityCache(schemaVersion = 3) else decoded
     }
 
     @Synchronized

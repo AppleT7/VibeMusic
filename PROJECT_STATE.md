@@ -1,8 +1,13 @@
 # VibeMusic — Project State
 
-Updated: 2026-12-22
+Updated: 2026-12-28
 Canonical version: `1.3.9` (`release-version.txt`, releasing `v1.3.9` via `release.yml`)
 Repository: `AppleT7/VibeMusic` (`main`)
+
+## Recent Hardening & Parity Wave (2026-12-28)
+
+- **Android Sync, Download & Playback Reliability:** In-place download for `TrackSource.SYNCED` and missing-file tracks from Library, Favorites, Playlists, Artist, and Player (`MusicRepository.downloadLibraryTrack`, `TrackRow` Cloud/Download controls, `MainViewModel.downloadLibraryTrack`/`downloadAllTracks`); fixed `SYNCED` playback & bare iTunes/SoundCloud IDs (`TrackSearchMatchValidator.kt`, `TrackDownloader.kt`); protected `DOWNLOADED`/`LOCAL` tracks from cloud overwrite/downgrade plus self-healing `SYNCED` duplicate absorption; hardened strict catalog/search matching (hard artist/title/duration guards, cache bumped to v3) on both Android and Desktop (`CatalogIdentityMatcherTest.kt`, `LibrarySyncTrackMatcherTest.kt`, `TrackSearchMatchValidatorTest.kt`, `DesktopSyncIdentityBackfillTest.kt`).
+- **Multi-Platform Audit Wave:** Android Home real offline count, `StatsArtistAggregator` aliases (`Пятёрка`/`Pyatyorka`/`5orka`→`5opka`), `DailyMixGenerator` `splitArtists`, `LibraryBackupManager` fresh DB restore, `EmailDomainValidator` `mail.com` allow, Exportify BOM CSV import, `SleepTimerManager` tests; Desktop M3U8 BOM + relative path import, chained duplicate window, preset duplicate 48-char cap, daily mix dedup, real chart count label, `DesktopSleepTimerPolicy`, `DesktopShortcutRouter`, `DesktopAudioOutputSelector`, `DesktopQuoteCardRenderer` (`DesktopResilienceAndToolsTest.kt`); Web/PWA VM2 8-mode round-trip, unlimited wave seeds, `update-notice` dismissal fix, `local-media` DB retry/filename/ID fallbacks, `music.js` extension inference & 64-entry LRU, `collection.js` history window fix, `visualizer-studio` reparent fix, Wrapped alias parity, Home layout preset snapshot, shared SW version helper (`vibemusic-pwa-v1.3.29`, `stage3-regressions.test.cjs`); iOS `SOUNDCLOUD` preset; `AGENTS.md` version drift guard (`check_docs_version_drift.py`).
 
 ## Shipped Highlights (through v1.2.9)
 

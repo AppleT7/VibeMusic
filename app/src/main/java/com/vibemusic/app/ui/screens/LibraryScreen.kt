@@ -77,7 +77,9 @@ import com.vibemusic.app.data.local.PlaylistEntity
 import com.vibemusic.app.data.local.PlaylistWithTracks
 import com.vibemusic.app.data.local.TrackEntity
 import com.vibemusic.app.data.local.TrackMetadataCleaner
+import com.vibemusic.app.data.local.TrackSource
 import com.vibemusic.app.data.prefs.AppStylePreset
+import com.vibemusic.app.data.remote.TrackSearchMatchValidator
 import com.vibemusic.app.ui.components.ArtworkImage
 import com.vibemusic.app.ui.components.PlaylistCoverCollage
 import com.vibemusic.app.ui.components.TrackRow
@@ -151,7 +153,9 @@ fun LibraryScreen(
     isLibrarySyncing: Boolean = false,
     librarySyncStatus: String? = null,
     onSyncLibrary: () -> Unit = {},
-    stylePreset: AppStylePreset = AppStylePreset.VIBEMUSIC
+    stylePreset: AppStylePreset = AppStylePreset.VIBEMUSIC,
+    downloadProgress: Map<String, Float> = emptyMap(),
+    onDownloadTrack: (TrackEntity) -> Unit = {}
 ) {
     val screenStyle = remember(stylePreset) { SearchLibraryStyleMapper.from(stylePreset) }
     val accent = Color(screenStyle.accentHex)
@@ -848,9 +852,9 @@ fun LibraryScreen(
                                         Icon(Icons.Default.Favorite, contentDescription = "Все в любимые", tint = accent, modifier = Modifier.size(20.dp))
                                     }
                                 }
-                                if (filter == LibraryFilter.FAVORITES) {
+                                if (filter == LibraryFilter.FAVORITES || activeTracks.any { it.source == TrackSource.SYNCED }) {
                                     IconButton(onClick = { onDownloadAll(activeTracks) }, modifier = Modifier.size(36.dp)) {
-                                        Icon(Icons.Default.Download, contentDescription = "Скачать все любимые", tint = accent, modifier = Modifier.size(20.dp))
+                                        Icon(Icons.Default.Download, contentDescription = "Скачать все", tint = accent, modifier = Modifier.size(20.dp))
                                     }
                                 }
                                 Button(
@@ -922,7 +926,9 @@ fun LibraryScreen(
                                     onShowTrackInfo = { onShowTrackInfo(track) },
                                     onBlockArtist = { onBlockArtist(track.artist) },
                                     onDelete = { onDeleteTrack(track) },
-                                    onDeleteFromDevice = { onDeleteFromDevice(track) }
+                                    onDeleteFromDevice = { onDeleteFromDevice(track) },
+                                    downloadProgress = downloadProgress[TrackSearchMatchValidator.downloadProgressKey(track)],
+                                    onDownloadTrack = { onDownloadTrack(track) }
                                 )
                                 }
                             }

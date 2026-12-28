@@ -6,9 +6,6 @@ runs each inside an isolated `auto/<slug>` branch, and never touches `main`.
 
 ## Active Queue (Autopilot-Safe)
 
-- [ ] [desktop-search-resilience-tests] [desktop] Add unit tests covering Desktop ArtworkCache null/failed artwork safety, duplicate track ID list resilience, SoundCloud resolve-to-search fallback, and Yandex chart parsing without touching UI.
-- [ ] [desktop-audio-output-and-quote-card] [desktop] Add Audio Output device selector (VLC `audioOutputDevices`) and Lyrics Quote Card PNG export helper (`javax.imageio`) with pure-Kotlin unit tests.
-
 ## Architecture / Lead Sprints (Antigravity + Team)
 
 - [ ] [cross-platform-parity-android-reference] [desktop,web-pwa,ios] Port Android's Studio Visualizer 2.0 effects (placement, height, neon glow, reflection, peak caps, auto-gain, rainbow) and All-Tabs Layout Studio parity across Desktop, Web/PWA, and iOS.
@@ -63,3 +60,7 @@ runs each inside an isolated `auto/<slug>` branch, and never touches `main`.
 - [x] [desktop-v132-flagship-ui-and-speed] [desktop] Instant SoundCloud full-track playback first (~1.2s), parallel HLS download, `scoreStreamMatch` snippet/remix filtering, interruptible `yt-dlp` (zero zombies), startup JWT auto-refresh, clipped `MiniVisualizer`, sleek 3-column `NowPlayingBar`, sectioned `Sidebar`, gradient Hero/tiles/carousels, Search `Enter` + genre tiles + compact rows. Verified live via Monitor 2 screenshots + 10/10 Gradle suites + `SMOKE_OK` + 20/20 fast checks.
 - [x] [pwa-theme-studio-soundcloud] [web-pwa] Full-app Theme Studio, SoundCloud preset, and localStorage saved user presets + theme-studio.test.cjs. (merged PR #42)
 - [x] [version-check-ui-all-platforms] [app,desktop,web-pwa,ios] Clear version display ("Версия X.Y.Z") and manual "Проверить обновления" button wired to existing update checks on Android, Desktop, PWA, and cleaned jargon in iOS MoreView. (merged on main `f2c88e1`)
+- [x] [android-sync-download-playback-hardening] [app,desktop] Fixed Android synced track in-place download from Library/Favorites/Playlists/Player, fixed `SYNCED` playback & bare iTunes/SoundCloud IDs, protected `DOWNLOADED`/`LOCAL` tracks from downgrade + self-healing dedup, hardened catalog/search matching on Android & Desktop (`TrackSearchMatchValidator.kt`, `LibrarySyncTrackMatcher`, cache v3).
+- [x] [desktop-search-resilience-tests] [desktop] Verified `ArtworkCache.peek` null safety, M3U8 BOM/relative path import, chained duplicate durations, saved preset duplicate cap, daily mix dedup, sleep timer policy, shortcut text-input guard (`DesktopResilienceAndToolsTest.kt`, `DesktopSyncIdentityBackfillTest.kt`).
+- [x] [desktop-audio-output-and-quote-card] [desktop] Added pure-JVM `DesktopAudioOutputSelector` and headless 1080×1350 PNG `DesktopQuoteCardRenderer` with unit coverage.
+- [x] [cross-platform-audit-wave] [app,web-pwa,ios,scripts] Android Home offline count fix, `StatsArtistAggregator` aliases, `DailyMixGenerator` split artists, fresh backup restore, `EmailDomainValidator` `mail.com`, Exportify BOM CSV import, `SleepTimerManager` tests; PWA VM2 8-mode round-trip, unlimited wave seeds, `update-notice` dismissal fix, `local-media` retry/filename/ID fallbacks, `music.js` extension inference & 64-entry LRU, `collection.js` history window fix, `visualizer-studio` reparent fix, Wrapped alias parity, Home layout preset snapshot, shared SW version helper; iOS `SOUNDCLOUD` preset; `AGENTS.md` version drift guard.

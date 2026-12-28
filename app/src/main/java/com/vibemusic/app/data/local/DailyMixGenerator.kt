@@ -1,6 +1,7 @@
 package com.vibemusic.app.data.local
 
 import java.util.Calendar
+import kotlin.random.Random
 
 data class DailyMix(
     val id: String,
@@ -13,20 +14,31 @@ data class DailyMix(
 
 object DailyMixGenerator {
 
-    fun generate(allTracks: List<TrackEntity>): List<DailyMix> {
+    fun generate(
+        allTracks: List<TrackEntity>,
+        nowMs: Long = System.currentTimeMillis(),
+        hourOfDay: Int = Calendar.getInstance().apply { timeInMillis = nowMs }.get(Calendar.HOUR_OF_DAY),
+        random: Random = Random.Default
+    ): List<DailyMix> {
         if (allTracks.isEmpty()) return emptyList()
 
         val mixes = mutableListOf<DailyMix>()
-        val now = System.currentTimeMillis()
-        val monthAgo = now - 30L * 24 * 60 * 60 * 1000L
+        val monthAgo = nowMs - 30L * 24 * 60 * 60 * 1000L
 
-        // 1. Artist spotlight mix
-        val topArtists = allTracks
-            .groupBy { it.artist.substringBefore(",").trim().ifBlank { "Разные артисты" } }
-            .entries
+        // 1. Artist spotlight mix (split collaborations so A feat. B / A & B count individually)
+        val artistBuckets = linkedMapOf<String, MutableList<TrackEntity>>()
+        for (track in allTracks) {
+            val artists = TrackMetadataCleaner.splitArtists(track.artist, track.title)
+                .ifEmpty { listOf(track.artist.trim().ifBlank { "Разные артисты" }) }
+            for (artist in artists) {
+                val key = artistBuckets.keys.firstOrNull { it.equals(artist, ignoreCase = true) } ?: artist
+                artistBuckets.getOrPut(key) { mutableListOf() }.add(track)
+            }
+        }
+        val topArtists = artistBuckets.entries
             .sortedByDescending { e -> e.value.sumOf { it.playCount + 1 } }
             .take(3)
-        val spotlightTracks = topArtists.flatMap { it.value }.distinctBy { it.id }.shuffled().take(25)
+        val spotlightTracks = topArtists.flatMap { it.value }.distinctBy { it.id }.shuffled(random).take(25)
         if (spotlightTracks.isNotEmpty()) {
             val artistsLabel = topArtists.take(2).joinToString(" • ") { it.key }
             mixes += DailyMix(
@@ -40,8 +52,7 @@ object DailyMixGenerator {
         }
 
         // 2. Time-of-day vibe mix
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val (timeTitle, timeSub, c1, c2, keywords) = when (hour) {
+        val (timeTitle, timeSub, c1, c2, keywords) = when (hourOfDay) {
             in 5..11 -> Quint("Утренний заряд", "Бодрое начало дня", 0xFFF59E0B, 0xFF451A03, listOf("кач", "зал", "energy", "pop"))
             in 12..17 -> Quint("Дневной фокус", "Ровный ритм для дел", 0xFF06B6D4, 0xFF083344, listOf("фокус", "chill", "lofi"))
             in 18..22 -> Quint("Вечерний вайб", "Тёплая подборка на вечер", 0xFFA855F7, 0xFF2E1065, listOf("ночь", "грусть", "chill"))
@@ -56,7 +67,7 @@ object DailyMixGenerator {
         }
         val timeTracks = (matchingMood + allTracks.sortedByDescending { it.playCount })
             .distinctBy { it.id }
-            .shuffled()
+            .shuffled(random)
             .take(25)
         if (timeTracks.isNotEmpty()) {
             mixes += DailyMix(
@@ -73,7 +84,7 @@ object DailyMixGenerator {
         val forgotten = allTracks
             .filter { it.playCount >= 1 && it.lastPlayedAt in 1 until monthAgo }
             .sortedBy { it.lastPlayedAt }
-            .ifEmpty { allTracks.filter { it.playCount == 0 }.shuffled() }
+            .ifEmpty { allTracks.filter { it.playCount == 0 }.shuffled(random) }
             .take(25)
         if (forgotten.isNotEmpty()) {
             mixes += DailyMix(
@@ -89,7 +100,7 @@ object DailyMixGenerator {
         // 4. Energy & Offline Favorites
         val favDownloaded = (allTracks.filter { it.isFavorite } + allTracks.filter { it.source == TrackSource.DOWNLOADED })
             .distinctBy { it.id }
-            .shuffled()
+            .shuffled(random)
             .take(25)
         if (favDownloaded.isNotEmpty()) {
             mixes += DailyMix(

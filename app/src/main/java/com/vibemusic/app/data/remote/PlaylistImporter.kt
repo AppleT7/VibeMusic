@@ -201,12 +201,13 @@ class PlaylistImporter {
         return ImportedPlaylistData(name = playlistName, queries = queries)
     }
 
-    private fun parseTextList(text: String): ImportedPlaylistData {
-        val rawLines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    internal fun parseTextList(text: String): ImportedPlaylistData {
+        val cleaned = text.removePrefix("\uFEFF")
+        val rawLines = cleaned.lines().map { it.trim().removePrefix("\uFEFF") }.filter { it.isNotEmpty() }
         // Support Exportify / Spotify CSV format ("Track Name", "Artist Name(s)")
         val header = rawLines.firstOrNull().orEmpty()
         if (header.contains("Track Name", ignoreCase = true) && header.contains("Artist", ignoreCase = true)) {
-            val cols = parseCsvRow(header)
+            val cols = parseCsvRow(header).map { it.trim().removePrefix("\uFEFF") }
             val trackIdx = cols.indexOfFirst { it.equals("Track Name", ignoreCase = true) }
             val artistIdx = cols.indexOfFirst { it.contains("Artist", ignoreCase = true) }
             if (trackIdx >= 0 && artistIdx >= 0) {

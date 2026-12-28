@@ -25,8 +25,9 @@ object DesktopM3uCodec {
         }
     }
 
-    fun importM3u8(raw: String, fallbackName: String): DesktopPlaylist {
-        val lines = raw.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.toList()
+    fun importM3u8(raw: String, fallbackName: String, baseDir: File? = null): DesktopPlaylist {
+        val cleanedRaw = raw.removePrefix("\uFEFF")
+        val lines = cleanedRaw.lineSequence().map { it.trim().removePrefix("\uFEFF") }.filter { it.isNotBlank() }.toList()
         var playlistName = fallbackName.trim().ifBlank { "Импортированный плейлист" }
         var pendingDurationMs = 0L
         var pendingArtist = ""
@@ -56,7 +57,14 @@ object DesktopM3uCodec {
                 else -> {
                     val isUrl = line.startsWith("http://", ignoreCase = true) ||
                         line.startsWith("https://", ignoreCase = true)
-                    val fileName = if (!isUrl) File(line).nameWithoutExtension else line.substringAfterLast('/').ifBlank { "Трек" }
+                    val resolvedFile = if (!isUrl) {
+                        val candidate = File(line)
+                        val resolved = if (!candidate.isAbsolute && baseDir != null) {
+                            File(baseDir, line)
+                        } else candidate
+                        runCatching { resolved.canonicalFile }.getOrElse { resolved.absoluteFile }
+                    } else null
+                    val fileName = if (!isUrl) resolvedFile!!.nameWithoutExtension else line.substringAfterLast('/').ifBlank { "Трек" }
                     val title = pendingTitle.ifBlank {
                         if (fileName.contains(" - ")) fileName.substringAfter(" - ").trim() else fileName
                     }
@@ -64,11 +72,11 @@ object DesktopM3uCodec {
                         if (fileName.contains(" - ")) fileName.substringBefore(" - ").trim() else "Неизвестный исполнитель"
                     }
                     tracks += DesktopTrackRecord(
-                        id = if (isUrl) "m3u:${line.hashCode()}" else "local:${File(line).absolutePath}",
+                        id = if (isUrl) "m3u:${line.hashCode()}" else "local:${resolvedFile!!.absolutePath}",
                         title = title.ifBlank { "Без названия" },
                         artist = artist.ifBlank { "Неизвестный исполнитель" },
                         durationMs = pendingDurationMs,
-                        localPath = if (isUrl) null else line,
+                        localPath = if (isUrl) null else resolvedFile!!.path,
                         webpageUrl = if (isUrl) line else null,
                         source = "M3U8",
                         membershipId = UUID.randomUUID().toString(),
@@ -127,23 +135,28 @@ object DesktopDuplicateFinder {
         val result = mutableListOf<List<LocalTrack>>()
         for (bucket in byKey.values) {
             if (bucket.size < 2) continue
-            val visited = BooleanArray(bucket.size)
-            for (i in bucket.indices) {
-                if (visited[i]) continue
-                val group = mutableListOf(bucket[i])
-                visited[i] = true
-                for (j in i + 1 until bucket.size) {
-                    if (visited[j]) continue
-                    val d1 = bucket[i].durationMs
-                    val d2 = bucket[j].durationMs
-                    val durationClose = d1 <= 0L || d2 <= 0L || abs(d1 - d2) <= 5_000L
-                    if (durationClose) {
-                        group += bucket[j]
-                        visited[j] = true
-                    }
-                }
-                if (group.size >= 2) result += group
+            val unknown = bucket.filter { it.durationMs <= 0L }
+            val known = bucket.filter { it.durationMs > 0L }.sortedBy { it.durationMs }
+            if (known.isEmpty()) {
+                if (unknown.size >= 2) result += unknown
+                continue
             }
+            var currentGroup = mutableListOf(known.first())
+            var prevDur = known.first().durationMs
+            for (idx in 1 until known.size) {
+                val track = known[idx]
+                if (abs(track.durationMs - prevDur) <= 5_000L) {
+                    currentGroup += track
+                } else {
+                    if (currentGroup.size >= 2) result += currentGroup
+                    currentGroup = mutableListOf(track)
+                }
+                prevDur = track.durationMs
+            }
+            if (unknown.isNotEmpty()) {
+                currentGroup += unknown
+            }
+            if (currentGroup.size >= 2) result += currentGroup
         }
         return result.sortedByDescending { it.size }
     }

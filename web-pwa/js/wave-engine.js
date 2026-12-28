@@ -503,10 +503,9 @@
       const languageOptions = Object.keys(LANGUAGES).map(function (key) {
         return '<option value="' + key + '"' + (state.filters.language === key ? ' selected' : '') + '>' + e(LANGUAGES[key]) + '</option>';
       }).join('');
-      const seedRows = tracks.slice(0, 12).map(function (track) {
+      const seedRows = tracks.map(function (track) {
         return '<label class="wave-seed"><input type="checkbox" data-wave-seed="' + e(track.id) + '"' +
           (selected.has(clean(track.id)) ? ' checked' : '') +
-          (selected.size >= 5 && !selected.has(clean(track.id)) ? ' disabled' : '') +
           '><span><b>' + e(track.title) + '</b><small>' + e(track.artist) + '</small></span></label>';
       }).join('');
       const mixCards = mixes.map(function (mix) {

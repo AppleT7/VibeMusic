@@ -11,7 +11,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.vibemusic.desktop.core.DesktopShortcutRouter
 import com.vibemusic.desktop.ui.AppController
+import java.awt.KeyboardFocusManager
+import javax.swing.text.JTextComponent
 import com.vibemusic.desktop.ui.DesktopRoot
 import com.vibemusic.desktop.ui.VibeDesktopTheme
 import java.io.File
@@ -48,6 +51,21 @@ fun main() {
         state = windowState,
         onPreviewKeyEvent = { event ->
             if (event.type != KeyEventType.KeyDown) return@Window false
+            val awtFocus = runCatching {
+                KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner
+            }.getOrNull()
+            val textInputFocused = awtFocus is JTextComponent
+            val actionKey = when (event.key) {
+                Key.P -> "P"
+                Key.DirectionRight -> "RIGHT"
+                Key.DirectionLeft -> "LEFT"
+                Key.DirectionUp -> "UP"
+                Key.DirectionDown -> "DOWN"
+                Key.M -> "M"
+                Key.L -> "L"
+                Key.F -> "F"
+                else -> ""
+            }
             when {
                 event.key == Key.Escape -> when {
                     controller.showHudEditor -> { controller.showHudEditor = false; true }
@@ -55,17 +73,20 @@ fun main() {
                     controller.currentScreen == "player" || controller.currentScreen == "artist" -> { controller.navigate("home"); true }
                     else -> false
                 }
-                event.isCtrlPressed && event.key == Key.P -> { controller.togglePlay(); true }
-                event.isCtrlPressed && event.key == Key.DirectionRight -> { controller.next(); true }
-                event.isCtrlPressed && event.key == Key.DirectionLeft -> { controller.previous(); true }
-                event.isCtrlPressed && event.key == Key.DirectionUp -> { controller.setVolume(controller.audio.state.value.volume + 5); true }
-                event.isCtrlPressed && event.key == Key.DirectionDown -> { controller.setVolume(controller.audio.state.value.volume - 5); true }
-                event.isCtrlPressed && event.key == Key.M -> { controller.toggleMute(); true }
-                event.isCtrlPressed && event.key == Key.L -> {
-                    if (controller.showLyrics) controller.showLyrics = false else controller.loadLyrics()
-                    true
+                DesktopShortcutRouter.shouldHandleCtrlShortcut(actionKey, event.isCtrlPressed, textInputFocused) -> when (actionKey) {
+                    "P" -> { controller.togglePlay(); true }
+                    "RIGHT" -> { controller.next(); true }
+                    "LEFT" -> { controller.previous(); true }
+                    "UP" -> { controller.setVolume(controller.audio.state.value.volume + 5); true }
+                    "DOWN" -> { controller.setVolume(controller.audio.state.value.volume - 5); true }
+                    "M" -> { controller.toggleMute(); true }
+                    "L" -> {
+                        if (controller.showLyrics) controller.showLyrics = false else controller.loadLyrics()
+                        true
+                    }
+                    "F" -> { controller.navigate("search"); true }
+                    else -> false
                 }
-                event.isCtrlPressed && event.key == Key.F -> { controller.navigate("search"); true }
                 else -> false
             }
         }

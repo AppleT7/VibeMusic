@@ -16,6 +16,7 @@
     if (databasePromise) return databasePromise;
     databasePromise = new Promise((resolve, reject) => {
       if (!('indexedDB' in window)) {
+        databasePromise = null;
         reject(new Error('В этом браузере нет локального хранилища IndexedDB.'));
         return;
       }
@@ -29,11 +30,20 @@
       };
       request.onsuccess = () => {
         const db = request.result;
-        db.onversionchange = () => db.close();
+        db.onversionchange = () => {
+          databasePromise = null;
+          try { db.close(); } catch (_) {}
+        };
         resolve(db);
       };
-      request.onerror = () => reject(request.error || new Error('Не удалось открыть локальную медиатеку.'));
-      request.onblocked = () => reject(new Error('Закройте другие вкладки VibeMusic и повторите попытку.'));
+      request.onerror = () => {
+        databasePromise = null;
+        reject(request.error || new Error('Не удалось открыть локальную медиатеку.'));
+      };
+      request.onblocked = () => {
+        databasePromise = null;
+        reject(new Error('Закройте другие вкладки VibeMusic и повторите попытку.'));
+      };
     });
     return databasePromise;
   }
@@ -51,11 +61,28 @@
     }));
   }
 
+  let fallbackIdSeq = 0;
   function makeId() {
     if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
-    const bytes = new Uint8Array(16);
-    window.crypto.getRandomValues(bytes);
-    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+      const bytes = new Uint8Array(16);
+      window.crypto.getRandomValues(bytes);
+      return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    }
+    fallbackIdSeq += 1;
+    return 'lm-' + Date.now().toString(36) + '-' + fallbackIdSeq.toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+
+  function safeBlobFilename(artist, title, ext) {
+    const safeExt = String(ext || 'm4a').toLowerCase().replace(/[^a-z0-9]/g, '') || 'm4a';
+    const rawName = [artist, title].map((v) => String(v || '').trim()).filter(Boolean).join(' - ');
+    const sanitized = rawName
+      .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')
+      .replace(/\s+/g, ' ')
+      .replace(/^\.+/, '')
+      .trim()
+      .slice(0, 90);
+    return (sanitized || 'track') + '.' + safeExt;
   }
 
   function splitFilename(filename) {
@@ -161,8 +188,7 @@
       : null;
     const id = existing ? existing.id : makeId();
     const safeExt = String(ext || 'm4a').toLowerCase().replace(/[^a-z0-9]/g, '') || 'm4a';
-    const rawName = [track.artist, track.title].filter(Boolean).join(' - ') || 'track';
-    const name = rawName.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').trim().slice(0, 90) + '.' + safeExt;
+    const name = safeBlobFilename(track.artist, track.title, safeExt);
     const record = {
       id,
       name,
@@ -194,5 +220,5 @@
     return { blob: record.blob, name: record.name || 'track.m4a', title: record.title || '', artist: record.artist || '' };
   }
 
-  VM.localMedia = { loadAll, importFiles, removeFile, saveBlobTrack, getBlobById };
+  VM.localMedia = { loadAll, importFiles, removeFile, saveBlobTrack, getBlobById, safeBlobFilename };
 })();

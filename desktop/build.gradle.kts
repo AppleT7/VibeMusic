@@ -326,6 +326,22 @@ tasks.register<JavaExec>("streamAndHudTest") {
     mainClass.set("com.vibemusic.desktop.net.DesktopStreamAndHudTestKt")
 }
 
+tasks.register<JavaExec>("syncMatcherTest") {
+    group = "verification"
+    description = "Проверяет строгий подбор совпадений каталога при синхронизации PC ↔ Cloud ↔ Phone"
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.vibemusic.desktop.net.DesktopSyncIdentityBackfillTestKt")
+}
+
+tasks.register<JavaExec>("resilienceAndToolsTest") {
+    group = "verification"
+    description = "Проверяет M3U8 BOM/пути, дубликаты, пресеты, миксы, таймер сна, шорткаты, карточки цитат и ArtworkCache"
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.vibemusic.desktop.core.DesktopResilienceAndToolsTestKt")
+}
+
 tasks.named("collectionTest") {
     dependsOn(tasks.named("homeLayoutTest"))
     dependsOn(tasks.named("waveFilterTest"))
@@ -333,4 +349,6 @@ tasks.named("collectionTest") {
     dependsOn(tasks.named("statsAndMixTest"))
     dependsOn(tasks.named("desktopParityToolsTest"))
     dependsOn(tasks.named("streamAndHudTest"))
+    dependsOn(tasks.named("syncMatcherTest"))
+    dependsOn(tasks.named("resilienceAndToolsTest"))
 }

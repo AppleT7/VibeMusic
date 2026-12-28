@@ -1236,7 +1236,7 @@ fun HomeScreen(
                                             )
                                             LushQuickTile(
                                                 title = "Скачано",
-                                                subtitle = "${downloadedTracks.size.coerceAtLeast(allTracks.size)} офлайн",
+                                                subtitle = "${downloadedTracks.size} офлайн",
                                                 icon = Icons.Default.DownloadDone,
                                                 colors = listOf(Color(0xFF065F46), Color(0xFF022C22)),
                                                 modifier = Modifier.weight(1f),

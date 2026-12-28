@@ -60,6 +60,7 @@ struct VMTheme: Equatable {
         ("YANDEX", PresetInfo(label: "Яндекс Музыка", sub: "Волна, янтарь, точка", accent: 0xFFFFCC00, bg: 0xFF0E0D0C, surface: 0xFF171513, card: 0xFF221F1C, text: 0xFFFFFFFF, radius: 18, cardRadius: 22)),
         ("APPLE", PresetInfo(label: "Apple Music", sub: "Крупный iOS-стиль", accent: 0xFFFA243C, bg: 0xFF000000, surface: 0xFF0D0D0F, card: 0xFF1C1C22, text: 0xFFFFFFFF, radius: 14, cardRadius: 16)),
         ("SPOTIFY", PresetInfo(label: "Spotify", sub: "Плоский минимал", accent: 0xFF1DB954, bg: 0xFF121212, surface: 0xFF181818, card: 0xFF242424, text: 0xFFFFFFFF, radius: 8, cardRadius: 10)),
+        ("SOUNDCLOUD", PresetInfo(label: "SoundCloud", sub: "Оранжевая волна", accent: 0xFFFF5500, bg: 0xFF111111, surface: 0xFF1A1A1A, card: 0xFF242424, text: 0xFFFFFFFF, radius: 6, cardRadius: 8)),
         ("DEEZER", PresetInfo(label: "Deezer", sub: "Flow-кольцо, ультрафиолет", accent: 0xFFA238FF, bg: 0xFF0B0712, surface: 0xFF140D21, card: 0xFF1F1533, text: 0xFFFFFFFF, radius: 14, cardRadius: 16)),
     ]
 

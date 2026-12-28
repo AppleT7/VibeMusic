@@ -57,6 +57,7 @@ CI_CHECK_SCRIPTS = (
     "check_desktop_backend_reset.py",
     "check_desktop_community_diagnostics.py",
     "check_desktop_eq_preset_parity.py",
+    "check_docs_version_drift.py",
 )
 
 # Byte-compiled by CI without being executed (they need staging credentials).

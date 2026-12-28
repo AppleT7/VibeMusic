@@ -70,7 +70,9 @@ object DesktopSavedThemePresetStore {
         nowMs: Long = System.currentTimeMillis()
     ): List<DesktopSavedThemePreset> {
         val source = presets.firstOrNull { it.id == id } ?: return presets
-        val copyName = (source.name.take(41) + " (копия)").take(48)
+        val suffix = " (копия)"
+        val baseMax = (48 - suffix.length).coerceAtLeast(1)
+        val copyName = source.name.trim().take(baseMax) + suffix
         val copy = source.copy(id = newId, name = copyName, createdAt = nowMs)
         return (listOf(copy) + presets).take(MAX_PRESETS)
     }

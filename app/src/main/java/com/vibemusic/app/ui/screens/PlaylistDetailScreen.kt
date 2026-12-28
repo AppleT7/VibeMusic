@@ -51,6 +51,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vibemusic.app.data.local.PlaylistWithTracks
 import com.vibemusic.app.data.local.TrackEntity
+import com.vibemusic.app.data.local.TrackSource
+import com.vibemusic.app.data.remote.TrackSearchMatchValidator
 import com.vibemusic.app.ui.components.PlaylistCoverCollage
 import com.vibemusic.app.ui.components.TrackRow
 import com.vibemusic.app.ui.components.VibeAmbientBackdrop
@@ -78,7 +80,10 @@ fun PlaylistDetailScreen(
     onShowTrackInfo: (TrackEntity) -> Unit = {},
     onBatchAddFavorite: (Set<Long>) -> Unit = {},
     onBatchAddToPlaylist: (Set<Long>) -> Unit = {},
-    onBatchRemoveFromPlaylist: (Set<Long>) -> Unit = {}
+    onBatchRemoveFromPlaylist: (Set<Long>) -> Unit = {},
+    downloadProgress: Map<String, Float> = emptyMap(),
+    onDownloadTrack: (TrackEntity) -> Unit = {},
+    onDownloadAll: (List<TrackEntity>) -> Unit = {}
 ) {
     val tracks = playlistWithTracks.tracks
     var filterQuery by remember { mutableStateOf("") }
@@ -171,6 +176,11 @@ fun PlaylistDetailScreen(
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад", tint = SpotifyTextPrimary)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (tracks.any { it.source == TrackSource.SYNCED }) {
+                                VibeCircleGlassButton(onClick = { onDownloadAll(tracks) }) {
+                                    Icon(Icons.Default.FileDownload, contentDescription = "Скачать всё", tint = SpotifyGreen, modifier = Modifier.size(20.dp))
+                                }
+                            }
                             if (visibleSelectableIds.isNotEmpty()) {
                                 VibeCircleGlassButton(onClick = { selectedTrackIds = visibleSelectableIds }) {
                                     Icon(Icons.Default.SelectAll, contentDescription = "Выбрать все", tint = SpotifyTextPrimary, modifier = Modifier.size(20.dp))
@@ -303,7 +313,9 @@ fun PlaylistDetailScreen(
                         onAddToQueue = { onAddToQueue(track) },
                         onAddToPlaylist = { onAddToPlaylist(track) },
                         onShowTrackInfo = { onShowTrackInfo(track) },
-                        onRemoveFromPlaylist = { onRemoveFromPlaylist(track) }
+                        onRemoveFromPlaylist = { onRemoveFromPlaylist(track) },
+                        downloadProgress = downloadProgress[TrackSearchMatchValidator.downloadProgressKey(track)],
+                        onDownloadTrack = { onDownloadTrack(track) }
                     )
                 }
             }

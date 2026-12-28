@@ -251,7 +251,7 @@
       if (first && first.id === item.id && timestamp >= first.playedAt && timestamp - first.playedAt < 60000) return false;
       const event = Object.assign(item, { eventId: makeId(), playedAt: timestamp });
       data.history = [event].concat(
-        data.history.filter((entry) => !(entry.id === item.id && timestamp - entry.playedAt < 60000))
+        data.history.filter((entry) => !(entry.id === item.id && timestamp >= entry.playedAt && timestamp - entry.playedAt < 60000))
       ).slice(0, MAX_HISTORY);
       persist({ entityType: 'history_event', operation: 'upsert', track: item, event });
       return true;

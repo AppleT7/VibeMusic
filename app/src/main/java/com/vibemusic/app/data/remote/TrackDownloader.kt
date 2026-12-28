@@ -83,7 +83,7 @@ class TrackDownloader(
             var downloadedFile: File? = null
 
             // 1. Direct SoundCloud stream download (1-2s, no yt-dlp)
-            if (track.videoId.startsWith("sc_")) {
+            if (TrackSearchMatchValidator.isSoundCloudTrack(track)) {
                 val directScUrl = when {
                     track.fallbackPreviewUrl.startsWith("http") &&
                         !track.fallbackPreviewUrl.contains("api-v2.soundcloud.com/media") -> track.fallbackPreviewUrl
@@ -115,7 +115,7 @@ class TrackDownloader(
             }
 
             // 2. Fast direct YouTube Innertube stream (IOS_PRODUCER -> direct m4a, no Python/yt-dlp boot!)
-            if (downloadedFile == null && !track.videoId.startsWith("sc_")) {
+            if (downloadedFile == null && !TrackSearchMatchValidator.isSoundCloudTrack(track)) {
                 val fallbackFile = StreamDownloadPolicy.uniqueCleanFile(musicDir, safeName, "m4a")
                 val attemptedStreamUrls = mutableSetOf<String>()
 
@@ -137,7 +137,7 @@ class TrackDownloader(
                 tryDirectStreams(resolveYouTubeStreamsForTrack(track, maxStreams = 1))
                 // Only pay for a fresh, wider candidate list when that cached transfer fails.
                 if (downloadedFile == null &&
-                    (isYouTubeVideoId(track.videoId) || track.videoId.startsWith("itunes_"))
+                    (isYouTubeVideoId(track.videoId) || TrackSearchMatchValidator.isItunesTrack(track))
                 ) {
                     tryDirectStreams(
                         resolveYouTubeStreamsForTrack(track, maxStreams = 2, forceRefresh = true)
@@ -183,9 +183,12 @@ class TrackDownloader(
             }
 
             val ytdlSource = when {
-                track.videoId.startsWith("sc_") -> track.watchUrl.ifBlank { "ytsearch1:${track.artist} - ${track.title}" }
-                track.videoId.startsWith("itunes_") -> "ytsearch1:${track.artist} - ${track.title}"
-                else -> "https://www.youtube.com/watch?v=${track.videoId}"
+                TrackSearchMatchValidator.isSoundCloudTrack(track) ->
+                    track.watchUrl.ifBlank { "ytsearch1:${track.artist} - ${track.title}" }
+                isYouTubeVideoId(track.videoId) ->
+                    "https://www.youtube.com/watch?v=${track.videoId}"
+                else ->
+                    "ytsearch1:${track.artist} - ${track.title}"
             }
 
             // 4. Last resort: yt-dlp (slowest, only if direct streams failed and allowed)
@@ -241,12 +244,22 @@ class TrackDownloader(
         forceRefresh: Boolean = false
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            if (track.videoId.startsWith("sc_")) {
-                val scUrl = searchClient.soundCloud.resolveStreamUrl(track.fallbackPreviewUrl)
-                if (!scUrl.isNullOrBlank()) return@runCatching scUrl
+            if (TrackSearchMatchValidator.isSoundCloudTrack(track)) {
+                val directSc = when {
+                    track.fallbackPreviewUrl.isNotBlank() ->
+                        searchClient.soundCloud.resolveStreamUrl(track.fallbackPreviewUrl)
+                    else -> {
+                        val scId = track.videoId.removePrefix("sc_").toLongOrNull()
+                        val fetched = scId?.let { searchClient.soundCloud.fetchTrackById(it) }
+                        if (fetched != null && fetched.fallbackPreviewUrl.isNotBlank()) {
+                            searchClient.soundCloud.resolveStreamUrl(fetched.fallbackPreviewUrl)
+                        } else null
+                    }
+                }
+                if (!directSc.isNullOrBlank()) return@runCatching directSc
             }
 
-            if (isYouTubeVideoId(track.videoId) || track.videoId.startsWith("itunes_")) {
+            if (isYouTubeVideoId(track.videoId) || TrackSearchMatchValidator.isItunesTrack(track)) {
                 val streams = resolveYouTubeStreamsForTrack(track, maxStreams = 1, forceRefresh = forceRefresh)
                 val fast = streams.firstOrNull()?.url
                 if (!fast.isNullOrBlank()) return@runCatching fast
@@ -291,9 +304,12 @@ class TrackDownloader(
             }
 
             val targetUrl = when {
-                track.videoId.startsWith("sc_") -> track.watchUrl.ifBlank { "ytsearch1:${track.artist} - ${track.title}" }
-                track.videoId.startsWith("itunes_") -> "ytsearch1:${track.artist} - ${track.title}"
-                else -> "https://www.youtube.com/watch?v=${track.videoId}"
+                TrackSearchMatchValidator.isSoundCloudTrack(track) ->
+                    track.watchUrl.ifBlank { "ytsearch1:${cleanedTrack.artist} - ${cleanedTrack.title}" }
+                isYouTubeVideoId(track.videoId) ->
+                    "https://www.youtube.com/watch?v=${track.videoId}"
+                else ->
+                    "ytsearch1:${cleanedTrack.artist} - ${cleanedTrack.title}"
             }
             val infoUrl = resolveWithYtDlp(targetUrl)
             if (!infoUrl.isNullOrBlank()) return@runCatching infoUrl
@@ -306,24 +322,25 @@ class TrackDownloader(
     }
 
     private fun isYouTubeVideoId(videoId: String): Boolean =
-        !videoId.startsWith("sc_") &&
-            !videoId.startsWith("itunes_") &&
-            !videoId.startsWith("rt_") &&
-            Regex("^[A-Za-z0-9_-]{11}$").matches(videoId)
+        TrackSearchMatchValidator.isYouTubeVideoId(videoId)
 
     private suspend fun resolveYouTubeStreamsForTrack(
         track: OnlineTrackResult,
         maxStreams: Int,
         forceRefresh: Boolean = false
     ): List<ResolvedVideoStream> {
-        if (track.videoId.startsWith("sc_")) return emptyList()
+        if (TrackSearchMatchValidator.isSoundCloudTrack(track)) return emptyList()
         if (isYouTubeVideoId(track.videoId)) {
             val primary = searchClient.resolvePlayableAudioStreams(track.videoId, maxStreams, forceRefresh)
             if (primary.isNotEmpty()) return primary
             val query = "${track.artist} - ${track.title}".trim()
             if (query.isNotBlank()) {
                 val alternates = searchClient.searchSongs(query).getOrNull().orEmpty()
-                    .filter { isYouTubeVideoId(it.videoId) && it.videoId != track.videoId }
+                    .filter {
+                        isYouTubeVideoId(it.videoId) &&
+                            it.videoId != track.videoId &&
+                            TrackSearchMatchValidator.isValidMatch(it, track.title, track.artist, track.durationMs)
+                    }
                     .take(2)
                 for (alt in alternates) {
                     val resolved = searchClient.resolvePlayableAudioStreams(alt.videoId, 1, forceRefresh)
@@ -332,11 +349,14 @@ class TrackDownloader(
             }
             return emptyList()
         }
-        if (track.videoId.startsWith("itunes_")) {
+        if (TrackSearchMatchValidator.isItunesTrack(track) || !TrackSearchMatchValidator.isSoundCloudTrack(track)) {
             val query = "${track.artist} - ${track.title}".trim()
             if (query.isBlank()) return emptyList()
             val matches = searchClient.searchSongs(query).getOrNull().orEmpty()
-                .filter { isYouTubeVideoId(it.videoId) }
+                .filter {
+                    isYouTubeVideoId(it.videoId) &&
+                        TrackSearchMatchValidator.isValidMatch(it, track.title, track.artist, track.durationMs)
+                }
                 .take(2)
             for (cand in matches) {
                 val resolved = searchClient.resolvePlayableAudioStreams(cand.videoId, maxStreams, forceRefresh)
@@ -346,39 +366,14 @@ class TrackDownloader(
         return emptyList()
     }
 
-    private fun isAuthenticSoundCloudMatch(candidate: OnlineTrackResult, target: OnlineTrackResult): Boolean {
-        if (candidate.durationMs in 1L..70_000L && target.durationMs !in 1L..70_000L) {
-            return false
-        }
-        if (target.durationMs > 30_000L && candidate.durationMs > 30_000L &&
-            abs(candidate.durationMs - target.durationMs) > 22_000L
-        ) {
-            return false
-        }
-        val targetLow = "${target.title} ${target.artist}".lowercase()
-        val candLow = "${candidate.title} ${candidate.artist}".lowercase()
-        val remixMarkers = listOf(
-            "remix", "ремикс", "slowed", "sped up", "speed up", "beat", "бит",
-            "flip", "bootleg", "mashup", "hardstyle", "edit", "cover", "кавер",
-            "8d", "reverb", "bass boosted", "nightcore", "1.2x", "phonk", "tiktok"
+    private fun isAuthenticSoundCloudMatch(candidate: OnlineTrackResult, target: OnlineTrackResult): Boolean =
+        TrackSearchMatchValidator.isValidMatch(
+            candidate = candidate,
+            targetTitle = target.title,
+            targetArtist = target.artist,
+            targetDurationMs = target.durationMs,
+            maxDurationDiffMs = 22_000L
         )
-        for (marker in remixMarkers) {
-            if (!targetLow.contains(marker) && candLow.contains(marker)) {
-                return false
-            }
-        }
-        val targetCore = TrackMetadataCleaner.coreTitleKey(target.title, target.artist)
-        val candCore = TrackMetadataCleaner.coreTitleKey(candidate.title, candidate.artist)
-        if (targetCore.isNotBlank() && candCore.isNotBlank() &&
-            candCore != targetCore && !candCore.contains(targetCore) && !targetCore.contains(candCore)
-        ) {
-            return false
-        }
-        val primaryArtist = TrackMetadataCleaner.normalizeUnicode(target.artist.substringBefore(",")).lowercase()
-        val artistMatches = TrackMetadataCleaner.artistsMatch(candidate.artist, target.artist) ||
-            (primaryArtist.length >= 2 && (candidate.title.lowercase().contains(primaryArtist) || candidate.artist.lowercase().contains(primaryArtist)))
-        return artistMatches
-    }
 
     suspend fun resolveVideoStreamFallback(videoId: String): ResolvedVideoStream? = withContext(Dispatchers.IO) {
         runCatching {

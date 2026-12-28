@@ -24,6 +24,7 @@ import com.vibemusic.app.data.local.SavedQueueEntity
 import com.vibemusic.app.data.local.TrackEntity
 import com.vibemusic.app.data.local.TrackSource
 import com.vibemusic.app.data.local.TrackMetadataCleaner
+import java.io.File
 import com.vibemusic.app.data.prefs.AppBgPreset
 import com.vibemusic.app.data.prefs.AppFontStyle
 import com.vibemusic.app.data.prefs.AppPreferences
@@ -53,6 +54,7 @@ import com.vibemusic.app.data.remote.ChartPlatform
 import com.vibemusic.app.data.remote.ChartRegion
 import com.vibemusic.app.data.remote.DiscoveryCategory
 import com.vibemusic.app.data.remote.MusicVideoUiState
+import com.vibemusic.app.data.remote.TrackSearchMatchValidator
 import com.vibemusic.app.data.remote.OnlineTrackResult
 import com.vibemusic.app.data.remote.VibeJamServer
 import com.vibemusic.app.data.remote.WifiTransferServer
@@ -585,17 +587,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         isMyWaveSessionActive = false
         val requested = tracks.getOrNull(startIndex)
         if (requested != null && requested.source == TrackSource.SYNCED) {
-            playOnlineTrack(
-                OnlineTrackResult(
-                    videoId = requested.remoteId?.takeIf { it.isNotBlank() } ?: "sync_${requested.id}",
-                    title = requested.title,
-                    artist = requested.artist,
-                    album = requested.album,
-                    durationMs = requested.durationMs,
-                    thumbnailUrl = requested.artworkUri.orEmpty(),
-                    provider = requested.remoteProvider
-                )
-            )
+            viewModelScope.launch {
+                val resolvedOffline = repository.resolvePlayableTracks(listOf(requested)).firstOrNull()?.second
+                if (resolvedOffline != null) {
+                    playerController.playQueue(listOf(resolvedOffline), 0)
+                    return@launch
+                }
+                playOnlineTrack(TrackSearchMatchValidator.toOnlineTrackResult(requested))
+            }
             return
         }
         viewModelScope.launch {
@@ -603,17 +602,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (resolved.isEmpty()) {
                 val firstSynced = tracks.firstOrNull { it.source == TrackSource.SYNCED }
                 if (firstSynced != null) {
-                    playOnlineTrack(
-                        OnlineTrackResult(
-                            videoId = firstSynced.remoteId?.takeIf { it.isNotBlank() } ?: "sync_${firstSynced.id}",
-                            title = firstSynced.title,
-                            artist = firstSynced.artist,
-                            album = firstSynced.album,
-                            durationMs = firstSynced.durationMs,
-                            thumbnailUrl = firstSynced.artworkUri.orEmpty(),
-                            provider = firstSynced.remoteProvider
-                        )
-                    )
+                    playOnlineTrack(TrackSearchMatchValidator.toOnlineTrackResult(firstSynced))
                     return@launch
                 }
                 _messages.tryEmit("Эти треки ещё не загружены на это устройство")
@@ -627,24 +616,64 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun playNext(track: TrackEntity) {
         viewModelScope.launch {
             val playable = repository.resolvePlayableTracks(listOf(track)).firstOrNull()?.second
-            if (playable == null) {
-                _messages.tryEmit("Сначала загрузите этот трек на устройство")
+            if (playable != null) {
+                playerController.playNext(playable)
+                _messages.tryEmit("«" + playable.title + "» будет следующим")
                 return@launch
             }
-            playerController.playNext(playable)
-            _messages.tryEmit("«" + playable.title + "» будет следующим")
+            if (track.source == TrackSource.SYNCED && _isOnline.value) {
+                val online = TrackSearchMatchValidator.toOnlineTrackResult(track)
+                repository.resolveStreamUrl(online)
+                    .onSuccess { streamUrl ->
+                        val tempTrack = track.copy(
+                            id = 0L,
+                            uri = streamUrl,
+                            filePath = "",
+                            source = TrackSource.LOCAL,
+                            remoteId = online.videoId,
+                            remoteProvider = online.provider
+                        )
+                        playerController.playNext(tempTrack)
+                        _messages.tryEmit("«" + tempTrack.title + "» будет следующим")
+                    }
+                    .onFailure {
+                        _messages.tryEmit("Не удалось подготовить поток для «${track.title}»")
+                    }
+                return@launch
+            }
+            _messages.tryEmit("Сначала скачайте этот трек на устройство")
         }
     }
 
     fun addToQueue(track: TrackEntity) {
         viewModelScope.launch {
             val playable = repository.resolvePlayableTracks(listOf(track)).firstOrNull()?.second
-            if (playable == null) {
-                _messages.tryEmit("Сначала загрузите этот трек на устройство")
+            if (playable != null) {
+                playerController.addToQueue(playable)
+                _messages.tryEmit("Добавлено в очередь: " + playable.title)
                 return@launch
             }
-            playerController.addToQueue(playable)
-            _messages.tryEmit("Добавлено в очередь: " + playable.title)
+            if (track.source == TrackSource.SYNCED && _isOnline.value) {
+                val online = TrackSearchMatchValidator.toOnlineTrackResult(track)
+                repository.resolveStreamUrl(online)
+                    .onSuccess { streamUrl ->
+                        val tempTrack = track.copy(
+                            id = 0L,
+                            uri = streamUrl,
+                            filePath = "",
+                            source = TrackSource.LOCAL,
+                            remoteId = online.videoId,
+                            remoteProvider = online.provider
+                        )
+                        playerController.addToQueue(tempTrack)
+                        _messages.tryEmit("Добавлено в очередь: " + tempTrack.title)
+                    }
+                    .onFailure {
+                        _messages.tryEmit("Не удалось подготовить поток для «${track.title}»")
+                    }
+                return@launch
+            }
+            _messages.tryEmit("Сначала скачайте этот трек на устройство")
         }
     }
 
@@ -716,12 +745,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun downloadLibraryTrack(track: TrackEntity) {
+        if (!_isOnline.value) {
+            _messages.tryEmit("Нужен интернет для скачивания трека.")
+            return
+        }
+        val key = TrackSearchMatchValidator.downloadProgressKey(track)
+        if (_downloadProgress.value.containsKey(key)) return
+        viewModelScope.launch {
+            _downloadProgress.value = _downloadProgress.value + (key to 0.01f)
+            val format = prefs.state.value.audioFormat
+            repository.downloadLibraryTrack(track, format) { progress ->
+                _downloadProgress.value = _downloadProgress.value + (key to progress)
+            }.onSuccess { saved ->
+                _downloadProgress.value = _downloadProgress.value - key
+                _messages.tryEmit("Скачано для офлайна: ${saved.title}")
+            }.onFailure { err ->
+                _downloadProgress.value = _downloadProgress.value - key
+                _messages.tryEmit("Не удалось скачать «${track.title}»: ${err.localizedMessage ?: "ошибка"}")
+            }
+        }
+    }
+
     fun downloadAllTracks(tracks: List<TrackEntity>) {
         if (!_isOnline.value) {
             _messages.tryEmit("Нужен интернет для скачивания треков.")
             return
         }
-        val toDownload = tracks.filter { it.source != com.vibemusic.app.data.local.TrackSource.DOWNLOADED }
+        val toDownload = tracks.filter {
+            !TrackSearchMatchValidator.isOfflinePlayable(it) { path -> File(path).exists() }
+        }
         if (toDownload.isEmpty()) {
             _messages.tryEmit("Все треки из этого списка уже скачаны!")
             return
@@ -732,20 +785,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             var count = 0
             toDownload.forEachIndexed { idx, track ->
                 _importStatus.value = "Скачивание ${idx + 1}/${toDownload.size}: ${track.title}"
-                val q = if (track.artist.contains("Неизвестный", ignoreCase = true)) {
-                    track.title
-                } else {
-                    "${track.artist} - ${track.title}"
-                }
-                val found = repository.searchOnline(q).getOrNull()?.firstOrNull()
-                if (found != null) {
-                    repository.downloadOnlineTrack(found, format) {}
-                        .onSuccess { saved ->
-                            if (track.isFavorite) {
-                                repository.setFavorite(saved.id, true)
-                            }
-                            count++
-                        }
+                val key = TrackSearchMatchValidator.downloadProgressKey(track)
+                _downloadProgress.value = _downloadProgress.value + (key to 0.01f)
+                repository.downloadLibraryTrack(track, format) { progress ->
+                    _downloadProgress.value = _downloadProgress.value + (key to progress)
+                }.onSuccess { saved ->
+                    _downloadProgress.value = _downloadProgress.value - key
+                    if (track.isFavorite && !saved.isFavorite) {
+                        repository.setFavorite(saved.id, true)
+                    }
+                    count++
+                }.onFailure {
+                    _downloadProgress.value = _downloadProgress.value - key
                 }
             }
             _importStatus.value = null
@@ -1187,30 +1238,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _downloadingPlayingUris.value = _downloadingPlayingUris.value + uriKey
             try {
+                if (track.id > 0L) {
+                    val format = prefs.state.value.audioFormat
+                    val key = TrackSearchMatchValidator.downloadProgressKey(track)
+                    _downloadProgress.value = _downloadProgress.value + (key to 0.01f)
+                    repository.downloadLibraryTrack(track, format) { progress ->
+                        _downloadProgress.value = _downloadProgress.value + (key to progress)
+                    }.onSuccess { saved ->
+                        _downloadProgress.value = _downloadProgress.value - key
+                        _messages.tryEmit("Скачано для офлайна: ${saved.title}")
+                    }.onFailure { err ->
+                        _downloadProgress.value = _downloadProgress.value - key
+                        _messages.tryEmit("Не удалось скачать «${track.title}»: ${err.localizedMessage ?: "ошибка"}")
+                    }
+                    return@launch
+                }
                 val remoteId = track.remoteId
                 if (!remoteId.isNullOrBlank()) {
-                    val item = OnlineTrackResult(
-                        videoId = remoteId,
-                        title = track.title,
-                        artist = track.artist,
-                        album = track.album,
-                        durationMs = track.durationMs,
-                        thumbnailUrl = track.artworkUri.orEmpty(),
-                        fallbackPreviewUrl = if (track.uri.startsWith("http")) track.uri else "",
-                        provider = track.remoteProvider
-                    )
-                    performDownload(item)
+                    performDownload(TrackSearchMatchValidator.toOnlineTrackResult(track))
                     return@launch
                 }
                 val primaryArtist = track.artist.substringBefore(",").trim()
-                val found = repository.searchOnline("${track.artist} - ${track.title}").getOrNull()?.firstOrNull()
-                    ?: if (primaryArtist.isNotBlank() && primaryArtist != track.artist) {
-                        repository.searchOnline("$primaryArtist - ${track.title}").getOrNull()?.firstOrNull()
-                    } else null
+                val candidates = repository.searchOnline("${track.artist} - ${track.title}").getOrNull().orEmpty()
+                    .ifEmpty {
+                        if (primaryArtist.isNotBlank() && primaryArtist != track.artist) {
+                            repository.searchOnline("$primaryArtist - ${track.title}").getOrNull().orEmpty()
+                        } else emptyList()
+                    }
+                val found = TrackSearchMatchValidator.pickBestStrictMatch(
+                    candidates = candidates,
+                    targetTitle = track.title,
+                    targetArtist = track.artist,
+                    targetDurationMs = track.durationMs
+                )
                 if (found != null) {
                     performDownload(found)
                 } else {
-                    _messages.tryEmit("Не удалось найти трек для скачивания")
+                    _messages.tryEmit("Не удалось найти точное совпадение для скачивания")
                 }
             } finally {
                 _downloadingPlayingUris.value = _downloadingPlayingUris.value - uriKey
@@ -1321,11 +1385,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun playOnlineTrack(item: OnlineTrackResult) {
         isMyWaveSessionActive = false
         viewModelScope.launch {
-            // 1. Offline library track match
-            val local = allTracks.value.firstOrNull {
-                it.remoteId == item.videoId ||
-                    (TrackMetadataCleaner.coreTitleKey(it.title) == TrackMetadataCleaner.coreTitleKey(item.title) &&
-                        TrackMetadataCleaner.artistsMatch(it.artist, item.artist))
+            // 1. Offline library track match (NEVER match metadata-only TrackSource.SYNCED or missing files!)
+            val bareItemId = item.videoId.removePrefix("itunes_").removePrefix("sc_")
+            val local = allTracks.value.firstOrNull { cand ->
+                if (!TrackSearchMatchValidator.isOfflinePlayable(cand) { path -> File(path).exists() }) {
+                    false
+                } else {
+                    val sameRemote = !cand.remoteId.isNullOrBlank() &&
+                        (cand.remoteId == item.videoId ||
+                            (bareItemId.isNotBlank() && cand.remoteId == bareItemId &&
+                                (item.provider.isBlank() || cand.remoteProvider.equals(item.provider, ignoreCase = true))))
+                    val sameTitleArtist = TrackMetadataCleaner.coreTitleKey(cand.title, cand.artist) ==
+                        TrackMetadataCleaner.coreTitleKey(item.title, item.artist) &&
+                        TrackMetadataCleaner.artistsMatch(cand.artist, item.artist) &&
+                        (item.durationMs <= 15_000L || cand.durationMs <= 15_000L ||
+                            kotlin.math.abs(cand.durationMs - item.durationMs) <= 15_000L)
+                    sameRemote || sameTitleArtist
+                }
             }
             if (local != null) {
                 playerController.playQueue(listOf(local), 0)
@@ -2388,6 +2464,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 socialRepository.syncLibraryOnce()
                     .onSuccess { summary ->
+                        // Self-heal any legacy duplicate TrackSource.SYNCED placeholders that match real offline tracks
+                        runCatching { repository.cleanAndDeduplicateLibrary() }
                         if (notifyWhenSyncCompletes) {
                             val details = mutableListOf(
                                 "отправлено ${summary.pushed}",

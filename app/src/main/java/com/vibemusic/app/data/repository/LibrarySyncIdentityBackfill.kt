@@ -84,65 +84,84 @@ internal object CatalogIdentityMatcher {
             val cArtist = cArtistRaw.ifBlank { cand.artist }.trim()
             val candCore = TrackMetadataCleaner.coreTitleKey(cTitle, cArtist)
             val candRawCore = TrackMetadataCleaner.coreTitleKey(cand.title, "")
+            val candEnCore = TrackMetadataCleaner.transliterateRuToEn(cTitle).replace(wordSplitRegex, "")
+            val targetEnCore = TrackMetadataCleaner.transliterateRuToEn(cleanTitle).replace(wordSplitRegex, "")
+            val candArtistUnknown = cArtist.isBlank() || TrackMetadataCleaner.isUnknownOrSpamArtist(cArtist)
             val candHasVariation = TrackMetadataCleaner.hasVariationTag(cand.title)
 
+            // 1. Hard Artist Guard: when both artists are known, never match a different artist.
+            val matchedArtist = if (!artistUnknown) {
+                TrackMetadataCleaner.artistsMatch(cArtist, cleanArtist) ||
+                    TrackMetadataCleaner.artistsMatch(cand.artist, cleanArtist)
+            } else false
+            if (!artistUnknown && !candArtistUnknown && !matchedArtist) {
+                continue
+            }
+
+            // 2. Hard Duration Guard: reject wildly different lengths when both are known.
+            val hasDurationDiff = trackDurationMs > 20_000L && cand.durationMs > 20_000L
+            var durationClose20s = false
+            var durationScore = 0
+            if (hasDurationDiff) {
+                val diffMs = abs(cand.durationMs - trackDurationMs)
+                if (diffMs > 45_000L) continue
+                when {
+                    diffMs <= 8_000L -> {
+                        durationScore = 30
+                        durationClose20s = true
+                    }
+                    diffMs <= 20_000L -> {
+                        durationScore = 15
+                        durationClose20s = true
+                    }
+                    diffMs > 25_000L -> {
+                        durationScore = -25
+                    }
+                }
+            }
+
+            // 3. Hard Title Guard: exact core match, word-aligned >=5-char substring, or strict title-only word overlap.
             var score = 0
             var titleMatched = false
+            val candTitleWords = tokenizeWords(cTitle)
+            val shorterCoreLen = minOf(targetCore.length, candCore.length)
 
             when {
-                targetCore.isNotBlank() && (candCore == targetCore || candRawCore == targetCore) -> {
+                targetCore.isNotBlank() && (
+                    candCore == targetCore ||
+                        candRawCore == targetCore ||
+                        (targetEnCore.length >= 3 && candEnCore == targetEnCore)
+                    ) -> {
                     score += 60
                     titleMatched = true
                 }
-                targetCore.length >= 3 && (
-                    (candCore.isNotBlank() && (candCore.contains(targetCore) || targetCore.contains(candCore))) ||
-                        (candRawCore.isNotBlank() && candRawCore.contains(targetCore))
-                    ) -> {
-                    score += 40
+                shorterCoreLen >= 5 && (candCore.contains(targetCore) || targetCore.contains(candCore)) &&
+                    targetWords.isNotEmpty() &&
+                    targetWords.count { it in candTitleWords } * 5 >= targetWords.size * 3 -> {
+                    score += 35
                     titleMatched = true
                 }
-                else -> {
-                    val candWords = tokenizeWords("${cand.artist} ${cand.title}")
-                    if (targetWords.isNotEmpty()) {
-                        val hits = targetWords.count { it in candWords }
-                        if (hits * 2 >= targetWords.size) {
-                            score += 25
-                            titleMatched = true
-                        }
+                targetWords.isNotEmpty() && candTitleWords.isNotEmpty() -> {
+                    val hits = targetWords.count { it in candTitleWords }
+                    val enoughWords = if (targetWords.size <= 2) {
+                        hits == targetWords.size
+                    } else {
+                        hits * 4 >= targetWords.size * 3
+                    }
+                    if (enoughWords) {
+                        score += 25
+                        titleMatched = true
                     }
                 }
             }
 
             if (!titleMatched) continue
 
-            if (!artistUnknown) {
-                val matchedArtist = TrackMetadataCleaner.artistsMatch(cArtist, cleanArtist) ||
-                    TrackMetadataCleaner.artistsMatch(cand.artist, cleanArtist)
-                if (matchedArtist) {
-                    score += 35
-                } else if (!TrackMetadataCleaner.isUnknownOrSpamArtist(cArtist)) {
-                    score -= 25
-                }
+            if (matchedArtist) {
+                score += 35
             }
 
-            val hasDurationDiff = trackDurationMs > 15_000L && cand.durationMs > 15_000L
-            var durationClose20s = false
-            if (hasDurationDiff) {
-                val diffMs = abs(cand.durationMs - trackDurationMs)
-                when {
-                    diffMs <= 8_000L -> {
-                        score += 30
-                        durationClose20s = true
-                    }
-                    diffMs <= 20_000L -> {
-                        score += 15
-                        durationClose20s = true
-                    }
-                    diffMs > 90_000L -> {
-                        score -= 15
-                    }
-                }
-            }
+            score += durationScore
 
             if (targetHasVariation && candHasVariation) {
                 score += 20
@@ -156,7 +175,11 @@ internal object CatalogIdentityMatcher {
                 else -> 2
             }
 
-            val threshold = if (artistUnknown && durationClose20s) 15 else 25
+            val threshold = if (artistUnknown) {
+                if (durationClose20s) 55 else 75
+            } else {
+                45
+            }
             if (score >= threshold && score > bestScore) {
                 bestScore = score
                 bestCandidate = cand
@@ -675,9 +698,9 @@ class LibrarySyncIdentityBackfill(
     companion object {
         private const val TAG = "LibrarySync"
         private const val PREFS_NAME = "vibemusic_sync_catalog_cache"
-        private const val CACHE_PREFIX = "cat2_"
-        private const val RECONCILED_PREFIX = "reconciled2_"
-        private const val MISS_PREFIX = "MISS2|"
+        private const val CACHE_PREFIX = "cat3_"
+        private const val RECONCILED_PREFIX = "reconciled3_"
+        private const val MISS_PREFIX = "MISS3|"
         private const val MISS_TTL_MS = 10L * 60L * 1000L
         private val YOUTUBE_ID_REGEX = Regex("^[A-Za-z0-9_-]{11}$")
         private val ITUNES_PREFIX_REGEX = Regex("^itunes_([1-9][0-9]*)$")

@@ -110,8 +110,23 @@ interface LibrarySyncDao {
     @Query("SELECT * FROM library_track_mappings WHERE userId = :userId AND localTrackId = :localTrackId")
     suspend fun getMappingForLocalTrack(userId: String, localTrackId: Long): LibraryTrackMappingEntity?
 
+    @Query("SELECT * FROM library_track_mappings WHERE localTrackId = :localTrackId")
+    suspend fun getMappingsForLocalTrackAnyUser(localTrackId: Long): List<LibraryTrackMappingEntity>
+
     @Query("SELECT * FROM library_track_mappings WHERE userId = :userId AND cloudTrackId = :cloudTrackId LIMIT 1")
     suspend fun getMappingByCloudTrackId(userId: String, cloudTrackId: String): LibraryTrackMappingEntity?
+
+    @Query("DELETE FROM library_track_mappings WHERE userId = :userId AND provider = :provider AND providerTrackId = :providerTrackId")
+    suspend fun deleteMapping(userId: String, provider: String, providerTrackId: String): Int
+
+    @Query("UPDATE library_track_mappings SET localTrackId = :newLocalTrackId, updatedAt = :updatedAt WHERE userId = :userId AND provider = :provider AND providerTrackId = :providerTrackId")
+    suspend fun updateMappingLocalTrackId(
+        userId: String,
+        provider: String,
+        providerTrackId: String,
+        newLocalTrackId: Long,
+        updatedAt: Long = System.currentTimeMillis()
+    ): Int
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertMapping(mapping: LibraryTrackMappingEntity): Long

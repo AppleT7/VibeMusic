@@ -239,6 +239,29 @@
     }
   } catch (_) {}
   const resolveCache = new Map();
+  const RESOLVE_CACHE_MAX = 64;
+  function setResolveCache(key, value) {
+    if (!key || !value) return;
+    if (resolveCache.has(key)) resolveCache.delete(key);
+    resolveCache.set(key, value);
+    while (resolveCache.size > RESOLVE_CACHE_MAX) {
+      const oldestKey = resolveCache.keys().next().value;
+      resolveCache.delete(oldestKey);
+    }
+  }
+  function inferAudioExtension(contentType, url) {
+    const ct = String(contentType || '').toLowerCase();
+    const u = String(url || '').toLowerCase();
+    if (/audio\/flac|x-flac/.test(ct) || /\.flac(\?|$)/.test(u)) return 'flac';
+    if (/audio\/wav|x-wav|wave/.test(ct) || /\.wav(\?|$)/.test(u)) return 'wav';
+    if (/audio\/opus/.test(ct) || /\.opus(\?|$)/.test(u)) return 'opus';
+    if (/audio\/ogg|vorbis/.test(ct) || /\.ogg(\?|$)/.test(u)) return 'ogg';
+    if (/audio\/webm/.test(ct) || /\.webm(\?|$)/.test(u)) return 'webm';
+    if (/audio\/aac/.test(ct) || /\.aac(\?|$)/.test(u)) return 'aac';
+    if (/audio\/mpeg|mp3/.test(ct) || /\.mp3(\?|$)/.test(u)) return 'mp3';
+    if (/audio\/mp4|audio\/x-m4a|m4a/.test(ct) || /\.m4a(\?|$)/.test(u)) return 'm4a';
+    return 'm4a';
+  }
   let hlsAbortController = null;
   let activeObjectUrl = '';
   let audioEl = null;
@@ -718,7 +741,7 @@
           track.artworkUrl = data.artworkUrl || track.artworkUrl;
           track.canDownload = data.canDownload === true;
           track.downloadUrl = data.canDownload === true ? (data.downloadUrl || '') : '';
-          resolveCache.set(key, track.streamUrl);
+          setResolveCache(key, track.streamUrl);
           return track.streamUrl;
         }
       } catch (_) {
@@ -732,7 +755,7 @@
     if (matchedStream) {
       track.streamUrl = matchedStream;
       track.isPreview = false;
-      resolveCache.set(key, matchedStream);
+      setResolveCache(key, matchedStream);
       return matchedStream;
     }
     if (existingPreview) {
@@ -743,7 +766,7 @@
     if (previewUrl) {
       track.streamUrl = previewUrl;
       track.isPreview = true;
-      resolveCache.set(key, previewUrl);
+      setResolveCache(key, previewUrl);
       return previewUrl;
     }
     throw new Error('Для этого трека не найден прямой аудиопоток. Попробуйте другой вариант в поиске.');
@@ -765,7 +788,7 @@
       const resp = await fetch(currentUrl);
       if (!resp.ok) throw new Error('Не удалось прочитать локальный файл');
       const blob = await resp.blob();
-      const ext = /mpeg|mp3/i.test(blob.type) ? 'mp3' : 'm4a';
+      const ext = inferAudioExtension(blob.type, track.name || track.title || '');
       return { blob, ext, filename: baseName + '.' + ext, durationMs: Number(track.durationMs || 0) };
     }
     const resolvedUrl = await VM.resolveStream(track);
@@ -782,7 +805,7 @@
     if (!resp.ok) throw new Error('HTTP ' + resp.status);
     const blob = await resp.blob();
     const ct = String(blob.type || (resp.headers && resp.headers.get && resp.headers.get('content-type')) || '');
-    const ext = /mpeg|mp3/i.test(ct) || /\.mp3(\?|$)/i.test(resolvedUrl) ? 'mp3' : 'm4a';
+    const ext = inferAudioExtension(ct, resolvedUrl);
     return {
       blob,
       ext,

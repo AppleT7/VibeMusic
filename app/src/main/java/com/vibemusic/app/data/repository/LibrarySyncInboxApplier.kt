@@ -8,7 +8,9 @@ import com.vibemusic.app.data.local.PlayEventEntity
 import com.vibemusic.app.data.local.PlaylistEntity
 import com.vibemusic.app.data.local.PlaylistTrackCrossRef
 import com.vibemusic.app.data.local.TrackEntity
+import com.vibemusic.app.data.local.TrackMetadataCleaner
 import com.vibemusic.app.data.local.TrackSource
+import com.vibemusic.app.data.remote.LibraryTrackIdentity
 import com.vibemusic.app.data.remote.LibraryTrackIdentityResolver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +19,78 @@ import org.json.JSONObject
 import java.net.URI
 import java.time.OffsetDateTime
 import java.util.UUID
+import kotlin.math.abs
+
+/**
+ * Pure JVM track-matching helper used by [LibrarySyncInboxApplier] and offline unit tests.
+ */
+internal object LibrarySyncTrackMatcher {
+    private val genericArtists = setOf(
+        "", "неизвестный исполнитель", "<unknown>", "unknown", "unknown artist"
+    )
+
+    fun isGenericArtist(rawArtist: String): Boolean =
+        rawArtist.trim().lowercase() in genericArtists
+
+    fun isDurationCompatible(localDurationMs: Long, cloudDurationMs: Long, maxDiffMs: Long = 12_000L): Boolean {
+        if (localDurationMs <= 0L || cloudDurationMs <= 0L) return true
+        return abs(localDurationMs - cloudDurationMs) <= maxDiffMs
+    }
+
+    fun matchesFuzzyExisting(
+        candidate: TrackEntity,
+        identity: LibraryTrackIdentity,
+        title: String,
+        artist: String,
+        durationMs: Long,
+        mappingCompatible: Boolean
+    ): Boolean {
+        if (!mappingCompatible) return false
+        val sameYtVideoId = identity.provider in setOf("youtube", "youtube_music") &&
+            candidate.source != TrackSource.LOCAL &&
+            candidate.remoteId?.trim() == identity.providerTrackId
+        if (sameYtVideoId) return true
+
+        if (candidate.source != TrackSource.DOWNLOADED && candidate.source != TrackSource.LOCAL) {
+            return false
+        }
+
+        val exactTitle = candidate.title.trim().equals(title.trim(), ignoreCase = true)
+        val exactArtist = candidate.artist.trim().equals(artist.trim(), ignoreCase = true)
+        if (exactTitle && exactArtist && isDurationCompatible(candidate.durationMs, durationMs, maxDiffMs = 15_000L)) {
+            return true
+        }
+
+        // Generic-artist local track matched by exact title + ±12s duration
+        if (candidate.source == TrackSource.LOCAL &&
+            isGenericArtist(candidate.artist) &&
+            exactTitle &&
+            isDurationCompatible(candidate.durationMs, durationMs, maxDiffMs = 12_000L)
+        ) {
+            return true
+        }
+
+        // Normalized exact title + artist alias match (e.g. Пятёрка <-> 5opka, clean vs [Official Audio])
+        // Uses strict tag stripping instead of fuzzy title keys so distinct tracks never collide.
+        val stripTags = { raw: String ->
+            TrackMetadataCleaner.normalizeUnicode(raw)
+                .replace(Regex("""\s*\([^)]*\)|\s*\[[^\]]*]"""), " ")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+                .lowercase()
+        }
+        val candCleanTitle = stripTags(candidate.title)
+        val cloudCleanTitle = stripTags(title)
+        if (candCleanTitle.isNotBlank() && candCleanTitle == cloudCleanTitle &&
+            TrackMetadataCleaner.artistsMatch(candidate.artist, artist) &&
+            isDurationCompatible(candidate.durationMs, durationMs, maxDiffMs = 15_000L)
+        ) {
+            return true
+        }
+
+        return false
+    }
+}
 
 class LibrarySyncInboxApplier(private val db: AppDatabase) {
     private val syncDao = db.librarySyncDao()
@@ -86,40 +160,41 @@ class LibrarySyncInboxApplier(private val db: AppDatabase) {
                 val existingMap = syncDao.getMappingForLocalTrack(userId, candidate.id)
                 val mappingCompatible = existingMap == null ||
                     (existingMap.provider == identity.provider && existingMap.providerTrackId == identity.providerTrackId)
-                if (!mappingCompatible) {
-                    false
-                } else {
-                    val sameYtVideoId = identity.provider in setOf("youtube", "youtube_music") &&
-                        candidate.source != TrackSource.LOCAL &&
-                        candidate.remoteId == identity.providerTrackId
-                    val sameTitleAndArtist = (candidate.source == TrackSource.DOWNLOADED || candidate.source == TrackSource.LOCAL) &&
-                        candidate.title.trim().equals(title, ignoreCase = true) &&
-                        candidate.artist.trim().equals(artist, ignoreCase = true)
-                    val candArtistTrim = candidate.artist.trim().lowercase()
-                    val candArtistGeneric = candArtistTrim.isBlank() ||
-                        candArtistTrim in setOf("неизвестный исполнитель", "<unknown>", "unknown", "unknown artist")
-                    val durationCompatible = duration <= 0L || candidate.durationMs <= 0L ||
-                        kotlin.math.abs(candidate.durationMs - duration) <= 12_000L
-                    val sameLocalGenericArtist = candidate.source == TrackSource.LOCAL &&
-                        candArtistGeneric &&
-                        candidate.title.trim().equals(title, ignoreCase = true) &&
-                        durationCompatible
-                    sameYtVideoId || sameTitleAndArtist || sameLocalGenericArtist
-                }
+                LibrarySyncTrackMatcher.matchesFuzzyExisting(
+                    candidate = candidate,
+                    identity = identity,
+                    title = title,
+                    artist = artist,
+                    durationMs = duration,
+                    mappingCompatible = mappingCompatible
+                )
             }
         } else null
         val matchedExisting = exactMatch ?: fuzzyExisting
         val localTrack = if (matchedExisting != null) {
-            if (matchedExisting.source == TrackSource.LOCAL) {
-                matchedExisting
-            } else if (exactMatch != null) {
-                val updated = matchedExisting.copy(title = title, artist = artist, album = album,
-                    artworkUri = artwork ?: matchedExisting.artworkUri, durationMs = duration, remoteProvider = identity.provider)
+            if (matchedExisting.source == TrackSource.LOCAL || matchedExisting.source == TrackSource.DOWNLOADED) {
+                // Never overwrite/downgrade an already-offline track's source, uri, filePath, title, artist, or duration!
+                // Only enrich missing artwork, album, or blank remoteProvider.
+                val updated = matchedExisting.copy(
+                    artworkUri = matchedExisting.artworkUri?.takeIf { it.isNotBlank() } ?: artwork,
+                    album = matchedExisting.album.ifBlank { album },
+                    remoteProvider = if (matchedExisting.source == TrackSource.DOWNLOADED && matchedExisting.remoteProvider.isBlank()) {
+                        identity.provider
+                    } else {
+                        matchedExisting.remoteProvider
+                    }
+                )
                 if (updated != matchedExisting) trackDao.update(updated)
                 updated
             } else {
+                // Existing TrackSource.SYNCED placeholder: safe to refresh cloud metadata
                 val updated = matchedExisting.copy(
-                    artworkUri = matchedExisting.artworkUri ?: artwork
+                    title = title,
+                    artist = artist,
+                    album = album,
+                    artworkUri = artwork ?: matchedExisting.artworkUri,
+                    durationMs = duration,
+                    remoteProvider = identity.provider
                 )
                 if (updated != matchedExisting) trackDao.update(updated)
                 updated

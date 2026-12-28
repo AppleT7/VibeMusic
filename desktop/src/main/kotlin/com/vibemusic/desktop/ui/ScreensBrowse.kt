@@ -563,7 +563,10 @@ fun HomeScreen(c: AppController, pal: VibePalette) {
                                         )
                                     }
                                 }
-                                ActionButton("Все ${c.chartList.size.coerceAtLeast(50)}", pal) { c.navigate("charts") }
+                                ActionButton(
+                                    if (c.chartList.isEmpty()) "Все" else "Все ${c.chartList.size}",
+                                    pal
+                                ) { c.navigate("charts") }
                             }
                             if (c.chartList.isEmpty()) {
                                 Text(

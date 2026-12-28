@@ -51,8 +51,21 @@
     'каспийский груз', 'время и стекло', 'пошлая молли', 'мария и медведи',
   ]);
 
+  const ARTIST_ALIASES = {
+    'пятёрка': '5opka', 'пятерка': '5opka', '5орка': '5opka', 'pyatyorka': '5opka', 'pyaterka': '5opka', '5orka': '5opka',
+    'меллшер': 'mellsher', 'мелшер': 'mellsher',
+    'моргенштерн': 'morgenshtern', 'morgenstern': 'morgenshtern',
+    'кизару': 'kizaru', 'kizary': 'kizaru',
+    'токсис': 'toxis', 'toxi$': 'toxis',
+    'макан': 'macan', 'баста': 'basta', 'скриптонит': 'skryptonite', 'лсп': 'lsp', 'фараон': 'pharaoh',
+    'мияги': 'miyagi', 'мийаги': 'miyagi',
+  };
+  function normalizeArtistKey(name) {
+    const cleaned = safeText(name).replace(/\s*-\s*topic$/i, '').replace(/\bvevo$/i, '').trim().toLowerCase();
+    return ARTIST_ALIASES[cleaned] || cleaned;
+  }
   function splitArtists(raw) {
-    const cleanedRaw = safeText(raw);
+    const cleanedRaw = safeText(raw).replace(/\s*-\s*topic$/i, '').replace(/\bvevo$/i, '').trim();
     if (!cleanedRaw) return [];
     if (SINGLE_BAND_WHITELIST.has(cleanedRaw.toLowerCase())) return [cleanedRaw];
     const tokens = cleanedRaw
@@ -116,7 +129,7 @@
       const individualArtists = splitArtists(artistName);
       const list = individualArtists.length ? individualArtists : [artistName];
       list.forEach(function (solo) {
-        const normKey = solo.toLowerCase();
+        const normKey = normalizeArtistKey(solo);
         let agg = artists.get(normKey);
         if (!agg) {
           agg = { plays: 0, forms: new Map() };

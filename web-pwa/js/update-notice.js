@@ -123,7 +123,9 @@
       const payload = await response.json();
       const latestVersion = typeof payload.version === 'string' ? payload.version.trim() : '';
       if (isNewerVersion(latestVersion, installedVersion)) {
-        dismissedVersion = '';
+        if (dismissedVersion && dismissedVersion !== latestVersion) {
+          dismissedVersion = '';
+        }
         showUpdateNotice(latestVersion);
         return { status: 'available', latestVersion };
       }
@@ -134,6 +136,7 @@
     }
   }
 
+  VM.isNewerVersion = isNewerVersion;
   VM.checkForAppUpdate = async () => {
     if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistration === 'function') {
       try {

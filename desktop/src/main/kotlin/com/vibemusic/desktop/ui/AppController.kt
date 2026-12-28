@@ -18,6 +18,8 @@ import com.vibemusic.desktop.core.CommunityTrack
 import com.vibemusic.desktop.core.DesktopPrefs
 import com.vibemusic.desktop.core.DesktopAppPaths
 import com.vibemusic.desktop.core.DesktopSettings
+import com.vibemusic.desktop.core.DesktopSleepTimerPolicy
+import com.vibemusic.desktop.core.DesktopSleepTimerState
 import com.vibemusic.desktop.core.DesktopPlaybackQueuePolicy
 import com.vibemusic.desktop.core.DesktopRepeatMode
 import com.vibemusic.desktop.core.DesktopLibraryData
@@ -1043,7 +1045,7 @@ class AppController {
             runCatching {
                 withContext(Dispatchers.IO) {
                     val raw = sourceFile.readText(StandardCharsets.UTF_8)
-                    DesktopM3uCodec.importM3u8(raw, sourceFile.nameWithoutExtension)
+                    DesktopM3uCodec.importM3u8(raw, sourceFile.nameWithoutExtension, baseDir = sourceFile.parentFile)
                 }
             }.onSuccess { imported ->
                 if (imported.tracks.isEmpty()) {
@@ -2614,9 +2616,11 @@ class AppController {
     fun togglePlay() = audio.togglePlayPause()
 
     private fun handleTrackFinished() {
-        if (sleepTimerStopAtEndOfTrack) {
-            sleepTimerStopAtEndOfTrack = false
-            sleepTimerMinutes = 0
+        val currentTimer = DesktopSleepTimerState(sleepTimerMinutes, sleepTimerStopAtEndOfTrack)
+        val (shouldStop, nextTimer) = DesktopSleepTimerPolicy.consumeEndOfTrack(currentTimer)
+        if (shouldStop) {
+            sleepTimerStopAtEndOfTrack = nextTimer.stopAtEndOfTrack
+            sleepTimerMinutes = nextTimer.minutes
             sleepTimerJob?.cancel()
             sleepTimerJob = null
             notify("Таймер сна: остановлено в конце трека")
@@ -2656,28 +2660,28 @@ class AppController {
 
     fun cycleSleepTimer() {
         // Tap cycle: off → 15 → 30 → 60 → stop at end of current track → off.
-        val presets = listOf(0, 15, 30, 60, -1)
-        val current = if (sleepTimerStopAtEndOfTrack) -1 else sleepTimerMinutes
-        val currentIndex = presets.indexOf(current).coerceAtLeast(0)
-        val next = presets[(currentIndex + 1) % presets.size]
+        val currentTimer = DesktopSleepTimerState(sleepTimerMinutes, sleepTimerStopAtEndOfTrack)
+        val nextState = DesktopSleepTimerPolicy.nextCycle(currentTimer)
 
         sleepTimerJob?.cancel()
         sleepTimerJob = null
-        sleepTimerStopAtEndOfTrack = next == -1
-        sleepTimerMinutes = if (next == -1) 0 else next
-        if (next == -1) {
+        sleepTimerStopAtEndOfTrack = nextState.stopAtEndOfTrack
+        sleepTimerMinutes = nextState.minutes
+        if (nextState.stopAtEndOfTrack) {
             notify("Воспроизведение остановится в конце текущего трека")
             return
         }
-        if (next == 0) {
+        if (nextState.minutes == 0) {
             notify("Таймер сна выключен")
             return
         }
 
-        notify("Таймер сна: $next мин")
+        val scheduled = nextState.minutes
+        notify("Таймер сна: $scheduled мин")
         sleepTimerJob = scope.launch {
-            delay(next * 60_000L)
-            if (sleepTimerMinutes == next) {
+            delay(scheduled * 60_000L)
+            val activeNow = DesktopSleepTimerState(sleepTimerMinutes, sleepTimerStopAtEndOfTrack)
+            if (DesktopSleepTimerPolicy.shouldPauseOnCountdownExpiry(activeNow, scheduled)) {
                 audio.pause()
                 sleepTimerMinutes = 0
                 sleepTimerJob = null

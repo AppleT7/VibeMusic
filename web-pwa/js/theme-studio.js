@@ -13,6 +13,7 @@
     'visualizerMirrorReflection', 'visualizerSymmetric', 'visualizerPeakCaps', 'visualizerAutoGain',
     'visualizerBarCount', 'visualizerSensitivity', 'visualizerSmoothing', 'visualizerThicknessDp',
     'visualizerCornerRadiusDp', 'visualizerOpacity', 'visualizerBassBoost', 'visualizerSecondaryColor',
+    'homeLayout',
   ];
   function cleanName(value) { return String(value == null ? '' : value).trim().replace(/\s+/g, ' ').slice(0, MAX_NAME_LENGTH); }
   function clone(value) { return JSON.parse(JSON.stringify(value)); }

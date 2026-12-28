@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.vibemusic.app.data.local.TrackEntity
 import com.vibemusic.app.data.local.TrackMetadataCleaner
 import com.vibemusic.app.data.remote.OnlineTrackResult
+import com.vibemusic.app.data.remote.TrackSearchMatchValidator
 import com.vibemusic.app.ui.components.ArtworkImage
 import com.vibemusic.app.ui.components.TrackRow
 import com.vibemusic.app.ui.theme.SpotifyBlack
@@ -82,7 +83,8 @@ fun ArtistDetailScreen(
     onDeleteTrack: (TrackEntity) -> Unit,
     isBlocked: Boolean = false,
     onToggleBlockArtist: () -> Unit = {},
-    onOpenArtist: (String) -> Unit = {}
+    onOpenArtist: (String) -> Unit = {},
+    onDownloadLibraryTrack: (TrackEntity) -> Unit = {}
 ) {
     val localArtistTracks = remember(allTracks, artistName) {
         allTracks.filter { track ->
@@ -178,7 +180,9 @@ fun ArtistDetailScreen(
                     onAddToQueue = { onAddToQueue(track) },
                     onAddToPlaylist = { onAddToPlaylist(track) },
                     onEditMetadata = { onEditMetadata(track) },
-                    onDelete = { onDeleteTrack(track) }
+                    onDelete = { onDeleteTrack(track) },
+                    downloadProgress = downloadProgress[TrackSearchMatchValidator.downloadProgressKey(track)],
+                    onDownloadTrack = { onDownloadLibraryTrack(track) }
                 )
             }
         }

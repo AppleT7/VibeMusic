@@ -1257,7 +1257,10 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                 onBatchAddToPlaylist = { batchIdsForPlaylist = it },
                                 onBatchRemoveFromPlaylist = { ids ->
                                     ids.forEach { id -> vm.removeTrackFromPlaylist(activePlaylist.playlist.id, id) }
-                                }
+                                },
+                                downloadProgress = downloadProgress,
+                                onDownloadTrack = { vm.downloadLibraryTrack(it) },
+                                onDownloadAll = { vm.downloadAllTracks(it) }
                             )
                         }
                         target.startsWith("art_") && selectedArtist != null -> {
@@ -1292,7 +1295,8 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                         vm.blockArtist(art)
                                     }
                                 },
-                                onOpenArtist = { openArtistSmart(it) }
+                                onOpenArtist = { openArtistSmart(it) },
+                                onDownloadLibraryTrack = { vm.downloadLibraryTrack(it) }
                             )
                         }
                         target == BottomTab.SEARCH.name -> {
@@ -1385,7 +1389,9 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                                 isLibrarySyncing = isLibrarySyncing,
                                 librarySyncStatus = librarySyncStatus,
                                 onSyncLibrary = { vm.syncLibrary() },
-                                stylePreset = prefsState.stylePreset
+                                stylePreset = prefsState.stylePreset,
+                                downloadProgress = downloadProgress,
+                                onDownloadTrack = { vm.downloadLibraryTrack(it) }
                             )
                         }
                         target == BottomTab.PROFILE.name -> {
@@ -1534,9 +1540,15 @@ fun VibeMusicRoot(vm: MainViewModel = viewModel()) {
                         (!t.remoteId.isNullOrBlank() && downloadProgress.containsKey(t.remoteId))
                 } == true,
                 isCurrentTrackDownloaded = playbackState.currentTrack?.let { t ->
-                    t.id > 0L || downloadedTracks.any { d ->
-                        (!t.remoteId.isNullOrBlank() && d.remoteId == t.remoteId) ||
-                            (d.title.equals(t.title, ignoreCase = true) && d.artist.equals(t.artist, ignoreCase = true))
+                    val isRealOffline = t.id > 0L &&
+                        t.source != com.vibemusic.app.data.local.TrackSource.SYNCED &&
+                        !t.uri.startsWith("vibemusic-sync://") &&
+                        (t.source == com.vibemusic.app.data.local.TrackSource.LOCAL || t.filePath.isNotBlank())
+                    isRealOffline || downloadedTracks.any { d ->
+                        d.source != com.vibemusic.app.data.local.TrackSource.SYNCED &&
+                            d.filePath.isNotBlank() &&
+                            ((!t.remoteId.isNullOrBlank() && d.remoteId == t.remoteId) ||
+                                (d.title.equals(t.title, ignoreCase = true) && d.artist.equals(t.artist, ignoreCase = true)))
                     }
                 } == true,
                 onDismiss = { showNowPlaying = false },

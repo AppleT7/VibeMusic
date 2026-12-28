@@ -141,4 +141,78 @@ class CatalogIdentityMatcherTest {
         )
         assertNull(result)
     }
+
+    @Test
+    fun hardArtistGuardRejectsDifferentArtistWithSameTitle() {
+        val result = CatalogIdentityMatcher.pickBestMatch(
+            trackTitle = "Домой",
+            trackArtist = "5opka",
+            trackDurationMs = 155_000L,
+            candidates = listOf(
+                CatalogIdentityMatcher.MatchCandidate(
+                    provider = "youtube_music",
+                    providerTrackId = "HHHHHHHHHHH",
+                    title = "Домой",
+                    artist = "Completely Different Band",
+                    durationMs = 155_000L
+                )
+            )
+        )
+        assertNull(result)
+    }
+
+    @Test
+    fun rejectsShortTitleSubstringTrapAndHugeDurationMismatch() {
+        val substringTrap = CatalogIdentityMatcher.pickBestMatch(
+            trackTitle = "Сон",
+            trackArtist = "ArtistA",
+            trackDurationMs = 180_000L,
+            candidates = listOf(
+                CatalogIdentityMatcher.MatchCandidate(
+                    provider = "youtube_music",
+                    providerTrackId = "IIIIIIIIIII",
+                    title = "Персона",
+                    artist = "ArtistA",
+                    durationMs = 180_000L
+                )
+            )
+        )
+        assertNull(substringTrap)
+
+        val durationTrap = CatalogIdentityMatcher.pickBestMatch(
+            trackTitle = "Звезда",
+            trackArtist = "ArtistB",
+            trackDurationMs = 180_000L,
+            candidates = listOf(
+                CatalogIdentityMatcher.MatchCandidate(
+                    provider = "youtube_music",
+                    providerTrackId = "JJJJJJJJJJJ",
+                    title = "Звезда",
+                    artist = "ArtistB",
+                    durationMs = 260_000L
+                )
+            )
+        )
+        assertNull(durationTrap)
+    }
+
+    @Test
+    fun acceptsArtistAliasCyrillicAndLatin() {
+        val result = CatalogIdentityMatcher.pickBestMatch(
+            trackTitle = "Алмазы",
+            trackArtist = "Пятёрка",
+            trackDurationMs = 150_000L,
+            candidates = listOf(
+                CatalogIdentityMatcher.MatchCandidate(
+                    provider = "youtube_music",
+                    providerTrackId = "KKKKKKKKKKK",
+                    title = "Алмазы",
+                    artist = "5opka",
+                    durationMs = 151_000L
+                )
+            )
+        )
+        assertNotNull(result)
+        assertEquals("KKKKKKKKKKK", result!!.providerTrackId)
+    }
 }

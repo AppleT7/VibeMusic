@@ -30,40 +30,40 @@ object EmailDomainValidator {
         "mintemail", "dropmail", "tempr", "spambox", "mailnesia"
     )
 
-    suspend fun validate(rawEmail: String): EmailValidationResult = withContext(Dispatchers.IO) {
+    internal fun validateSyntaxAndPolicy(rawEmail: String): EmailValidationResult? {
         val email = rawEmail.trim()
         if (email.isBlank() || !EMAIL_REGEX.matches(email) || email.contains("..")) {
-            return@withContext EmailValidationResult(
+            return EmailValidationResult(
                 false,
                 "Введите корректный адрес почты (например, name@gmail.com)."
             )
         }
-
         val domain = email.substringAfter("@").lowercase()
         val parts = domain.split(".")
         if (parts.size < 2 || parts.any { it.isBlank() }) {
-            return@withContext EmailValidationResult(false, "Некорректный домен почты «$domain».")
+            return EmailValidationResult(false, "Некорректный домен почты «$domain».")
         }
-
         val firstLabel = parts.first()
         val tld = parts.last()
-
-        // 1. Block common provider typos & squatted lookalike TLDs (e.g. gmail.cd, gamil.com, yandex.cmo)
         val typoSuggestion = detectProviderTypo(domain, firstLabel, tld, parts)
         if (typoSuggestion != null) {
-            return@withContext EmailValidationResult(
+            return EmailValidationResult(
                 false,
                 "Неверный домен «$domain» — похоже на опечатку (возможно, вы имели в виду $typoSuggestion?)."
             )
         }
-
-        // 2. Block known disposable temporary email services
         if (DISPOSABLE_ROOTS.any { root -> firstLabel == root || domain.contains(".$root.") || domain.startsWith("$root.") }) {
-            return@withContext EmailValidationResult(
+            return EmailValidationResult(
                 false,
                 "Временные почтовые сервисы («$domain») запрещены. Используйте постоянную почту."
             )
         }
+        return null
+    }
+
+    suspend fun validate(rawEmail: String): EmailValidationResult = withContext(Dispatchers.IO) {
+        validateSyntaxAndPolicy(rawEmail)?.let { return@withContext it }
+        val domain = rawEmail.trim().substringAfter("@").lowercase()
 
         // 3. Live DNS MX Record check via Google DoH / Cloudflare DoH
         val mxStatus = checkDomainHasMx(domain)
@@ -86,7 +86,7 @@ object EmailDomainValidator {
                 "yandex" -> if (domain !in setOf("yandex.ru", "yandex.com", "yandex.by", "yandex.kz", "yandex.ua")) return "yandex.ru"
                 "yande", "yadnex", "yndex", "yamdex" -> return "yandex.ru"
                 "ya" -> if (domain != "ya.ru") return "ya.ru"
-                "mail" -> if (domain != "mail.ru") return "mail.ru"
+                "mail" -> if (domain !in setOf("mail.ru", "mail.com")) return "mail.ru"
                 "maill", "mial", "mal" -> if (tld == "ru") return "mail.ru"
                 "bk" -> if (domain != "bk.ru") return "bk.ru"
                 "list" -> if (domain != "list.ru") return "list.ru"

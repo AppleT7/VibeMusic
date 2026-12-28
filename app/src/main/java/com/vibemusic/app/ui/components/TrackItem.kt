@@ -29,9 +29,11 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
@@ -44,6 +46,7 @@ import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -153,8 +156,16 @@ fun TrackRow(
     isSelected: Boolean = false,
     onDelete: (() -> Unit)? = null,
     onDeleteFromDevice: (() -> Unit)? = null,
-    onRemoveFromPlaylist: (() -> Unit)? = null
+    onRemoveFromPlaylist: (() -> Unit)? = null,
+    downloadProgress: Float? = null,
+    onDownloadTrack: (() -> Unit)? = null
 ) {
+    val isOfflineAvailable = remember(track.id, track.source, track.filePath, track.uri) {
+        track.id > 0 &&
+            track.source != TrackSource.SYNCED &&
+            !track.uri.startsWith("vibemusic-sync://") &&
+            (track.source == TrackSource.LOCAL || track.filePath.isNotBlank())
+    }
     var menuExpanded by remember { mutableStateOf(false) }
     val compact = LocalCompactMode.current
     val rowVPadding = if (compact) 5.dp else 8.dp
@@ -307,11 +318,18 @@ fun TrackRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    if (track.id > 0) {
+                    if (isOfflineAvailable) {
                         Icon(
                             imageVector = Icons.Default.DownloadDone,
                             contentDescription = "Офлайн",
                             tint = SpotifyGreen,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    } else if (track.source == TrackSource.SYNCED) {
+                        Icon(
+                            imageVector = Icons.Default.Cloud,
+                            contentDescription = "В облаке",
+                            tint = SpotifyTextSecondary,
                             modifier = Modifier.size(13.dp)
                         )
                     }
@@ -358,6 +376,31 @@ fun TrackRow(
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            if (!isOfflineAvailable && track.id > 0 && onDownloadTrack != null) {
+                if (downloadProgress != null) {
+                    Box(
+                        modifier = Modifier.size(40.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            progress = { downloadProgress.coerceIn(0.05f, 1f) },
+                            modifier = Modifier.size(20.dp),
+                            color = SpotifyGreen,
+                            strokeWidth = 2.dp
+                        )
+                    }
+                } else {
+                    IconButton(onClick = onDownloadTrack) {
+                        Icon(
+                            imageVector = Icons.Default.Download,
+                            contentDescription = "Скачать для офлайна",
+                            tint = SpotifyGreen,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }
@@ -462,7 +505,22 @@ fun TrackRow(
                             }
                         )
                     }
-                    if (onTrimTrack != null && track.id > 0) {
+                    if (!isOfflineAvailable && track.id > 0 && onDownloadTrack != null) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    if (downloadProgress != null) "Скачивается…" else "Скачать для офлайна",
+                                    color = SpotifyGreen
+                                )
+                            },
+                            leadingIcon = { Icon(Icons.Default.Download, null, tint = SpotifyGreen) },
+                            onClick = {
+                                menuExpanded = false
+                                onDownloadTrack()
+                            }
+                        )
+                    }
+                    if (onTrimTrack != null && track.id > 0 && isOfflineAvailable) {
                         DropdownMenuItem(
                             text = { Text("Вырезать рингтон", color = SpotifyTextPrimary) },
                             leadingIcon = { Icon(Icons.Default.ContentCut, null, tint = SpotifyTextPrimary) },
@@ -512,7 +570,7 @@ fun TrackRow(
                             }
                         )
                     }
-                    if (onDeleteFromDevice != null || (onDelete != null && track.source == TrackSource.DOWNLOADED)) {
+                    if (isOfflineAvailable && (onDeleteFromDevice != null || (onDelete != null && track.source == TrackSource.DOWNLOADED))) {
                         DropdownMenuItem(
                             text = { Text("Удалить с устройства", color = Color(0xFFFF7070)) },
                             leadingIcon = { Icon(Icons.Default.DeleteForever, null, tint = Color(0xFFFF7070)) },

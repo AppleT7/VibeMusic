@@ -9,7 +9,7 @@
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const finite = (value, fallback, min, max) => clamp(Number.isFinite(Number(value)) ? Number(value) : fallback, min, max);
   let frame = 0, observer = null, canvases = new Set(), phase = 0, lastTime = 0;
-  const coverColors = new Map(), dynamics = new WeakMap();
+  const coverColors = new Map(), dynamics = new WeakMap(), originalParents = new WeakMap();
 
   function normalizeConfig(source) {
     const input = source && typeof source === 'object' ? source : {};
@@ -83,9 +83,18 @@
     let stage = null;
     if (placement === 'FULL_BACKGROUND') {
       const overlay = canvas.closest && canvas.closest('.player-overlay');
-      if (overlay && canvas.parentElement !== overlay) overlay.insertBefore(canvas, overlay.firstChild);
+      if (overlay && canvas.parentElement !== overlay) {
+        if (!originalParents.has(canvas) && canvas.parentElement) {
+          originalParents.set(canvas, { parent: canvas.parentElement, next: canvas.nextSibling || null });
+        }
+        overlay.insertBefore(canvas, overlay.firstChild);
+      }
       stage = overlay || (canvas.closest && canvas.closest('.player-stage'));
     } else {
+      const saved = originalParents.get(canvas);
+      if (saved && saved.parent && canvas.parentElement !== saved.parent) {
+        saved.parent.insertBefore(canvas, saved.next && saved.next.parentNode === saved.parent ? saved.next : null);
+      }
       stage = canvas.closest && (canvas.closest('.player-stage') || canvas.closest('.hud-layer'));
     }
     if (placement === 'BELOW_COVER') {
@@ -154,9 +163,9 @@
   function draw(canvas, delta) {
     const theme = VM.state && VM.state.theme || {};
     const storedMode = canvas.dataset.vmVisualizer || theme.visualizer || 'BARS';
-    const mode = storedMode === 'WAVE' ? 'SOUNDCLOUD_WAVE' : storedMode;
-    const config = normalizeConfig(Object.assign({}, theme, { mode }));
-    if (!MODES.includes(config.mode) || config.mode === 'OFF') return;
+    const config = normalizeConfig(Object.assign({}, theme, { mode: storedMode }));
+    const mode = config.mode;
+    if (!MODES.includes(mode) || mode === 'OFF') return;
     applyPlacement(canvas, config);
     const target = context(canvas); if (!target) return;
     const ctx = target.ctx, w = target.w, h = target.h;

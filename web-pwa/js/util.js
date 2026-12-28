@@ -259,6 +259,7 @@
 
   VM.exportVm2 = (theme) => {
     const t = theme || {};
+    const visMode = t.visualizer === 'WAVE' ? 'SOUNDCLOUD_WAVE' : (t.visualizer || 'BARS');
     const obj = {
       version: 2,
       stylePreset: t.preset || 'VIBEMUSIC',
@@ -266,8 +267,26 @@
       preset: t.preset || 'VIBEMUSIC',
       fontScale: t.fontScale, radius: t.radius, cardRadius: t.cardRadius,
       fontFamily: t.fontFamily, accentContrast: t.accentContrast,
-      layout: t.playerLayout || 'CLASSIC', vis: t.visualizer || 'BARS', seekbar: t.seekbar || 'SLIDER',
+      layout: t.playerLayout || 'CLASSIC', vis: visMode, seekbar: t.seekbar || 'SLIDER',
       btnScale: t.buttonScale, dockActions: (t.dockActions || []).join(','),
+      visualizerColorMode: t.visualizerColorMode,
+      visualizerCustomColor: t.visualizerCustomColor,
+      visualizerSecondaryColor: t.visualizerSecondaryColor,
+      visualizerPlacement: t.visualizerPlacement,
+      visualizerHeightDp: t.visualizerHeightDp,
+      visualizerGlowIntensity: t.visualizerGlowIntensity,
+      visualizerBarGapDp: t.visualizerBarGapDp,
+      visualizerMirrorReflection: t.visualizerMirrorReflection,
+      visualizerSymmetric: t.visualizerSymmetric,
+      visualizerPeakCaps: t.visualizerPeakCaps,
+      visualizerAutoGain: t.visualizerAutoGain,
+      visualizerBarCount: t.visualizerBarCount,
+      visualizerSensitivity: t.visualizerSensitivity,
+      visualizerSmoothing: t.visualizerSmoothing,
+      visualizerThicknessDp: t.visualizerThicknessDp,
+      visualizerCornerRadiusDp: t.visualizerCornerRadiusDp,
+      visualizerOpacity: t.visualizerOpacity,
+      visualizerBassBoost: t.visualizerBassBoost,
     };
     if (t.hudLayouts && Object.keys(t.hudLayouts).length > 0) obj.hudLayouts = t.hudLayouts;
     return 'VM2:' + VM.b64encodeUtf8(JSON.stringify(obj));
@@ -306,12 +325,19 @@
       };
     }
     const layouts = ['CLASSIC', 'FULLSCREEN', 'VINYL', 'MINIMAL', 'CUSTOM_HUD'];
-    const vis = ['OFF', 'BARS', 'WAVE', 'RING'];
+    const studioModes = (VM.visualizerStudio && Array.isArray(VM.visualizerStudio.modes))
+      ? VM.visualizerStudio.modes
+      : ['OFF', 'BARS', 'MIRRORED_BARS', 'SOUNDCLOUD_WAVE', 'SMOOTH_WAVE', 'RING', 'GLOW_PULSE', 'DOTS'];
+    const rawVis = String(o.vis || '').trim().toUpperCase();
+    const mappedVis = rawVis === 'WAVE' ? 'SOUNDCLOUD_WAVE' : rawVis;
+    const vis = studioModes.includes(mappedVis) ? mappedVis : base.visualizer;
+    const colorModes = ['ACCENT', 'COVER', 'GRADIENT', 'WHITE', 'CUSTOM', 'RAINBOW'];
+    const placements = ['BELOW_COVER', 'BEHIND_COVER', 'FULL_BACKGROUND', 'AROUND_COVER'];
     const seekbars = ['WAVEFORM', 'SLIDER', 'NEON'];
     const dock = typeof o.dockActions === 'string' && o.dockActions.trim()
       ? o.dockActions.split(',').map((s) => s.trim()).filter(Boolean)
       : ['LYRICS', 'SPEED', 'EQUALIZER', 'OUTPUT', 'SLEEP', 'MORE'];
-    return {
+    const imported = {
       preset,
       accent: num(o.accent, base.accent) >>> 0,
       bg: num(o.bg, base.bg) >>> 0,
@@ -325,11 +351,38 @@
       fontScale: VM.clamp(num(o.fontScale, 1), 0.8, 1.35),
       buttonScale: VM.clamp(num(o.btnScale, 1), 0.75, 1.35),
       playerLayout: layouts.includes(o.layout) ? o.layout : base.playerLayout,
-      visualizer: vis.includes(o.vis) ? o.vis : base.visualizer,
+      visualizer: vis,
       seekbar: seekbars.includes(o.seekbar) ? o.seekbar : base.seekbar,
       dockActions: dock,
       hudLayouts,
     };
+    if (colorModes.includes(String(o.visualizerColorMode || '').toUpperCase())) {
+      imported.visualizerColorMode = String(o.visualizerColorMode).toUpperCase();
+    }
+    if (/^#[0-9a-f]{6}$/i.test(String(o.visualizerCustomColor || ''))) {
+      imported.visualizerCustomColor = String(o.visualizerCustomColor);
+    }
+    if (/^#[0-9a-f]{6}$/i.test(String(o.visualizerSecondaryColor || ''))) {
+      imported.visualizerSecondaryColor = String(o.visualizerSecondaryColor);
+    }
+    if (placements.includes(String(o.visualizerPlacement || '').toUpperCase())) {
+      imported.visualizerPlacement = String(o.visualizerPlacement).toUpperCase();
+    }
+    if (o.visualizerHeightDp != null) imported.visualizerHeightDp = Math.round(VM.clamp(num(o.visualizerHeightDp, 84), 36, 220));
+    if (o.visualizerGlowIntensity != null) imported.visualizerGlowIntensity = VM.clamp(num(o.visualizerGlowIntensity, 0.65), 0, 1);
+    if (o.visualizerBarGapDp != null) imported.visualizerBarGapDp = VM.clamp(num(o.visualizerBarGapDp, 2.4), 0, 8);
+    if (typeof o.visualizerMirrorReflection === 'boolean') imported.visualizerMirrorReflection = o.visualizerMirrorReflection;
+    if (typeof o.visualizerSymmetric === 'boolean') imported.visualizerSymmetric = o.visualizerSymmetric;
+    if (typeof o.visualizerPeakCaps === 'boolean') imported.visualizerPeakCaps = o.visualizerPeakCaps;
+    if (typeof o.visualizerAutoGain === 'boolean') imported.visualizerAutoGain = o.visualizerAutoGain;
+    if (o.visualizerBarCount != null) imported.visualizerBarCount = Math.round(VM.clamp(num(o.visualizerBarCount, 40), 12, 64));
+    if (o.visualizerSensitivity != null) imported.visualizerSensitivity = VM.clamp(num(o.visualizerSensitivity, 1.35), 0.4, 2.5);
+    if (o.visualizerSmoothing != null) imported.visualizerSmoothing = VM.clamp(num(o.visualizerSmoothing, 0.55), 0, 0.92);
+    if (o.visualizerThicknessDp != null) imported.visualizerThicknessDp = VM.clamp(num(o.visualizerThicknessDp, 3.2), 1.5, 8);
+    if (o.visualizerCornerRadiusDp != null) imported.visualizerCornerRadiusDp = VM.clamp(num(o.visualizerCornerRadiusDp, 3), 0, 10);
+    if (o.visualizerOpacity != null) imported.visualizerOpacity = VM.clamp(num(o.visualizerOpacity, 0.94), 0.18, 1);
+    if (o.visualizerBassBoost != null) imported.visualizerBassBoost = VM.clamp(num(o.visualizerBassBoost, 1), 0, 2);
+    return imported;
   };
 
   VM.applyTheme = (theme) => {

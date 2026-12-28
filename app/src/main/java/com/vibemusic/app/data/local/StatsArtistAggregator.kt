@@ -59,10 +59,21 @@ object StatsArtistAggregator {
             .take(limit)
     }
 
-    private fun normalizeArtistKey(name: String): String {
+    private val extraAliases = mapOf(
+        "pyatyorka" to "5opka",
+        "pyaterka" to "5opka",
+        "5orka" to "5opka",
+        "pyaterka5opka" to "5opka",
+        "mellsher" to "mellsher",
+        "melsher" to "mellsher",
+        "morgenstern" to "morgenshtern",
+        "kizary" to "kizaru"
+    )
+
+    internal fun normalizeArtistKey(name: String): String {
         val low = name.trim().lowercase()
         val key = TrackMetadataCleaner.transliterateRuToEn(low)
             .replace(Regex("[^a-z0-9]+"), "")
-        return key.ifBlank { low }
+        return extraAliases[key] ?: key.ifBlank { low }
     }
 }

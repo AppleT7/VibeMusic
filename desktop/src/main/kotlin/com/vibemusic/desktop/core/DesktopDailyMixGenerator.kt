@@ -51,8 +51,17 @@ object DesktopDailyMixGenerator {
         providerTrackId = providerTrackId
     )
 
-    private fun dedupKey(item: PlayItem): String =
-        "${item.title.trim().lowercase()}|${DesktopStatsAggregator.normalizeArtistKey(item.artist)}"
+    private fun dedupKey(item: PlayItem): String {
+        val titleKey = DesktopStatsAggregator.cleanTitleForKey(item.title, item.artist)
+            .ifBlank { item.title.trim().lowercase() }
+        val artistKey = DesktopStatsAggregator.splitArtists(item.artist, item.title)
+            .map(DesktopStatsAggregator::normalizeArtistKey)
+            .filter { it.isNotBlank() }
+            .sorted()
+            .joinToString(",")
+            .ifBlank { DesktopStatsAggregator.normalizeArtistKey(item.artist) }
+        return "$titleKey|$artistKey"
+    }
 
     fun generate(
         library: List<LocalTrack>,

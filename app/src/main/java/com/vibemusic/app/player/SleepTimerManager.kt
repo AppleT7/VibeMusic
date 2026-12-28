@@ -1,5 +1,6 @@
 package com.vibemusic.app.player
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -18,6 +19,8 @@ data class SleepTimerState(
 class SleepTimerManager(
     private val scope: CoroutineScope,
     private val onVolumeFactor: (Float) -> Unit = {},
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Main,
+    private val delayFn: suspend (Long) -> Unit = { delay(it) },
     private val onTimerFinished: () -> Unit
 ) {
     private var timerJob: Job? = null
@@ -27,12 +30,13 @@ class SleepTimerManager(
 
     fun startTimerMinutes(minutes: Int) {
         cancel()
+        if (minutes <= 0) return
         val totalSeconds = minutes * 60L
         _state.value = SleepTimerState(isActive = true, remainingSeconds = totalSeconds)
-        timerJob = scope.launch(Dispatchers.Main) {
+        timerJob = scope.launch(dispatcher) {
             var left = totalSeconds
             while (left > 0) {
-                delay(1000L)
+                delayFn(1000L)
                 left--
                 _state.value = SleepTimerState(isActive = true, remainingSeconds = left)
                 if (left in 1L..15L) {
