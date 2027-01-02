@@ -1,10 +1,10 @@
 # VibeMusic — Project State
 
 Updated: 2027-01-02
-Canonical version: `1.4.1` (`release-version.txt`, releasing `v1.4.1` via `release.yml`)
+Canonical version: `1.4.2` (`release-version.txt`, releasing `v1.4.2` via `release.yml`)
 Repository: `AppleT7/VibeMusic` (`main`)
 
-## Post-v1.4.1 Hardening & Cross-Platform Parity Wave (2027-01-02)
+## Release v1.4.2 Hardening & Cross-Platform Parity Wave (2027-01-02)
 
 - **Playback, Sleep Timer & Queue Reliability (Android, Desktop, Web/PWA):**
   - **Sleep Timer vs Crossfade Volume Harmony:** Separated sleep-timer fade multiplier from crossfade envelope across Android (`PlaybackVolumeEnvelope.kt`, `PlayerController.kt`, `PlaybackVolumeEnvelopeTest.kt`), Desktop (`DesktopAudioEngine.setSleepFadeFactor`, `DesktopSleepTimerPolicy.fadeFactor`/`applyFadeToVolume`, `AppController.kt` volume restore on cancel/cycle), and Web/PWA (`VM.computeEffectiveVolume`, `VM.setSleepFadeFactor`, `app.js` interval cleanup, `sleep-timer.test.cjs`) so progress ticks never clobber an active sleep-timer fade-out.

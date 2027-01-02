@@ -124,6 +124,6 @@ test('web-pwa theme presets save and restore homeLayout', () => {
   assert.match(appSrc, /VM\.homeLayout\.update\(state\.theme\.preset,\s*saved\.theme\.homeLayout\)/);
 });
 
-test('service worker cache version matches v1.4.1 release', () => {
-  assert.equal(readSwVersion(), 'vibemusic-pwa-v1.4.1');
+test('service worker cache version matches v1.4.2 release', () => {
+  assert.equal(readSwVersion(), 'vibemusic-pwa-v1.4.2');
 });
