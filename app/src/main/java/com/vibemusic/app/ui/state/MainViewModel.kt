@@ -147,9 +147,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     private fun handlePlaybackError(track: TrackEntity, error: PlaybackException) {
-        if (track.id > 0L) return
-        if (!track.uri.startsWith("http", ignoreCase = true)) return
-        val remoteId = track.remoteId?.takeIf { it.isNotBlank() } ?: return
+        if (track.id > 0L) {
+            Log.w("VibePlayer", "Local track error for id=${track.id}: ${error.errorCodeName}")
+            if (playerController.skipToNextAfterError(track.uri)) {
+                _messages.tryEmit("Файл «${track.title}» недоступен — переключил на следующий трек")
+            }
+            return
+        }
+        if (!track.uri.startsWith("http", ignoreCase = true)) {
+            playerController.skipToNextAfterError(track.uri)
+            return
+        }
+        val remoteId = track.remoteId?.takeIf { it.isNotBlank() } ?: run {
+            playerController.skipToNextAfterError(track.uri)
+            return
+        }
         Log.w("VibePlayer", "Playback error for $remoteId: ${error.errorCodeName} ${error.message}")
         val cachedUri = repository.smartCacheManager.getCachedUri(remoteId)
         if (!cachedUri.isNullOrBlank()) {
@@ -157,11 +169,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (!_isOnline.value) {
-            _messages.tryEmit("Нет сети. Не удалось продолжить воспроизведение «${track.title}».")
+            if (playerController.skipToNextAfterError(track.uri)) {
+                _messages.tryEmit("Нет сети — пропустил «${track.title}»")
+            } else {
+                _messages.tryEmit("Нет сети. Не удалось продолжить воспроизведение «${track.title}».")
+            }
             return
         }
         if (!playbackRecoveryGate.tryAcquire(remoteId, System.currentTimeMillis())) {
-            _messages.tryEmit("Не удалось воспроизвести «${track.title}»: источник не отдал рабочий поток. Попробуйте другой трек или скачайте его.")
+            if (!playerController.skipToNextAfterError(track.uri)) {
+                _messages.tryEmit("Не удалось воспроизвести «${track.title}»: источник не отдал рабочий поток. Попробуйте другой трек или скачайте его.")
+            }
             return
         }
         _messages.tryEmit("Поток недоступен, восстанавливаю «${track.title}»...")
@@ -198,7 +216,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
             }
-            _messages.tryEmit("Не удалось восстановить поток для «${track.title}». Попробуйте другой трек или скачайте его.")
+            if (playerController.skipToNextAfterError(failedUri)) {
+                _messages.tryEmit("Не удалось загрузить «${track.title}» — включил следующий трек")
+            } else {
+                _messages.tryEmit("Не удалось восстановить поток для «${track.title}». Попробуйте другой трек или скачайте его.")
+            }
         }
     }
 
@@ -1663,9 +1685,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         queuePrefetchJob = null
         val state = playerController.uiState.value
         val nextTrack = state.queue.getOrNull(state.currentIndex + 1) ?: return
-        val remoteId = nextTrack.remoteId?.takeIf { Regex("^[A-Za-z0-9_-]{11}$").matches(it) } ?: return
+        val remoteId = nextTrack.remoteId?.takeIf { it.isNotBlank() } ?: return
+        val isYoutubeId = Regex("^[A-Za-z0-9_-]{11}$").matches(remoteId)
+        val isRemoteHttp = nextTrack.uri.startsWith("http", ignoreCase = true)
+        if (!isYoutubeId && !isRemoteHttp) return
         queuePrefetchJob = viewModelScope.launch {
-            repository.prefetchStreamUrl(remoteId)
+            if (isYoutubeId) {
+                repository.prefetchStreamUrl(remoteId)
+            }
+            if (isRemoteHttp && _isOnline.value) {
+                val cached = repository.smartCacheManager.getCachedUri(remoteId)
+                if (!cached.isNullOrBlank() && cached != nextTrack.uri) {
+                    playerController.replaceQueueTrack(nextTrack.uri, nextTrack.copy(uri = cached))
+                    return@launch
+                }
+                val item = OnlineTrackResult(
+                    videoId = remoteId,
+                    title = nextTrack.title,
+                    artist = nextTrack.artist,
+                    album = nextTrack.album,
+                    durationMs = nextTrack.durationMs,
+                    thumbnailUrl = nextTrack.artworkUri.orEmpty(),
+                    provider = nextTrack.remoteProvider.ifBlank {
+                        when {
+                            remoteId.startsWith("sc_") -> "soundcloud"
+                            remoteId.startsWith("itunes_") -> "itunes"
+                            else -> "youtube_music"
+                        }
+                    }
+                )
+                val freshUrl = repository.resolveStreamUrl(item).getOrNull()
+                if (!freshUrl.isNullOrBlank() && freshUrl != nextTrack.uri) {
+                    playerController.replaceQueueTrack(nextTrack.uri, nextTrack.copy(uri = freshUrl))
+                }
+            }
         }
     }
 

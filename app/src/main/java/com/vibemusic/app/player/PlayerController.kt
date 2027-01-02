@@ -99,6 +99,7 @@ class PlayerController(
 
     @Volatile
     private var sleepVolumeFactor: Float = 1.0f
+    private val backgroundRecoveryPolicy = BackgroundPlaybackRecoveryPolicy()
 
     val sleepTimer = SleepTimerManager(
         scope = scope,
@@ -164,6 +165,7 @@ class PlayerController(
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 val now = SystemClock.elapsedRealtime()
                 if (isPlaying) {
+                    backgroundRecoveryPolicy.onPlaybackActive()
                     if (activeSessionPlayStartElapsedMs == 0L) {
                         activeSessionPlayStartElapsedMs = now
                     }
@@ -422,6 +424,55 @@ class PlayerController(
         mc.play()
         syncFromPlayer(mc)
         onTrackStarted(track)
+        return true
+    }
+
+    /**
+     * Refreshes an upcoming queued item's stream URI in-place before ExoPlayer transitions
+     * to it, preventing expired YouTube/SoundCloud URLs from stalling screen-off playback.
+     */
+    fun replaceQueueTrack(expectedUri: String, track: TrackEntity): Boolean {
+        val mc = controller ?: return false
+        val currentIdx = mc.currentMediaItemIndex
+        for (idx in 0 until mc.mediaItemCount) {
+            if (idx == currentIdx) continue
+            val item = mc.getMediaItemAt(idx)
+            if (item.localConfiguration?.uri?.toString() == expectedUri) {
+                val oldKey = item.mediaId
+                val newKey = trackKey(track)
+                trackMap[newKey] = track
+                if (oldKey != newKey) trackMap.remove(oldKey)
+                mc.replaceMediaItem(idx, trackToMediaItem(newKey, track))
+                syncFromPlayer(mc)
+                return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * Safely advances to the next queue item when the current item fails and cannot be
+     * recovered, capped by [BackgroundPlaybackRecoveryPolicy] to prevent infinite skip loops.
+     */
+    fun skipToNextAfterError(failedUri: String? = null): Boolean {
+        val mc = controller ?: return false
+        val currentIdx = mc.currentMediaItemIndex
+        if (currentIdx !in 0 until mc.mediaItemCount) return false
+        if (!failedUri.isNullOrBlank()) {
+            val currentUri = mc.getMediaItemAt(currentIdx).localConfiguration?.uri?.toString()
+            if (currentUri != failedUri) return false
+        }
+        val nextIdx = backgroundRecoveryPolicy.nextIndexAfterError(
+            currentIndex = currentIdx,
+            queueSize = mc.mediaItemCount,
+            hasNextItem = mc.hasNextMediaItem(),
+            repeatAll = mc.repeatMode == Player.REPEAT_MODE_ALL
+        ) ?: return false
+        pendingSeekTargetMs = -1L
+        mc.seekToDefaultPosition(nextIdx)
+        mc.prepare()
+        mc.play()
+        syncFromPlayer(mc)
         return true
     }
 
@@ -791,6 +842,8 @@ class PlayerController(
             putLong("track_id", track.id)
             putString("artwork_uri", track.artworkUri)
             putLong("duration_ms", track.durationMs)
+            putString("remote_id", track.remoteId)
+            putString("remote_provider", track.remoteProvider)
         }
         val metadata = MediaMetadata.Builder()
             .setTitle(track.title)
@@ -826,7 +879,9 @@ class PlayerController(
             album = md.albumTitle?.toString().orEmpty(),
             durationMs = extras?.getLong("duration_ms") ?: 0L,
             uri = item.localConfiguration?.uri?.toString().orEmpty(),
-            artworkUri = extras?.getString("artwork_uri") ?: md.artworkUri?.toString()
+            artworkUri = extras?.getString("artwork_uri") ?: md.artworkUri?.toString(),
+            remoteId = extras?.getString("remote_id"),
+            remoteProvider = extras?.getString("remote_provider").orEmpty()
         )
     }
 }

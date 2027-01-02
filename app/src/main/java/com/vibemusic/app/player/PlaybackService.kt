@@ -9,11 +9,15 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
@@ -52,6 +56,35 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var db: AppDatabase
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var lastConnectedExternalKey: String? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var transitionWakeLock: PowerManager.WakeLock? = null
+    private val backgroundRecoveryPolicy = BackgroundPlaybackRecoveryPolicy()
+    private var pendingErrorSkipRunnable: Runnable? = null
+
+    private fun acquireTransitionWakeLock(timeoutMs: Long = 15_000L) {
+        runCatching {
+            val wl = transitionWakeLock ?: run {
+                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+                pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "VibeMusic::TrackTransition").apply {
+                    setReferenceCounted(false)
+                    transitionWakeLock = this
+                }
+            }
+            wl.acquire(timeoutMs)
+        }
+    }
+
+    private fun releaseTransitionWakeLock() {
+        runCatching {
+            val wl = transitionWakeLock ?: return
+            if (wl.isHeld) wl.release()
+        }
+    }
+
+    private fun cancelPendingErrorSkip() {
+        pendingErrorSkipRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingErrorSkipRunnable = null
+    }
 
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
@@ -135,7 +168,7 @@ class PlaybackService : MediaLibraryService() {
             .setMediaSourceFactory(DefaultMediaSourceFactory(audioDataSourceFactory, extractorsFactory))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.skipSilenceEnabled = prefs.state.value.skipSilence
         EqualizerManager.restoreGlobalFromPrefs(prefs)
@@ -149,21 +182,83 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY && player.audioSessionId != C.AUDIO_SESSION_ID_UNSET) {
-                    EqualizerManager.attachToSession(player.audioSessionId)
+                when (playbackState) {
+                    Player.STATE_BUFFERING -> acquireTransitionWakeLock(20_000L)
+                    Player.STATE_READY -> {
+                        if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET) {
+                            EqualizerManager.attachToSession(player.audioSessionId)
+                        }
+                        if (player.isPlaying) {
+                            cancelPendingErrorSkip()
+                            backgroundRecoveryPolicy.onPlaybackActive()
+                            releaseTransitionWakeLock()
+                        }
+                    }
+                    Player.STATE_ENDED, Player.STATE_IDLE -> {
+                        if (!player.playWhenReady) {
+                            releaseTransitionWakeLock()
+                        }
+                    }
                 }
                 pushWidgetUpdate()
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying && player.audioSessionId != C.AUDIO_SESSION_ID_UNSET) {
-                    EqualizerManager.attachToSession(player.audioSessionId)
+                if (isPlaying) {
+                    cancelPendingErrorSkip()
+                    backgroundRecoveryPolicy.onPlaybackActive()
+                    releaseTransitionWakeLock()
+                    if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET) {
+                        EqualizerManager.attachToSession(player.audioSessionId)
+                    }
+                } else if (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING) {
+                    acquireTransitionWakeLock(20_000L)
                 }
                 pushWidgetUpdate()
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                cancelPendingErrorSkip()
+                if (mediaItem != null && player.playWhenReady) {
+                    // Hold a short CPU WakeLock across the track boundary so Android Doze / OEM
+                    // battery savers cannot suspend the process before the next track starts.
+                    acquireTransitionWakeLock(15_000L)
+                }
                 pushWidgetUpdate()
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                // Keep CPU awake briefly while UI/ViewModel attempts stream refresh; if UI is
+                // detached or recovery fails in background, advance safely to the next track.
+                if (!player.playWhenReady || player.mediaItemCount <= 1) return
+                acquireTransitionWakeLock(15_000L)
+                cancelPendingErrorSkip()
+                val failedIndex = player.currentMediaItemIndex
+                val failedUri = player.currentMediaItem?.localConfiguration?.uri?.toString()
+                val task = Runnable {
+                    pendingErrorSkipRunnable = null
+                    val p = exoPlayer ?: return@Runnable
+                    val stillSameFailedItem = p.currentMediaItemIndex == failedIndex &&
+                        p.currentMediaItem?.localConfiguration?.uri?.toString() == failedUri &&
+                        p.playerError != null
+                    if (!stillSameFailedItem || !p.playWhenReady) return@Runnable
+                    val nextIdx = backgroundRecoveryPolicy.nextIndexAfterError(
+                        currentIndex = p.currentMediaItemIndex,
+                        queueSize = p.mediaItemCount,
+                        hasNextItem = p.hasNextMediaItem(),
+                        repeatAll = p.repeatMode == Player.REPEAT_MODE_ALL
+                    )
+                    if (nextIdx != null) {
+                        acquireTransitionWakeLock(15_000L)
+                        p.seekToDefaultPosition(nextIdx)
+                        p.prepare()
+                        p.play()
+                    } else {
+                        releaseTransitionWakeLock()
+                    }
+                }
+                pendingErrorSkipRunnable = task
+                mainHandler.postDelayed(task, 4_500L)
             }
         })
 
@@ -386,6 +481,9 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        cancelPendingErrorSkip()
+        releaseTransitionWakeLock()
+        transitionWakeLock = null
         serviceScope.cancel()
         runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
         AudioVisualizerEngine.releaseVisualizer()
