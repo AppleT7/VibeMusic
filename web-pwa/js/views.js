@@ -387,6 +387,17 @@
       <div class="track-list">${rows}</div>`;
   };
 
+  views.recentSearchChips = () => {
+    const list = Array.isArray(VM.state.recentSearches) ? VM.state.recentSearches.slice(0, 8) : [];
+    if (!list.length) return '';
+    return `
+      <div class="row wrap" style="gap:6px;margin-top:8px;align-items:center">
+        <span class="tiny muted">Недавние:</span>
+        ${list.map((q) => `<button class="chip" type="button" data-action="search-history-pick" data-query="${esc(q)}">${esc(q)}</button>`).join('')}
+        <button class="link-btn tiny" type="button" data-action="search-history-clear">Очистить</button>
+      </div>`;
+  };
+
   views.search = () => {
     const s = VM.state.search;
     const activeProvider = VM.normalizeSearchProvider ? VM.normalizeSearchProvider(s.provider) : s.provider;
@@ -411,12 +422,7 @@
           <div class="search-provider-chips">
             ${(VM.SEARCH_PROVIDERS || []).map((p) => `<button class="chip ${activeProvider === p.id ? 'active' : ''}" type="button" data-action="search-provider" data-provider="${p.id}">${esc(p.label)}</button>`).join('')}
           </div>
-          ${Array.isArray(VM.state.recentSearches) && VM.state.recentSearches.length ? `
-          <div class="row wrap" style="gap:6px;margin-top:8px;align-items:center">
-            <span class="tiny muted">Недавние:</span>
-            ${VM.state.recentSearches.slice(0, 8).map((q) => `<button class="chip" type="button" data-action="search-history-pick" data-query="${esc(q)}">${esc(q)}</button>`).join('')}
-            <button class="link-btn tiny" type="button" data-action="search-history-clear">Очистить</button>
-          </div>` : ''}
+          <div id="recent-search-chips">${views.recentSearchChips()}</div>
           <div class="search-source-legend">
             <span>SoundCloud — полные потоки, когда доступны</span>
             <span>YouTube — официальный плеер</span>
@@ -1112,13 +1118,15 @@
           <div class="row wrap" style="justify-content:space-between;align-items:center;gap:8px">
             <strong>Текст песни</strong>
             <div class="row wrap" style="gap:6px;align-items:center">
+              ${p.lyricsText ? `<button class="btn small ${p.lyricsTranslationOpen ? 'primary' : ''}" type="button" data-action="player-lyrics-translate">${p.lyricsTranslating ? 'Перевод…' : (p.lyricsTranslationOpen ? 'Оригинал' : 'Перевести на русский')}</button>` : ''}
               ${p.lyricsText ? (VM.QUOTE_CARD_THEMES || []).map((qt) => `<button class="btn small" type="button" data-action="player-quote-card" data-theme="${esc(qt.id)}" title="Скачать открытку (${esc(qt.label)})">PNG: ${esc(qt.label)}</button>`).join('') : ''}
               <button class="link-btn" type="button" data-action="player-lyrics">Закрыть</button>
             </div>
           </div>
           ${p.lyricsLoading ? '<p class="note">Загружаем текст…</p>' : ''}
           ${p.lyricsError ? `<p class="note error-text">${esc(p.lyricsError)}</p>` : ''}
-          ${p.lyricsText ? `<pre class="lyrics-text">${esc(p.lyricsText)}</pre>` : ''}
+          ${p.lyricsTranslationOpen && p.lyricsTranslationError ? `<p class="note error-text">${esc(p.lyricsTranslationError)}</p>` : ''}
+          ${p.lyricsText ? `<pre class="lyrics-text">${esc(p.lyricsTranslationOpen && p.lyricsTranslatedText ? p.lyricsTranslatedText : p.lyricsText)}</pre>` : ''}
         </section>` : ''}
         <p class="note" style="text-align:center;margin-top:12px">${cur.isPreview ? 'Превью 30 сек' : 'Полный трек'} • В очереди: ${p.queue.length}</p>
       </div>
@@ -1177,13 +1185,17 @@
       <div class="hud-layer">${pieces.join('')}</div>
       ${p.eqOpen ? equalizerPanel(p) : ''}
       ${p.lyricsOpen ? `<section class="lyrics-panel lyrics-hud">
-        <div class="row wrap" style="justify-content:space-between;align-items:center">
+        <div class="row wrap" style="justify-content:space-between;align-items:center;gap:8px">
           <strong>Текст песни</strong>
-          <button class="link-btn" type="button" data-action="player-lyrics">Закрыть</button>
+          <div class="row wrap" style="gap:6px;align-items:center">
+            ${p.lyricsText ? `<button class="btn small ${p.lyricsTranslationOpen ? 'primary' : ''}" type="button" data-action="player-lyrics-translate">${p.lyricsTranslating ? 'Перевод…' : (p.lyricsTranslationOpen ? 'Оригинал' : 'Перевести')}</button>` : ''}
+            <button class="link-btn" type="button" data-action="player-lyrics">Закрыть</button>
+          </div>
         </div>
         ${p.lyricsLoading ? '<p class="note">Загружаем текст…</p>' : ''}
         ${p.lyricsError ? `<p class="note error-text">${esc(p.lyricsError)}</p>` : ''}
-        ${p.lyricsText ? `<pre class="lyrics-text">${esc(p.lyricsText)}</pre>` : ''}
+        ${p.lyricsTranslationOpen && p.lyricsTranslationError ? `<p class="note error-text">${esc(p.lyricsTranslationError)}</p>` : ''}
+        ${p.lyricsText ? `<pre class="lyrics-text">${esc(p.lyricsTranslationOpen && p.lyricsTranslatedText ? p.lyricsTranslatedText : p.lyricsText)}</pre>` : ''}
       </section>` : ''}
     </div>`;
   }

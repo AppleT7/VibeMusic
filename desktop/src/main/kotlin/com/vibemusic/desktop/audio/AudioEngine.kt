@@ -45,6 +45,7 @@ class DesktopAudioEngine {
     @Volatile var muted: Boolean = false
         private set
     @Volatile private var crossfadeSeconds: Int = 0
+    @Volatile private var sleepFadeFactor: Float = 1f
     private var rate: Float = 1f
     private var audioOutputDeviceId: String = ""
 
@@ -167,11 +168,20 @@ class DesktopAudioEngine {
                 override fun timeChanged(mediaPlayer: MediaPlayer, newTime: Long) {
                     val pos = newTime.coerceAtLeast(0L)
                     val dur = _state.value.durationMs
-                    if (!muted && crossfadeSeconds > 0 && dur > 0L) {
-                        val eff = com.vibemusic.desktop.core.DesktopCrossfadeCurve.effectiveVolume(
-                            volume, pos, dur, crossfadeSeconds
-                        )
-                        runCatching { mediaPlayer.audio().setVolume(eff) }
+                    if (!muted) {
+                        val cfVol = if (crossfadeSeconds > 0 && dur > 0L) {
+                            com.vibemusic.desktop.core.DesktopCrossfadeCurve.effectiveVolume(
+                                volume, pos, dur, crossfadeSeconds
+                            )
+                        } else {
+                            volume
+                        }
+                        if (crossfadeSeconds > 0 || sleepFadeFactor < 0.999f) {
+                            val eff = com.vibemusic.desktop.core.DesktopSleepTimerPolicy.applyFadeToVolume(
+                                cfVol, sleepFadeFactor
+                            )
+                            runCatching { mediaPlayer.audio().setVolume(eff) }
+                        }
                     }
                     _state.update { it.copy(positionMs = pos) }
                 }
@@ -266,7 +276,8 @@ class DesktopAudioEngine {
         runCatching {
             appliedForUri = null
             p.media().play(mrl)
-            p.audio().setVolume(volume)
+            val eff = if (muted) 0 else com.vibemusic.desktop.core.DesktopSleepTimerPolicy.applyFadeToVolume(volume, sleepFadeFactor)
+            p.audio().setVolume(eff)
         }.onFailure { err ->
             _state.update { it.copy(error = "Ошибка запуска: ${err.message?.take(140)}", isPlaying = false) }
         }
@@ -315,8 +326,25 @@ class DesktopAudioEngine {
         } else {
             muted = true
         }
-        runCatching { player?.audio()?.setVolume(volume) }
+        val eff = if (muted) 0 else com.vibemusic.desktop.core.DesktopSleepTimerPolicy.applyFadeToVolume(volume, sleepFadeFactor)
+        runCatching { player?.audio()?.setVolume(eff) }
         _state.update { it.copy(volume = volume) }
+    }
+
+    fun setSleepFadeFactor(factor: Float) {
+        sleepFadeFactor = factor.coerceIn(0f, 1f)
+        if (!muted) {
+            val st = _state.value
+            val cfVol = if (crossfadeSeconds > 0 && st.durationMs > 0L) {
+                com.vibemusic.desktop.core.DesktopCrossfadeCurve.effectiveVolume(
+                    volume, st.positionMs, st.durationMs, crossfadeSeconds
+                )
+            } else {
+                volume
+            }
+            val eff = com.vibemusic.desktop.core.DesktopSleepTimerPolicy.applyFadeToVolume(cfVol, sleepFadeFactor)
+            runCatching { player?.audio()?.setVolume(eff) }
+        }
     }
 
     fun toggleMute(): Boolean {
@@ -338,7 +366,8 @@ class DesktopAudioEngine {
     fun setCrossfadeSeconds(seconds: Int) {
         crossfadeSeconds = seconds.coerceIn(0, 12)
         if (crossfadeSeconds == 0 && !muted) {
-            runCatching { player?.audio()?.setVolume(volume) }
+            val eff = com.vibemusic.desktop.core.DesktopSleepTimerPolicy.applyFadeToVolume(volume, sleepFadeFactor)
+            runCatching { player?.audio()?.setVolume(eff) }
         }
     }
 

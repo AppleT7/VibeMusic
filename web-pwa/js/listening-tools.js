@@ -8,6 +8,7 @@
     root.VM.createAmbientMixer = api.createAmbientMixer;
     root.VM.buildVibeWrapped = api.buildVibeWrapped;
     root.VM.splitArtists = api.splitArtists;
+    root.VM.normalizeArtistKey = api.normalizeArtistKey;
     root.VM.listeningTools = { wrappedHtml: api.wrappedHtml, ambientHtml: api.ambientHtml };
   }
 })(typeof window !== 'undefined' ? window : globalThis, function listeningToolsFactory() {
@@ -52,7 +53,7 @@
   ]);
 
   const ARTIST_ALIASES = {
-    'пятёрка': '5opka', 'пятерка': '5opka', '5орка': '5opka', 'pyatyorka': '5opka', 'pyaterka': '5opka', '5orka': '5opka',
+    'пятёрка': '5opka', 'пятерка': '5opka', '5орка': '5opka', 'pyatyorka': '5opka', 'pyaterka': '5opka', 'pyatorka': '5opka', 'piaterka': '5opka', '5orka': '5opka',
     'меллшер': 'mellsher', 'мелшер': 'mellsher',
     'моргенштерн': 'morgenshtern', 'morgenstern': 'morgenshtern',
     'кизару': 'kizaru', 'kizary': 'kizaru',
@@ -69,7 +70,7 @@
     if (!cleanedRaw) return [];
     if (SINGLE_BAND_WHITELIST.has(cleanedRaw.toLowerCase())) return [cleanedRaw];
     const tokens = cleanedRaw
-      .split(/\s*(?:,|;|\/|×|\+|&|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\band\b|\s+x\s+|\s+и\s+)\s*/i)
+      .split(/\s*(?:,|;|\/|×|\+|&|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\band\b|\s+[xх]\s+|\s+и\s+)\s*/i)
       .map(function (part) {
         return safeText(part).replace(/^[\s()[\],;&+/]+|[\s()[\],;&+/]+$/g, '');
       })
@@ -431,6 +432,7 @@
 
   return {
     splitArtists: splitArtists,
+    normalizeArtistKey: normalizeArtistKey,
     buildVibeWrapped: buildVibeWrapped,
     createListeningStats: createListeningStats,
     createAmbientMixer: createAmbientMixer,

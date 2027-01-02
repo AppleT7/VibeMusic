@@ -400,6 +400,38 @@ struct SearchView: View {
                         }
                     }
                 }
+                if !store.recentSearches.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            Text("Недавние:")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(store.theme.mutedColor)
+                            ForEach(store.recentSearches, id: \.self) { recent in
+                                Button {
+                                    store.searchQuery = recent
+                                    Task { await store.runSearch() }
+                                } label: {
+                                    Text(recent)
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundColor(store.theme.textColor)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(store.theme.surfaceColor)
+                                        .clipShape(Capsule())
+                                        .overlay(Capsule().stroke(store.theme.lineColor, lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            Button("Очистить") {
+                                store.clearRecentSearches()
+                            }
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(store.theme.mutedColor)
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
                 Text("YouTube Music, YouTube, SoundCloud и iTunes. Полные треки могут открываться на исходной площадке; скачивание доступно только по разрешению источника.")
                     .font(.system(size: 12))
                     .foregroundColor(store.theme.mutedColor)

@@ -498,7 +498,7 @@ struct PublishTrackSheet: View {
     private func handleAudioPick(_ result: Result<URL, Error>) {
         switch result {
         case .failure(let error):
-            errorText = "Не удалось выбрать файл: \(error.localizedDescription)"
+            errorText = vmFriendlyError(error, fallback: "Не удалось выбрать аудиофайл.")
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -520,7 +520,7 @@ struct PublishTrackSheet: View {
                 errorText = ""
                 Task { await loadDuration(url: url) }
             } catch {
-                errorText = "Не удалось прочитать файл: \(error.localizedDescription)"
+                errorText = vmFriendlyError(error, fallback: "Не удалось прочитать аудиофайл.")
             }
         }
     }

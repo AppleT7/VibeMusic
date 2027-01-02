@@ -7,6 +7,14 @@
     root.VM.createCollectionStore = api.createCollectionStore;
     // app.js calls this during startup; expose it in the browser as well as CommonJS.
     root.VM.migrateLegacyFavorites = api.migrateLegacyFavorites;
+    root.VM.collectionTools = {
+      parseM3u8Playlist: api.parseM3u8Playlist,
+      exportM3u8Playlist: api.exportM3u8Playlist,
+      parseTextOrCsvPlaylist: api.parseTextOrCsvPlaylist,
+      exportLibraryBackup: api.exportLibraryBackup,
+      parseAndValidateBackup: api.parseAndValidateBackup,
+      findDuplicateGroups: api.findDuplicateGroups,
+    };
   }
 })(typeof window !== 'undefined' ? window : globalThis, function collectionStoreFactory() {
   'use strict';
@@ -360,12 +368,482 @@
       return persist();
     }
 
+    function importBackup(rawJson) {
+      const parsed = parseAndValidateBackup(rawJson);
+      if (!parsed.ok) return parsed;
+      const incoming = parsed.data;
+      let addedFavorites = 0;
+      let addedPlaylists = 0;
+      let addedHistory = 0;
+
+      const favIds = new Set(data.favorites.map((t) => t.id));
+      for (const fav of incoming.favorites) {
+        if (data.favorites.length >= MAX_FAVORITES) break;
+        if (!favIds.has(fav.id)) {
+          data.favorites.push(fav);
+          favIds.add(fav.id);
+          addedFavorites += 1;
+        }
+      }
+
+      for (const pl of incoming.playlists) {
+        const existing = data.playlists.find((p) => p.id === pl.id);
+        if (existing) {
+          const existingIds = new Set(existing.tracks.map((t) => t.id));
+          for (const tr of pl.tracks) {
+            if (existing.tracks.length >= MAX_PLAYLIST_TRACKS) break;
+            if (!existingIds.has(tr.id)) {
+              const copy = Object.assign({}, tr, { syncId: tr.syncId || makeId(), position: existing.tracks.length * 1024 });
+              existing.tracks.push(copy);
+              existingIds.add(copy.id);
+            }
+          }
+          existing.updatedAt = Date.now();
+        } else if (data.playlists.length < MAX_PLAYLISTS) {
+          data.playlists.push({
+            id: isUuid(pl.id) ? pl.id.toLowerCase() : makeId(),
+            name: cleanText(pl.name, 60) || 'Импортированный плейлист',
+            createdAt: pl.createdAt || Date.now(),
+            updatedAt: Date.now(),
+            tracks: pl.tracks.slice(0, MAX_PLAYLIST_TRACKS).map((tr, idx) => Object.assign({}, tr, {
+              syncId: isUuid(tr.syncId) ? tr.syncId.toLowerCase() : makeId(),
+              position: idx * 1024,
+            })),
+          });
+          addedPlaylists += 1;
+        }
+      }
+
+      const histKeys = new Set(data.history.map((e) => e.eventId));
+      for (const ev of incoming.history) {
+        if (data.history.length >= MAX_HISTORY) break;
+        if (!histKeys.has(ev.eventId)) {
+          data.history.push(ev);
+          histKeys.add(ev.eventId);
+          addedHistory += 1;
+        }
+      }
+      data.history.sort((a, b) => (Number(b.playedAt) || 0) - (Number(a.playedAt) || 0));
+      data.history = data.history.slice(0, MAX_HISTORY);
+
+      persist();
+      return { ok: true, addedFavorites, addedPlaylists, addedHistory };
+    }
+
+    function deduplicateFavorites() {
+      const groups = findDuplicateGroups(data.favorites);
+      if (!groups.length) return { removedCount: 0, keptCount: data.favorites.length };
+      const toRemove = new Set();
+      const mutations = [];
+      for (const group of groups) {
+        const sorted = group.slice().sort((a, b) => scoreTrackRichness(b) - scoreTrackRichness(a));
+        for (let i = 1; i < sorted.length; i += 1) {
+          toRemove.add(sorted[i].id);
+          mutations.push({ entityType: 'favorite', operation: 'delete', track: sorted[i] });
+        }
+      }
+      data.favorites = data.favorites.filter((t) => !toRemove.has(t.id));
+      persist(mutations);
+      return { removedCount: toRemove.size, keptCount: data.favorites.length };
+    }
+
     return {
       getData, getFavorites, getPlaylists, getHistory, getLegacyFavoriteCount, isFavorite,
       toggleFavorite, createPlaylist, renamePlaylist, deletePlaylist, addToPlaylist, removeFromPlaylist,
       recordPlay, clearHistory, snapshotTrack, removeLocalTrackReferences, subscribeMutations,
-      applyRemoteFavorite, applyRemotePlaylist, applyRemotePlaylistItem, applyRemoteHistory
+      applyRemoteFavorite, applyRemotePlaylist, applyRemotePlaylistItem, applyRemoteHistory,
+      importBackup, deduplicateFavorites
     };
+  }
+
+  // ---------- Playlist M3U8 / CSV / Text Codecs, JSON Backup & Safe Duplicate Finder ----------
+  const MAX_BACKUP_BYTES = 2 * 1024 * 1024;
+  const BACKUP_SCHEMA = 'vibemusic-library-backup';
+  const DUP_ALIASES = {
+    'пятёрка': '5opka', 'пятерка': '5opka', '5орка': '5opka', 'pyatyorka': '5opka', 'pyaterka': '5opka', 'pyatorka': '5opka', 'piaterka': '5opka', '5orka': '5opka',
+    'меллшер': 'mellsher', 'мелшер': 'mellsher',
+    'моргенштерн': 'morgenshtern', 'morgenstern': 'morgenshtern',
+    'кизару': 'kizaru', 'kizary': 'kizaru',
+    'токсис': 'toxis', 'toxi$': 'toxis',
+    'макан': 'macan', 'баста': 'basta', 'скриптонит': 'skryptonite', 'лсп': 'lsp', 'фараон': 'pharaoh',
+    'мияги': 'miyagi', 'мийаги': 'miyagi',
+  };
+
+  function stripBom(text) {
+    return String(text == null ? '' : text).replace(/^\uFEFF/, '');
+  }
+
+  function splitArtistTitleDash(raw) {
+    const line = cleanText(raw, 400);
+    const sep = line.match(/\s[-–—]\s/);
+    if (sep && sep.index > 0) {
+      const artist = line.slice(0, sep.index).trim();
+      const title = line.slice(sep.index + sep[0].length).trim();
+      if (artist && title) return { artist, title };
+    }
+    return { artist: 'Неизвестный исполнитель', title: line || 'Без названия' };
+  }
+
+  function parseM3u8Playlist(rawText, fallbackName) {
+    const lines = stripBom(rawText).split(/\r?\n/);
+    let name = cleanText(fallbackName, 60) || 'Импортированный плейлист';
+    const tracks = [];
+    let pendingTitle = '';
+    let pendingArtist = '';
+    let pendingDurationMs = 0;
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      if (/^#PLAYLIST:/i.test(line)) {
+        const parsedName = cleanText(line.slice(10), 60);
+        if (parsedName) name = parsedName;
+        continue;
+      }
+      if (/^#EXTINF:/i.test(line)) {
+        const rest = line.slice(8);
+        const commaIdx = rest.indexOf(',');
+        const secRaw = commaIdx >= 0 ? rest.slice(0, commaIdx).trim() : rest.trim();
+        const secNum = parseFloat(secRaw);
+        pendingDurationMs = Number.isFinite(secNum) && secNum > 0 ? Math.round(secNum * 1000) : 0;
+        const label = commaIdx >= 0 ? rest.slice(commaIdx + 1).trim() : '';
+        if (label) {
+          const split = splitArtistTitleDash(label);
+          pendingArtist = split.artist;
+          pendingTitle = split.title;
+        }
+        continue;
+      }
+      if (line.startsWith('#')) continue;
+
+      const isHttp = /^https?:\/\/[^\s]+$/i.test(line);
+      const baseTitle = pendingTitle || cleanText(line.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), 200) || 'Без названия';
+      const baseArtist = pendingArtist || 'Неизвестный исполнитель';
+      tracks.push({
+        id: 'import:' + createUuid(),
+        title: baseTitle,
+        artist: baseArtist,
+        album: '',
+        artworkUrl: '',
+        streamUrl: isHttp ? line : '',
+        webpageUrl: isHttp ? line : '',
+        durationMs: pendingDurationMs,
+        source: 'Импорт M3U8',
+        isPreview: false,
+        provider: '',
+        providerTrackId: '',
+      });
+      pendingTitle = '';
+      pendingArtist = '';
+      pendingDurationMs = 0;
+      if (tracks.length >= MAX_PLAYLIST_TRACKS) break;
+    }
+    return { name, tracks };
+  }
+
+  function exportM3u8Playlist(playlist) {
+    const pl = playlist && typeof playlist === 'object' ? playlist : { name: 'VibeMusic', tracks: [] };
+    const name = cleanText(pl.name, 60) || 'VibeMusic';
+    const out = ['#EXTM3U', '#PLAYLIST:' + name];
+    const items = Array.isArray(pl.tracks) ? pl.tracks : [];
+    for (const tr of items) {
+      if (!tr) continue;
+      const targetUrl = safeUrl(tr.streamUrl, 4096) || safeUrl(tr.webpageUrl, 4096);
+      // Skip device-local or blob entries that cannot play outside this session.
+      if (!targetUrl || tr.localFileId || String(tr.id || '').startsWith('local-file:')) continue;
+      const sec = tr.durationMs > 0 ? Math.round(Number(tr.durationMs) / 1000) : -1;
+      const label = [cleanText(tr.artist, 200), cleanText(tr.title, 200)].filter(Boolean).join(' - ') || 'Track';
+      out.push(`#EXTINF:${sec},${label}`);
+      out.push(targetUrl);
+    }
+    return out.join('\n') + '\n';
+  }
+
+  function parseCsvRow(line) {
+    const cells = [];
+    let cur = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i += 1) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          cur += '"';
+          i += 1;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === ',' && !inQuotes) {
+        cells.push(cur.trim());
+        cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    cells.push(cur.trim());
+    return cells;
+  }
+
+  function parseTextOrCsvPlaylist(rawText, fallbackName) {
+    const cleaned = stripBom(rawText);
+    const lines = cleaned.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const name = cleanText(fallbackName, 60) || 'Импортированный плейлист';
+    if (!lines.length) return { name, tracks: [] };
+    if (/^#EXTM3U/i.test(lines[0])) return parseM3u8Playlist(cleaned, name);
+
+    const headerCells = parseCsvRow(lines[0]).map((c) => c.toLowerCase());
+    const titleIdx = headerCells.findIndex((c) => c === 'track name' || c === 'title' || c === 'song' || c === 'название');
+    const artistIdx = headerCells.findIndex((c) => c === 'artist name(s)' || c === 'artist' || c === 'artists' || c === 'исполнитель');
+    const albumIdx = headerCells.findIndex((c) => c === 'album name' || c === 'album' || c === 'альбом');
+    const durationIdx = headerCells.findIndex((c) => c === 'duration (ms)' || c === 'duration_ms');
+    const isCsv = titleIdx >= 0 && artistIdx >= 0;
+
+    const tracks = [];
+    const seen = new Set();
+    const startIdx = isCsv ? 1 : 0;
+
+    for (let i = startIdx; i < lines.length; i += 1) {
+      let title = '';
+      let artist = '';
+      let album = '';
+      let durationMs = 0;
+      if (isCsv) {
+        const row = parseCsvRow(lines[i]);
+        title = cleanText(row[titleIdx], 300);
+        artist = cleanText(row[artistIdx], 300).replace(/;/g, ', ');
+        album = albumIdx >= 0 ? cleanText(row[albumIdx], 300) : '';
+        durationMs = durationIdx >= 0 ? Math.max(0, Number(row[durationIdx]) || 0) : 0;
+      } else {
+        const stripped = lines[i].replace(/^\d+\s*[.)\-:]\s*/, '').trim();
+        if (!stripped || stripped.startsWith('#')) continue;
+        const split = splitArtistTitleDash(stripped);
+        artist = split.artist;
+        title = split.title;
+      }
+      if (!title) continue;
+      const dedupeKey = (artist + '|' + title).toLocaleLowerCase();
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      tracks.push({
+        id: 'import:' + createUuid(),
+        title,
+        artist: artist || 'Неизвестный исполнитель',
+        album,
+        artworkUrl: '',
+        streamUrl: '',
+        webpageUrl: '',
+        durationMs,
+        source: isCsv ? 'Импорт CSV' : 'Импорт текста',
+        isPreview: false,
+        provider: '',
+        providerTrackId: '',
+      });
+      if (tracks.length >= MAX_PLAYLIST_TRACKS) break;
+    }
+    return { name, tracks };
+  }
+
+  function sanitizeBackupTrack(track) {
+    const snap = snapshotTrack(track);
+    if (!snap) return null;
+    // Per LIBRARY_SYNC_CONTRACT.md: backups never include device-local file IDs or ephemeral blob URLs.
+    if (snap.localFileId || String(snap.id).startsWith('local-file:') || /^blob:/i.test(String(track.streamUrl || ''))) {
+      return null;
+    }
+    return Object.assign({}, snap, { localFileId: '' });
+  }
+
+  function exportLibraryBackup(data) {
+    const src = data && typeof data === 'object' ? data : {};
+    const favorites = (Array.isArray(src.favorites) ? src.favorites : [])
+      .map(sanitizeBackupTrack).filter(Boolean).slice(0, MAX_FAVORITES);
+    const playlists = (Array.isArray(src.playlists) ? src.playlists : []).slice(0, MAX_PLAYLISTS).map((pl) => ({
+      id: isUuid(pl && pl.id) ? String(pl.id).toLowerCase() : createUuid(),
+      name: cleanText(pl && pl.name, 60) || 'Мой плейлист',
+      createdAt: Math.max(0, Number(pl && pl.createdAt) || 0),
+      updatedAt: Math.max(0, Number(pl && pl.updatedAt) || 0),
+      tracks: (Array.isArray(pl && pl.tracks) ? pl.tracks : [])
+        .map((t, idx) => {
+          const clean = sanitizeBackupTrack(t);
+          if (!clean) return null;
+          clean.syncId = isUuid(t && t.syncId) ? String(t.syncId).toLowerCase() : createUuid();
+          clean.position = Number.isFinite(Number(t && t.position)) ? Math.max(0, Number(t.position)) : idx * 1024;
+          return clean;
+        }).filter(Boolean).slice(0, MAX_PLAYLIST_TRACKS),
+    }));
+    const history = (Array.isArray(src.history) ? src.history : []).map((ev) => {
+      const clean = sanitizeBackupTrack(ev);
+      if (!clean) return null;
+      return Object.assign(clean, {
+        eventId: isUuid(ev && ev.eventId) ? String(ev.eventId).toLowerCase() : createUuid(),
+        playedAt: Math.max(0, Number(ev && ev.playedAt) || 0),
+      });
+    }).filter(Boolean).slice(0, MAX_HISTORY);
+
+    return JSON.stringify({
+      schema: BACKUP_SCHEMA,
+      version: 1,
+      exportedAt: Date.now(),
+      favorites,
+      playlists,
+      history,
+    }, null, 2);
+  }
+
+  function parseAndValidateBackup(rawJson) {
+    const text = stripBom(rawJson);
+    if (!text || text.length > MAX_BACKUP_BYTES) {
+      return { ok: false, error: 'Файл резервной копии пустой или превышает 2 МБ.' };
+    }
+    let obj;
+    try {
+      obj = JSON.parse(text);
+    } catch (_) {
+      return { ok: false, error: 'Некорректный JSON-файл резервной копии.' };
+    }
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+      return { ok: false, error: 'Неверный формат резервной копии.' };
+    }
+    if (obj.schema && obj.schema !== BACKUP_SCHEMA) {
+      return { ok: false, error: 'Неподдерживаемый формат резервной копии.' };
+    }
+    if (obj.version !== undefined && Number(obj.version) !== 1) {
+      return { ok: false, error: 'Неподдерживаемая версия резервной копии.' };
+    }
+    const favorites = (Array.isArray(obj.favorites) ? obj.favorites : [])
+      .map(sanitizeBackupTrack).filter(Boolean).slice(0, MAX_FAVORITES);
+    const playlists = (Array.isArray(obj.playlists) ? obj.playlists : []).slice(0, MAX_PLAYLISTS).map((pl) => ({
+      id: isUuid(pl && pl.id) ? String(pl.id).toLowerCase() : createUuid(),
+      name: cleanText(pl && pl.name, 60) || 'Мой плейлист',
+      createdAt: Math.max(0, Number(pl && pl.createdAt) || 0),
+      updatedAt: Math.max(0, Number(pl && pl.updatedAt) || 0),
+      tracks: (Array.isArray(pl && pl.tracks) ? pl.tracks : [])
+        .map((t, idx) => {
+          const clean = sanitizeBackupTrack(t);
+          if (!clean) return null;
+          clean.syncId = isUuid(t && t.syncId) ? String(t.syncId).toLowerCase() : createUuid();
+          clean.position = Number.isFinite(Number(t && t.position)) ? Math.max(0, Number(t.position)) : idx * 1024;
+          return clean;
+        }).filter(Boolean).slice(0, MAX_PLAYLIST_TRACKS),
+    }));
+    const history = (Array.isArray(obj.history) ? obj.history : []).map((ev) => {
+      const clean = sanitizeBackupTrack(ev);
+      if (!clean) return null;
+      return Object.assign(clean, {
+        eventId: isUuid(ev && ev.eventId) ? String(ev.eventId).toLowerCase() : createUuid(),
+        playedAt: Math.max(0, Number(ev && ev.playedAt) || 0),
+      });
+    }).filter(Boolean).slice(0, MAX_HISTORY);
+
+    return { ok: true, data: { favorites, playlists, history } };
+  }
+
+  function normalizeDupTitle(raw) {
+    return cleanText(raw, 300)
+      .replace(/[\(\[]\s*(?:official(?:\s*(?:music\s*)?(?:video|audio|lyric(?:s)?|visualizer))?|lyrics?|audio|video|hd|4k|hq|explicit|clean|radio\s*edit|remaster(?:ed)?|hitmo\.net|feat\.?[^)\]]*|ft\.?[^)\]]*)[\)\]]/ig, ' ')
+      .replace(/\s+(?:feat\.?|ft\.?|featuring)\s+.*$/i, ' ')
+      .toLocaleLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim()
+      .replace(/\s+/g, ' ');
+  }
+
+  function normalizeDupArtist(raw) {
+    const base = cleanText(raw, 300)
+      .replace(/\s*-\s*topic$/i, '')
+      .replace(/\bvevo$/i, '')
+      .toLocaleLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim()
+      .replace(/\s+/g, ' ');
+    return DUP_ALIASES[base] || base;
+  }
+
+  function scoreTrackRichness(track) {
+    let score = 0;
+    if (track.provider && track.providerTrackId) score += 10;
+    if (track.artworkUrl) score += 4;
+    if (track.streamUrl && !track.isPreview) score += 4;
+    if (track.durationMs > 45000) score += 2;
+    if (track.album) score += 1;
+    return score;
+  }
+
+  function findDuplicateGroups(tracks, options) {
+    const opts = options || {};
+    const excludeCloudSynced = opts.excludeCloudSynced === true;
+    const toleranceMs = Number(opts.durationToleranceMs) > 0 ? Number(opts.durationToleranceMs) : 8000;
+    const items = [];
+    for (const tr of (Array.isArray(tracks) ? tracks : [])) {
+      if (!tr || !cleanText(tr.title, 300)) continue;
+      if (excludeCloudSynced && String(tr.source || '').toUpperCase() === 'SYNCED') continue;
+      items.push(tr);
+    }
+    if (items.length < 2) return [];
+
+    // Union-Find so a track matches both by canonical provider ID AND by normalized metadata key.
+    const parent = items.map((_, i) => i);
+    function find(x) {
+      while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; }
+      return x;
+    }
+    function union(a, b) {
+      const ra = find(a), rb = find(b);
+      if (ra !== rb) parent[rb] = ra;
+    }
+
+    const keyToFirst = new Map();
+    items.forEach((tr, idx) => {
+      const keys = [];
+      if (tr.provider && tr.providerTrackId) {
+        const prov = tr.provider === 'youtube_music' ? 'youtube' : tr.provider;
+        keys.push('prov:' + prov + ':' + tr.providerTrackId);
+      }
+      const normArtist = normalizeDupArtist(tr.artist);
+      const normTitle = normalizeDupTitle(tr.title);
+      if (normArtist && normTitle) {
+        keys.push('meta:' + normArtist + '|' + normTitle);
+      }
+      for (const k of keys) {
+        if (keyToFirst.has(k)) union(keyToFirst.get(k), idx);
+        else keyToFirst.set(k, idx);
+      }
+    });
+
+    const buckets = new Map();
+    items.forEach((tr, idx) => {
+      const root = find(idx);
+      let list = buckets.get(root);
+      if (!list) { list = []; buckets.set(root, list); }
+      list.push(tr);
+    });
+
+    const groups = [];
+    for (const list of buckets.values()) {
+      if (list.length < 2) continue;
+      const unknown = list.filter((t) => !(Number(t.durationMs) > 0));
+      const timed = list.filter((t) => Number(t.durationMs) > 0)
+        .sort((a, b) => Number(a.durationMs) - Number(b.durationMs));
+      if (!timed.length) {
+        if (unknown.length >= 2) groups.push(unknown);
+        continue;
+      }
+      const clusters = [];
+      let cur = [timed[0]];
+      for (let i = 1; i < timed.length; i += 1) {
+        if (Number(timed[i].durationMs) - Number(timed[i - 1].durationMs) <= toleranceMs) {
+          cur.push(timed[i]);
+        } else {
+          clusters.push(cur);
+          cur = [timed[i]];
+        }
+      }
+      clusters.push(cur);
+      if (unknown.length) clusters[0] = clusters[0].concat(unknown);
+      for (const c of clusters) {
+        if (c.length >= 2) groups.push(c);
+      }
+    }
+    return groups;
   }
 
   function migrateLegacyFavorites(store, persist, clearLegacy) {
@@ -376,5 +854,9 @@
     try { if (typeof clearLegacy === 'function') clearLegacy(); return true; }
     catch (_) { return false; }
   }
-  return { createCollectionStore, snapshotTrack, migrateLegacyFavorites };
+  return {
+    createCollectionStore, snapshotTrack, migrateLegacyFavorites,
+    parseM3u8Playlist, exportM3u8Playlist, parseTextOrCsvPlaylist,
+    exportLibraryBackup, parseAndValidateBackup, findDuplicateGroups,
+  };
 });

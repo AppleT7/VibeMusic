@@ -38,9 +38,49 @@
     value = value.replace(/\s+(?:official\s+(?:music\s+)?(?:video|audio|lyrics?)|lyrics?|visualizer|audio|video|hd|4k|hq|explicit|clean)\s*$/i, ' ');
     return value.toLocaleLowerCase().replace(NON_WORD, ' ').trim().replace(/\s+/g, ' ');
   }
+  const SINGLE_BAND_WHITELIST = new Set([
+    'король и шут', 'simon & garfunkel', 'florence + the machine',
+    'above & beyond', 'chase & status', 'hall & oates',
+    'earth, wind & fire', 'kool & the gang', 'brooks & dunn',
+    'angus & julia stone', 'mumford & sons', 'of monsters and men',
+    'каспийский груз', 'время и стекло', 'пошлая молли', 'мария и медведи',
+  ]);
+  const ARTIST_ALIASES = {
+    'пятёрка': '5opka', 'пятерка': '5opka', '5орка': '5opka', 'pyatyorka': '5opka', 'pyaterka': '5opka', 'pyatorka': '5opka', 'piaterka': '5opka', '5orka': '5opka',
+    'меллшер': 'mellsher', 'мелшер': 'mellsher',
+    'моргенштерн': 'morgenshtern', 'morgenstern': 'morgenshtern',
+    'кизару': 'kizaru', 'kizary': 'kizaru',
+    'токсис': 'toxis', 'toxi$': 'toxis',
+    'макан': 'macan', 'баста': 'basta', 'скриптонит': 'skryptonite', 'лсп': 'lsp', 'фараон': 'pharaoh',
+    'мияги': 'miyagi', 'мийаги': 'miyagi',
+  };
+  function splitArtistNames(raw) {
+    const cleanedRaw = clean(raw).replace(/\s*-\s*topic$/i, '').replace(/\bvevo$/i, '').trim();
+    if (!cleanedRaw) return [];
+    if (SINGLE_BAND_WHITELIST.has(cleanedRaw.toLocaleLowerCase())) return [cleanedRaw];
+    const parts = cleanedRaw
+      .split(/\s*(?:,|;|\/|×|\+|&|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\bwith\b|\band\b|\s+[xх]\s+|\s+и\s+)\s*/i)
+      .map(function (part) { return clean(part).replace(/^[\s()[\],;&+/]+|[\s()[\],;&+/]+$/g, ''); })
+      .filter(function (part) {
+        if (!part) return false;
+        const low = part.toLocaleLowerCase();
+        return low !== 'unknown' && low !== 'unknown artist' && !low.includes('неизвестный') && !['topic', 'vevo', 'official'].includes(low);
+      });
+    const seen = new Set();
+    const out = [];
+    parts.forEach(function (part) {
+      const k = part.toLocaleLowerCase();
+      if (!seen.has(k)) { seen.add(k); out.push(part); }
+    });
+    return out;
+  }
+  function artistKey(name) {
+    const cleaned = clean(name).replace(/\s*-\s*topic$/i, '').replace(/\bvevo$/i, '').trim().toLocaleLowerCase();
+    return ARTIST_ALIASES[cleaned] || cleaned;
+  }
   function normalizeArtistTokens(raw) {
-    return clean(raw).toLocaleLowerCase().split(/[,&/]|(?:\b(?:feat\.?|ft\.?|featuring|x|with)\b)/i)
-      .map(function (part) { return part.replace(NON_WORD, ' ').trim(); })
+    return splitArtistNames(raw)
+      .map(function (part) { return artistKey(part).replace(NON_WORD, ' ').trim(); })
       .filter(function (part) { return part.length >= 2 && !['topic', 'vevo', 'official'].includes(part); });
   }
   function canonicalKey(artist, title) {
@@ -211,21 +251,38 @@
     const mixes = [];
     if (!library.length && !history.length && !favorites.length && !downloads.length) return mixes;
 
-    const artistCounts = new Map();
-    history.forEach(function (entry) {
-      const artist = clean(entry.artist).split(/[,&/]/)[0].trim();
-      if (artist) artistCounts.set(artist, (artistCounts.get(artist) || 0) + 1);
-    });
+    const artistBuckets = new Map();
+    function countArtists(rawArtist, weight) {
+      splitArtistNames(rawArtist).forEach(function (name) {
+        const key = artistKey(name);
+        if (!key) return;
+        let bucket = artistBuckets.get(key);
+        if (!bucket) {
+          bucket = { key: key, label: name, score: 0 };
+          artistBuckets.set(key, bucket);
+        }
+        bucket.score += weight;
+      });
+    }
+    history.forEach(function (entry) { countArtists(entry && entry.artist, 2); });
     library.forEach(function (track) {
-      const artist = clean(track.artist).split(/[,&/]/)[0].trim();
-      if (artist && !artistCounts.has(artist)) artistCounts.set(artist, 1);
+      splitArtistNames(track && track.artist).forEach(function (name) {
+        const key = artistKey(name);
+        if (key && !artistBuckets.has(key)) {
+          artistBuckets.set(key, { key: key, label: name, score: 1 });
+        }
+      });
     });
-    const topArtists = Array.from(artistCounts.entries()).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 3).map(function (entry) { return entry[0]; });
-    if (topArtists.length) {
+    const topBuckets = Array.from(artistBuckets.values())
+      .sort(function (a, b) { return b.score - a.score; })
+      .slice(0, 3);
+    const topArtistKeySet = new Set(topBuckets.map(function (b) { return b.key; }));
+    if (topBuckets.length) {
       const tracks = shuffle(library.filter(function (track) {
-        return topArtists.some(function (artist) { return clean(track.artist).toLocaleLowerCase().includes(artist.toLocaleLowerCase()); });
+        const trackKeys = splitArtistNames(track && track.artist).map(artistKey);
+        return trackKeys.some(function (k) { return topArtistKeySet.has(k); });
       }), random).slice(0, 25);
-      if (tracks.length) mixes.push({ id: 'mix_artist', title: 'Микс дня #1', subtitle: topArtists.slice(0, 2).join(' • '), accent: '#1ed760', tracks: tracks });
+      if (tracks.length) mixes.push({ id: 'mix_artist', title: 'Микс дня #1', subtitle: topBuckets.slice(0, 2).map(function (b) { return b.label; }).join(' • '), accent: '#1ed760', tracks: tracks });
     }
 
     const dayParts = hour >= 5 && hour <= 11

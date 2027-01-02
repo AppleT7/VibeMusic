@@ -54,9 +54,10 @@ object DesktopQueuePersistence {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     fun save(file: File, snapshot: DesktopQueueSnapshot): Boolean {
+        val cappedTracks = snapshot.tracks.take(MAX_TRACKS)
         val bounded = snapshot.copy(
-            tracks = snapshot.tracks.take(MAX_TRACKS),
-            queueIndex = if (snapshot.tracks.isEmpty()) -1 else snapshot.queueIndex.coerceIn(0, (snapshot.tracks.take(MAX_TRACKS).size - 1).coerceAtLeast(0))
+            tracks = cappedTracks,
+            queueIndex = if (cappedTracks.isEmpty()) -1 else snapshot.queueIndex.coerceIn(0, cappedTracks.lastIndex)
         )
         return runCatching {
             file.parentFile?.mkdirs()
@@ -74,12 +75,25 @@ object DesktopQueuePersistence {
         if (!file.isFile) return null
         return runCatching {
             val parsed = json.decodeFromString(DesktopQueueSnapshot.serializer(), file.readText())
-            val valid = parsed.tracks.filter { tr ->
+            val validIndexed = parsed.tracks.withIndex().filter { (_, tr) ->
                 tr.title.isNotBlank() && (tr.localPath.isNullOrBlank() || File(tr.localPath).isFile)
             }.take(MAX_TRACKS)
-            if (valid.isEmpty()) return null
-            val safeIdx = parsed.queueIndex.coerceIn(0, valid.lastIndex)
-            parsed.copy(tracks = valid, queueIndex = safeIdx)
+            if (validIndexed.isEmpty()) return null
+            val targetOrigIdx = parsed.queueIndex
+            val remappedIdx = if (targetOrigIdx < 0) {
+                0
+            } else {
+                val exact = validIndexed.indexOfFirst { it.index == targetOrigIdx }
+                if (exact >= 0) exact
+                else {
+                    val nextAfter = validIndexed.indexOfFirst { it.index > targetOrigIdx }
+                    if (nextAfter >= 0) nextAfter else validIndexed.lastIndex
+                }
+            }
+            parsed.copy(
+                tracks = validIndexed.map { it.value },
+                queueIndex = remappedIdx.coerceIn(0, validIndexed.lastIndex)
+            )
         }.getOrNull()
     }
 }

@@ -93,6 +93,57 @@ class YtDlpService {
             return null
         }
 
+        private val VALID_YT_ID = Regex("^[A-Za-z0-9_-]{11}$")
+        private val searchJson = Json { ignoreUnknownKeys = true; isLenient = true }
+
+        /**
+         * Pure parser for yt-dlp `--flat-playlist --dump-single-json` output.
+         * Tolerates warning lines before JSON, UTF-8 Cyrillic metadata, malformed entries,
+         * non-11-char video IDs, and missing `entries`.
+         */
+        fun parseSearchJson(rawOutput: String, limit: Int = 25): List<OnlineTrack> {
+            val start = rawOutput.indexOf('{')
+            val end = rawOutput.lastIndexOf('}')
+            val spanCandidate = if (start >= 0 && end > start) rawOutput.substring(start, end + 1) else ""
+            val root = runCatching {
+                if (spanCandidate.isNotBlank()) searchJson.parseToJsonElement(spanCandidate).jsonObject else null
+            }.getOrNull() ?: rawOutput.lineSequence()
+                .map { it.trim() }
+                .filter { it.startsWith("{") && it.endsWith("}") }
+                .mapNotNull { line -> runCatching { searchJson.parseToJsonElement(line).jsonObject }.getOrNull() }
+                .firstOrNull { it.containsKey("entries") }
+                ?: return emptyList()
+            val entries = runCatching { root["entries"]?.jsonArray }.getOrNull() ?: return emptyList()
+            return entries.mapNotNull { el ->
+                val o = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
+                val id = o["id"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                val title = o["title"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                val artist = o["channel"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                    ?: o["uploader"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                    ?: "YouTube"
+                val durationSec = o["duration"]?.jsonPrimitive?.longOrNull?.coerceAtLeast(0L) ?: 0L
+                val url = o["webpage_url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                    ?: o["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                    ?: (if (id.isNotBlank()) "https://www.youtube.com/watch?v=$id" else "")
+                if (title.isBlank() || url.isBlank()) return@mapNotNull null
+                val thumb = runCatching {
+                    o["thumbnails"]?.jsonArray?.lastOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull
+                }.getOrNull() ?: (if (VALID_YT_ID.matches(id)) "https://i.ytimg.com/vi/$id/hqdefault.jpg" else null)
+                val stableVideoId = id.takeIf { VALID_YT_ID.matches(it) }
+                OnlineTrack(
+                    id = "yt:${id.ifBlank { url.hashCode().toString() }}",
+                    title = title,
+                    artist = artist.trim(),
+                    artworkUrl = thumb,
+                    durationMs = durationSec * 1000L,
+                    source = "YouTube",
+                    webpageUrl = url,
+                    provider = stableVideoId?.let { "youtube" },
+                    providerTrackId = stableVideoId
+                )
+            }.take(limit.coerceIn(1, 50))
+        }
+
         fun isAuthOrCookieError(raw: String): Boolean {
             val low = raw.lowercase()
             return listOf(
@@ -201,37 +252,7 @@ class YtDlpService {
                 "--socket-timeout", "15"
             )
             val out = runInterruptible { run(args, 60) }
-            val jsonLine = out.lineSequence().firstOrNull { it.trimStart().startsWith("{") } ?: out.trim()
-            val root = json.parseToJsonElement(jsonLine).jsonObject
-            val entries = root["entries"]?.jsonArray ?: return@runCatching emptyList()
-            entries.mapNotNull { el ->
-                val o = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
-                val id = o["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val title = o["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val artist = o["channel"]?.jsonPrimitive?.contentOrNull
-                    ?: o["uploader"]?.jsonPrimitive?.contentOrNull
-                    ?: "YouTube"
-                val durationSec = o["duration"]?.jsonPrimitive?.longOrNull ?: 0L
-                val url = o["webpage_url"]?.jsonPrimitive?.contentOrNull
-                    ?: o["url"]?.jsonPrimitive?.contentOrNull
-                    ?: (if (id.isNotBlank()) "https://www.youtube.com/watch?v=$id" else "")
-                if (title.isBlank() || url.isBlank()) return@mapNotNull null
-                val thumb = o["thumbnails"]?.jsonArray?.lastOrNull()?.jsonObject?.get("url")
-                    ?.jsonPrimitive?.contentOrNull
-                    ?: (if (id.isNotBlank()) "https://i.ytimg.com/vi/$id/hqdefault.jpg" else null)
-                val stableVideoId = id.takeIf { it.matches(Regex("^[A-Za-z0-9_-]{11}$")) }
-                OnlineTrack(
-                    id = "yt:${id.ifBlank { url.hashCode().toString() }}",
-                    title = title,
-                    artist = artist,
-                    artworkUrl = thumb,
-                    durationMs = durationSec * 1000L,
-                    source = "YouTube",
-                    webpageUrl = url,
-                    provider = stableVideoId?.let { "youtube" },
-                    providerTrackId = stableVideoId
-                )
-            }
+            parseSearchJson(out, limit)
         }
     }
 

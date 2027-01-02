@@ -47,10 +47,15 @@
       </div>`;
     };
 
+    const dupGroups = (VM.collectionTools && typeof VM.collectionTools.findDuplicateGroups === 'function')
+      ? VM.collectionTools.findDuplicateGroups(favorites)
+      : [];
+    const dupCount = dupGroups.reduce((sum, g) => sum + Math.max(0, g.length - 1), 0);
     const batchPlaylistBar = favorites.length
       ? `<div class="row wrap between" style="gap:8px">
           <div class="row wrap" style="gap:8px">
             <button class="btn small" type="button" data-action="collection-select-all">${allFavSelected ? 'Снять все' : 'Выбрать все'}</button>
+            ${dupCount ? `<button class="btn small" type="button" data-action="collection-dedup-favorites">Удалить дубликаты (${dupCount})</button>` : ''}
             ${selectedIds.size ? `<span class="note">Выбрано: ${selectedIds.size}</span>` : ''}
           </div>
           ${selectedIds.size && playlists.length ? `<div class="row wrap" style="gap:6px">
@@ -66,10 +71,12 @@
       ? `${batchPlaylistBar}<div class="track-list">${favorites.map((track, i) => trackRowLocal(track, 'favorites', i, '')).join('')}</div>`
       : `<div class="empty"><div class="big">♡</div><div>Все лайкнутые треки автоматически попадают в «♥ Любимые» и синхронизируются между устройствами.</div><button class="btn small" type="button" data-action="nav" data-route="charts">Открыть чарты</button></div>`;
 
-    const playlistsContent = `<form class="row" data-form="collection-create">
+    const playlistsContent = `<form class="row wrap" data-form="collection-create" style="gap:8px">
         <input class="input grow" name="name" type="text" maxlength="60" placeholder="Название нового плейлиста" aria-label="Название плейлиста" required>
         <button class="btn primary small" type="submit">${icon('plus')} Создать</button>
+        <button class="btn small" type="button" data-action="collection-import-playlist">↑ Импорт M3U8 / CSV</button>
       </form>
+      <input id="playlist-import-picker" type="file" accept=".m3u,.m3u8,.csv,.txt,text/plain,audio/x-mpegurl" hidden>
       <section class="card collection-playlist">
         <div class="row between">
           <div class="grow">
@@ -93,6 +100,7 @@
         <div class="row wrap" style="margin-top:8px">
           <button class="btn small primary" type="button" data-action="collection-add-current" data-playlist-id="${esc(playlist.id)}">${icon('plus')} Добавить текущий трек</button>
           <button class="btn small" type="button" data-action="collection-play" data-source="playlist" data-playlist-id="${esc(playlist.id)}" data-index="0" ${playlist.tracks.length ? '' : 'disabled'}>${icon('play')} Слушать</button>
+          <button class="btn small" type="button" data-action="collection-export-m3u8" data-playlist-id="${esc(playlist.id)}" ${playlist.tracks.length ? '' : 'disabled'}>↓ M3U8</button>
         </div>
         ${playlist.tracks.length ? `<div class="track-list" style="margin-top:10px">${playlist.tracks.map((track, i) => trackRowLocal(track, 'playlist', i, playlist.id)).join('')}</div>` : '<p class="note" style="margin-top:10px">Включите песню и нажмите «Добавить текущий трек».</p>'}
       </section>`).join('') : '<div class="empty"><div class="big">♫</div><div>Создайте первый плейлист. Треки можно добавлять прямо из плеера.</div></div>'}`;
@@ -103,13 +111,19 @@
       : `<div class="empty"><div class="big">◷</div><div>История появится после начала воспроизведения.</div></div>`;
 
     const localFiles = Array.isArray(VM.state.localAudioFiles) ? VM.state.localAudioFiles : [];
+    const storageSummary = (VM.localMedia && typeof VM.localMedia.getStorageSummary === 'function')
+      ? VM.localMedia.getStorageSummary(localFiles)
+      : { count: localFiles.length, totalBytes: 0, formatted: '0 Б' };
     const localFilesContent = `<div class="stack">
-        <div class="row wrap between">
+        <div class="row wrap between" style="gap:8px">
           <div class="grow">
             <h3>Файлы на устройстве</h3>
-            <p class="note">${localFiles.length} аудиофайлов сохранено офлайн в этом браузере</p>
+            <p class="note">${localFiles.length} аудиофайлов • ${esc(storageSummary.formatted)} сохранено офлайн</p>
           </div>
-          <button class="btn primary small" type="button" data-action="local-audio-import">${icon('plus')} Добавить файлы</button>
+          <div class="row wrap" style="gap:6px">
+            <button class="btn primary small" type="button" data-action="local-audio-import">${icon('plus')} Добавить файлы</button>
+            ${localFiles.length ? `<button class="btn small" type="button" data-action="local-audio-remove-all">Удалить все</button>` : ''}
+          </div>
         </div>
         <input id="local-audio-picker" type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.aif,.aiff,.webm" multiple hidden>
         ${VM.state.localAudioLoading ? '<div class="spinner"></div>' : ''}
@@ -135,12 +149,17 @@
         <div><h1>Моя музыка</h1><p class="note" style="margin-top:4px">Сохранено на этом устройстве</p></div>
         <button class="icon-btn" type="button" data-action="nav" data-route="more" aria-label="Назад">${icon('arrowleft')}</button>
       </div>
-      <div class="row wrap between">
+      <div class="row wrap between" style="gap:8px">
         <p class="note">${VM.isLoggedIn() ? 'Облачная синхронизация запускается вручную.' : 'Войдите, чтобы подготовить синхронизацию между устройствами.'}</p>
-        <button class="btn small" type="button" data-action="collection-sync" ${VM.state.collectionSyncBusy ? 'disabled' : ''}>
-          ${icon('refresh-cw')} ${VM.state.collectionSyncBusy ? 'Синхронизация…' : (VM.isLoggedIn() ? 'Синхронизировать' : 'Войти')}
-        </button>
+        <div class="row wrap" style="gap:6px">
+          <button class="btn small" type="button" data-action="collection-backup-export">↓ Копия JSON</button>
+          <button class="btn small" type="button" data-action="collection-backup-import">↑ Восстановить</button>
+          <button class="btn small" type="button" data-action="collection-sync" ${VM.state.collectionSyncBusy ? 'disabled' : ''}>
+            ${icon('refresh-cw')} ${VM.state.collectionSyncBusy ? 'Синхронизация…' : (VM.isLoggedIn() ? 'Синхронизировать' : 'Войти')}
+          </button>
+        </div>
       </div>
+      <input id="collection-backup-picker" type="file" accept=".json,application/json" hidden>
       <div class="collection-tabs">
         ${tabButton('favorites', 'Избранное', favorites.length + legacyCount)}
         ${tabButton('playlists', 'Плейлисты', playlists.length)}

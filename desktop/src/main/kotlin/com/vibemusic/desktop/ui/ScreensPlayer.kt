@@ -501,11 +501,26 @@ fun PlayerScreen(c: AppController, pal: VibePalette) {
                             SectionTitle(if (c.lyricsSyncedLines.isNotEmpty()) "Синхронизированный текст" else "Текст песни", pal)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 val canExportCard = c.lyricsSyncedLines.isNotEmpty() || c.lyricsText.isNotBlank()
+                                ActionButton(
+                                    when {
+                                        c.lyricsTranslating -> "Перевод…"
+                                        c.lyricsShowTranslation -> "Оригинал"
+                                        else -> "Перевести"
+                                    },
+                                    pal,
+                                    primary = c.lyricsShowTranslation,
+                                    enabled = canExportCard && !c.lyricsTranslating
+                                ) {
+                                    c.toggleLyricsTranslation()
+                                }
                                 ActionButton("Открытка", pal, enabled = canExportCard) {
                                     showQuoteCardDialog = true
                                 }
                                 ActionButton("Закрыть", pal) { c.showLyrics = false }
                             }
+                        }
+                        if (c.lyricsShowTranslation && c.lyricsTranslationError.isNotBlank()) {
+                            Text(c.lyricsTranslationError, color = Color(0xFFF87171), fontSize = 12.sp)
                         }
                         when {
                             c.lyricsLoading -> Text("Загружаем текст…", color = pal.textColor.copy(alpha = 0.65f), fontSize = 13.sp)
@@ -514,8 +529,13 @@ fun PlayerScreen(c: AppController, pal: VibePalette) {
                                 val activeIndex = c.lyricsSyncedLines.indexOfLast { state.positionMs >= it.timeMs }
                                 c.lyricsSyncedLines.forEachIndexed { idx, line ->
                                     val isActive = idx == activeIndex
+                                    val displayLine = if (c.lyricsShowTranslation) {
+                                        c.lyricsTranslatedLines.getOrNull(idx)?.takeIf { it.isNotBlank() } ?: line.text
+                                    } else {
+                                        line.text
+                                    }
                                     Text(
-                                        text = line.text,
+                                        text = displayLine,
                                         color = if (isActive) pal.accentColor else pal.textColor.copy(alpha = if (idx < activeIndex) 0.42f else 0.72f),
                                         fontSize = if (isActive) 18.sp else 14.sp,
                                         fontWeight = if (isActive) FontWeight.Black else FontWeight.Medium,
@@ -528,7 +548,14 @@ fun PlayerScreen(c: AppController, pal: VibePalette) {
                                     )
                                 }
                             }
-                            c.lyricsText.isNotBlank() -> Text(c.lyricsText, color = pal.textColor.copy(alpha = 0.9f), fontSize = 14.sp, lineHeight = 22.sp)
+                            c.lyricsText.isNotBlank() -> {
+                                val plainDisplay = if (c.lyricsShowTranslation && c.lyricsTranslatedLines.isNotEmpty()) {
+                                    c.lyricsTranslatedLines.joinToString("\n")
+                                } else {
+                                    c.lyricsText
+                                }
+                                Text(plainDisplay, color = pal.textColor.copy(alpha = 0.9f), fontSize = 14.sp, lineHeight = 22.sp)
+                            }
                             else -> Text("Текст не найден.", color = pal.textColor.copy(alpha = 0.6f), fontSize = 13.sp)
                         }
                     }

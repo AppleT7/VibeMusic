@@ -27,7 +27,7 @@ enum ITunesAPI {
         req.cachePolicy = .reloadIgnoringLocalCacheData
         let (data, response) = try await URLSession.shared.data(for: req)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200...299).contains(status) else { throw vmError("Каталог недоступен (HTTP \(status))") }
+        guard (200...299).contains(status) else { throw vmError("Каталог временно недоступен. Попробуйте позже.") }
         return try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
     }
 

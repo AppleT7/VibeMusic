@@ -333,6 +333,12 @@
     const box = document.getElementById('search-results');
     if (box) box.innerHTML = VM.views.searchResults();
   }
+  function updateRecentSearchDom() {
+    const box = document.getElementById('recent-search-chips');
+    if (box && VM.views && typeof VM.views.recentSearchChips === 'function') {
+      box.innerHTML = VM.views.recentSearchChips();
+    }
+  }
   const RECENT_SEARCH_KEY = 'vm_recent_searches_v1';
   function loadRecentSearches() {
     try {
@@ -346,6 +352,7 @@
     const prev = Array.isArray(state.recentSearches) ? state.recentSearches : [];
     state.recentSearches = [clean].concat(prev.filter((item) => item.toLowerCase() !== clean.toLowerCase())).slice(0, 8);
     try { localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(state.recentSearches)); } catch (_) {}
+    updateRecentSearchDom();
   }
   state.recentSearches = loadRecentSearches();
 
@@ -570,12 +577,18 @@
     }
   }
 
+  function clearSleepTimerHandles() {
+    if (state.sleepTimeout) { clearTimeout(state.sleepTimeout); state.sleepTimeout = null; }
+    if (state.sleepFadeInterval) { clearInterval(state.sleepFadeInterval); state.sleepFadeInterval = null; }
+    if (typeof VM.setSleepFadeFactor === 'function') VM.setSleepFadeFactor(1);
+  }
+
   function cycleSleepTimer() {
     // Tap cycle: off → 15 → 30 → 60 → stop at end of current track → off.
     const seq = [0, 15, 30, 60, -1];
     const idx = seq.indexOf(state.sleepMinutes);
     const next = seq[(idx + 1) % seq.length];
-    if (state.sleepTimeout) { clearTimeout(state.sleepTimeout); state.sleepTimeout = null; }
+    clearSleepTimerHandles();
     state.sleepMinutes = next;
     if (next === -1) {
       VM.toast('Воспроизведение остановится в конце текущего трека');
@@ -583,22 +596,26 @@
       const fadeMs = 8000;
       const totalMs = next * 60000;
       state.sleepTimeout = setTimeout(() => {
+        state.sleepTimeout = null;
+        if (state.sleepMinutes !== next) {
+          clearSleepTimerHandles();
+          return;
+        }
         const a = VM.getAudio();
-        const savedVol = VM.player.volume;
         const steps = 16;
         let step = 0;
-        const fadeTimer = setInterval(() => {
+        state.sleepFadeInterval = setInterval(() => {
           step += 1;
           if (state.sleepMinutes !== next) {
-            clearInterval(fadeTimer);
-            try { if (!VM.player.muted) a.volume = savedVol; } catch (_) {}
+            clearSleepTimerHandles();
             return;
           }
-          try { if (!VM.player.muted) a.volume = VM.clamp(savedVol * ((steps - step) / steps), 0, 1); } catch (_) {}
+          const factor = VM.clamp((steps - step) / steps, 0, 1);
+          if (typeof VM.setSleepFadeFactor === 'function') VM.setSleepFadeFactor(factor);
           if (step >= steps) {
-            clearInterval(fadeTimer);
-            try { a.pause(); if (!VM.player.muted) a.volume = savedVol; } catch (_) {}
-            state.sleepMinutes = 0; state.sleepTimeout = null;
+            clearSleepTimerHandles();
+            try { a.pause(); } catch (_) {}
+            state.sleepMinutes = 0;
             VM.toast('Таймер сна: воспроизведение плавно остановлено');
             render();
           }
@@ -1185,14 +1202,18 @@
       case 'search-history-clear': {
         state.recentSearches = [];
         try { localStorage.removeItem(RECENT_SEARCH_KEY); } catch (_) {}
+        updateRecentSearchDom();
         render();
         break;
       }
       case 'player-quote-card': {
-        const ok = VM.exportLyricsQuoteCard(VM.player.current, VM.player.lyricsText, t.dataset.theme || 'vibe_dark');
+        const ok = VM.exportLyricsQuoteCard(VM.player.current, VM.player.lyricsText, el.dataset.theme || 'vibe_dark');
         VM.toast(ok ? 'Открытка с цитатой сохранена (PNG)' : 'Сначала загрузите текст песни', !ok);
         break;
       }
+      case 'player-lyrics-translate':
+        await VM.toggleLyricsTranslation();
+        break;
       case 'player-speed': VM.cycleSpeed(); break;
       case 'player-crossfade': VM.cycleCrossfade(); break;
       case 'player-timer': cycleSleepTimer(); break;
@@ -1243,6 +1264,61 @@
         state.localAudioFiles = state.localAudioFiles.filter((item) => item.localFileId !== id);
         render();
         VM.toast('Локальный файл удалён');
+        break;
+      }
+      case 'local-audio-remove-all': {
+        if (!state.localAudioFiles.length) break;
+        if (typeof window.confirm === 'function' && !window.confirm(`Удалить все офлайн-файлы (${state.localAudioFiles.length}) с этого устройства?`)) break;
+        state.localAudioFiles.forEach((track) => {
+          VM.removeLocalTrackFromPlayer(track.id);
+          VM.collection.removeLocalTrackReferences(track.id, track.localFileId);
+        });
+        await VM.localMedia.removeAll();
+        state.localAudioFiles = [];
+        render();
+        VM.toast('Все офлайн-файлы удалены');
+        break;
+      }
+      case 'collection-backup-export': {
+        if (!VM.collectionTools || typeof VM.collectionTools.exportLibraryBackup !== 'function') break;
+        const payload = VM.collectionTools.exportLibraryBackup(VM.collection.getData());
+        const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
+        if (typeof VM.triggerBrowserDownload === 'function') {
+          VM.triggerBrowserDownload(blob, 'vibemusic-backup.json');
+          VM.toast('Резервная копия библиотеки сохранена');
+        }
+        break;
+      }
+      case 'collection-backup-import': {
+        const input = document.getElementById('collection-backup-picker');
+        if (input) input.click();
+        break;
+      }
+      case 'collection-dedup-favorites': {
+        const res = VM.collection.deduplicateFavorites();
+        if (!res.removedCount) {
+          VM.toast('Дубликаты не найдены');
+        } else {
+          VM.toast('Удалено дубликатов из избранного: ' + res.removedCount);
+          render();
+        }
+        break;
+      }
+      case 'collection-import-playlist': {
+        const input = document.getElementById('playlist-import-picker');
+        if (input) input.click();
+        break;
+      }
+      case 'collection-export-m3u8': {
+        const pl = VM.collection.getPlaylists().find((item) => item.id === el.dataset.playlistId);
+        if (!pl || !VM.collectionTools) break;
+        const content = VM.collectionTools.exportM3u8Playlist(pl);
+        const blob = new Blob([content], { type: 'audio/x-mpegurl;charset=utf-8' });
+        const safeName = (pl.name || 'playlist').replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 40) || 'playlist';
+        if (typeof VM.triggerBrowserDownload === 'function') {
+          VM.triggerBrowserDownload(blob, safeName + '.m3u8');
+          VM.toast('Плейлист экспортирован в M3U8');
+        }
         break;
       }
       case 'collection-play': {
@@ -1587,6 +1663,44 @@
         });
         applyAndSaveTheme();
         render();
+        return;
+      }
+      if (t.id === 'collection-backup-picker') {
+        const file = t.files && t.files[0];
+        t.value = '';
+        if (!file) return;
+        file.text().then((raw) => {
+          const res = VM.collection.importBackup(raw);
+          if (!res.ok) {
+            VM.toast(res.error || 'Не удалось восстановить резервную копию', true);
+            return;
+          }
+          VM.toast(`Восстановлено: избранное +${res.addedFavorites}, плейлисты +${res.addedPlaylists}, история +${res.addedHistory}`);
+          render();
+        }).catch(() => VM.toast('Не удалось прочитать файл резервной копии', true));
+        return;
+      }
+      if (t.id === 'playlist-import-picker') {
+        const file = t.files && t.files[0];
+        t.value = '';
+        if (!file || !VM.collectionTools) return;
+        const baseName = String(file.name || 'Плейлист').replace(/\.[^.]+$/, '').trim() || 'Плейлист';
+        file.text().then((raw) => {
+          const parsed = VM.collectionTools.parseTextOrCsvPlaylist(raw, baseName);
+          if (!parsed.tracks.length) {
+            VM.toast('В файле не найдено треков для импорта', true);
+            return;
+          }
+          const created = VM.collection.createPlaylist(parsed.name);
+          if (!created) {
+            VM.toast('Достигнут лимит плейлистов', true);
+            return;
+          }
+          let added = 0;
+          parsed.tracks.forEach((tr) => { if (VM.collection.addToPlaylist(created.id, tr)) added += 1; });
+          VM.toast(`Импортирован плейлист «${created.name}» (${added} треков)`);
+          render();
+        }).catch(() => VM.toast('Не удалось прочитать файл плейлиста', true));
         return;
       }
       if (t.id === 'local-audio-picker') {

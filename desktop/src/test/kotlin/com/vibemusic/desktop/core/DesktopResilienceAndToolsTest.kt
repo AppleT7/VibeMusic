@@ -57,7 +57,7 @@ fun main() {
         val day1 = mixes.first { it.id == "mix_day_1" }
         expect(day1.tracks.size == 1, "Normalized duplicate should collapse in DailyMix #1, got ${day1.tracks.size}")
 
-        // 5. DesktopSleepTimerPolicy cycle, end-of-track consume, stale expiry guard
+        // 5. DesktopSleepTimerPolicy cycle, end-of-track consume, stale expiry guard & fade math
         var st = DesktopSleepTimerState()
         val cycle = mutableListOf<DesktopSleepTimerState>()
         repeat(5) {
@@ -71,6 +71,11 @@ fun main() {
         expect(stop1 && !stop2, "End-of-track must fire once")
         expect(!DesktopSleepTimerPolicy.shouldPauseOnCountdownExpiry(DesktopSleepTimerState(minutes = 30), 15), "Stale countdown must not pause")
         expect(DesktopSleepTimerPolicy.shouldPauseOnCountdownExpiry(DesktopSleepTimerState(minutes = 15), 15), "Matching countdown must pause")
+        expect(DesktopSleepTimerPolicy.fadeFactor(0, 16) == 1f, "Step 0 fadeFactor must be 1.0")
+        expect(DesktopSleepTimerPolicy.fadeFactor(8, 16) == 0.5f, "Mid fadeFactor must be 0.5")
+        expect(DesktopSleepTimerPolicy.fadeFactor(16, 16) == 0f, "Final fadeFactor must be 0.0")
+        expect(DesktopSleepTimerPolicy.applyFadeToVolume(80, 0.5f) == 40, "Fade must multiply crossfade volume cleanly")
+        expect(DesktopSleepTimerPolicy.applyFadeToVolume(80, 1f) == 80, "Restored factor 1.0 must restore full volume")
 
         // 6. DesktopShortcutRouter blocks Ctrl shortcuts while typing
         expect(!DesktopShortcutRouter.shouldHandleCtrlShortcut("LEFT", true, true), "Text focus must block Ctrl+Left")
@@ -137,9 +142,45 @@ fun main() {
         )
         expect(savedOk, "Queue snapshot save must succeed")
         val loadedQ = DesktopQueuePersistence.load(qFile)
-        expect(loadedQ != null && loadedQ.tracks.size == 2 && loadedQ.tracks[0].id == "t2" && loadedQ.shuffle, "Loaded queue must skip missing local files and keep valid tracks")
+        expect(
+            loadedQ != null && loadedQ.tracks.size == 2 && loadedQ.tracks[0].id == "t2" && loadedQ.queueIndex == 0 && loadedQ.shuffle,
+            "Loaded queue must skip missing local files and remap queueIndex to original current track t2 (got index=${loadedQ?.queueIndex})"
+        )
 
-        println("DESKTOP_RESILIENCE_AND_TOOLS_TEST_OK (13 suites)")
+        // Missing current track at index 1 should advance to the next surviving track (t3 at remapped index 1)
+        val qFile2 = File(tempDir, "queue-state-missing-current.json")
+        DesktopQueuePersistence.save(
+            qFile2,
+            DesktopQueueSnapshot(
+                queueIndex = 1,
+                tracks = listOf(
+                    DesktopQueueTrackSnapshot("t1", "Good Local", "Art", localPath = existingTrack.absolutePath),
+                    DesktopQueueTrackSnapshot("t2", "Missing Current", "Art", localPath = File(tempDir, "gone2.mp3").absolutePath),
+                    DesktopQueueTrackSnapshot("t3", "Cloud Stream", "Art", streamUrl = "https://example.com/b.mp3")
+                )
+            )
+        )
+        val loadedQ2 = DesktopQueuePersistence.load(qFile2)
+        expect(
+            loadedQ2 != null && loadedQ2.tracks.map { it.id } == listOf("t1", "t3") && loadedQ2.queueIndex == 1,
+            "Missing current track must remap to next surviving track t3 (got index=${loadedQ2?.queueIndex})"
+        )
+
+        // 14. EmailDomainValidator offline parity (mail.com allowed, typos & disposable roots blocked)
+        expect(com.vibemusic.desktop.net.EmailDomainValidator.validateSyntaxAndDomain("user@mail.com") == null, "mail.com must be allowed")
+        expect(com.vibemusic.desktop.net.EmailDomainValidator.validateSyntaxAndDomain("user@gmail.com") == null, "gmail.com must be allowed")
+        expect(com.vibemusic.desktop.net.EmailDomainValidator.validateSyntaxAndDomain("user@gmial.com") != null, "gmial.com typo must be rejected")
+        expect(com.vibemusic.desktop.net.EmailDomainValidator.validateSyntaxAndDomain("user@tempmail.org") != null, "tempmail.org disposable root must be rejected")
+        expect(com.vibemusic.desktop.net.EmailDomainValidator.validateSyntaxAndDomain("user@mailinator-test.net") != null, "disposable prefix must be rejected")
+
+        // 15. DesktopVersionComparator strict semver parity
+        expect(DesktopVersionComparator.isNewerVersion("1.4.2", "1.4.1"), "1.4.2 > 1.4.1")
+        expect(DesktopVersionComparator.isNewerVersion("v1.4.10", "1.4.2"), "v1.4.10 > 1.4.2")
+        expect(DesktopVersionComparator.isNewerVersion("1.5", "1.4.9"), "1.5 > 1.4.9")
+        expect(!DesktopVersionComparator.isNewerVersion("1.4.2-beta.1", "1.4.2"), "prerelease must not beat release")
+        expect(!DesktopVersionComparator.isNewerVersion("1.4.1", "1.4.1"), "equal versions must not be newer")
+
+        println("DESKTOP_RESILIENCE_AND_TOOLS_TEST_OK (15 suites)")
     } finally {
         tempDir.deleteRecursively()
     }

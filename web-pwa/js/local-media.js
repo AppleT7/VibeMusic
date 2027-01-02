@@ -109,6 +109,7 @@
       album: record.album || '',
       artworkUrl: record.artworkUrl || '',
       streamUrl: url,
+      size: Number(record.size) || (record.blob && Number(record.blob.size)) || 0,
       durationMs: Number(record.durationMs) || 0,
       source: record.sourceTrackId ? 'Офлайн · VibeMusic' : 'Файл на устройстве',
       webpageUrl: '',
@@ -220,5 +221,31 @@
     return { blob: record.blob, name: record.name || 'track.m4a', title: record.title || '', artist: record.artist || '' };
   }
 
-  VM.localMedia = { loadAll, importFiles, removeFile, saveBlobTrack, getBlobById, safeBlobFilename };
+  function formatBytes(bytes) {
+    const num = Math.max(0, Number(bytes) || 0);
+    if (num < 1024) return Math.round(num) + ' Б';
+    if (num < 1024 * 1024) return (num / 1024).toFixed(1) + ' КБ';
+    if (num < 1024 * 1024 * 1024) return (num / (1024 * 1024)).toFixed(1) + ' МБ';
+    return (num / (1024 * 1024 * 1024)).toFixed(2) + ' ГБ';
+  }
+
+  function getStorageSummary(tracks) {
+    const list = Array.isArray(tracks) ? tracks : [];
+    const totalBytes = list.reduce((sum, item) => sum + Math.max(0, Number(item && item.size) || 0), 0);
+    return { count: list.length, totalBytes, formatted: formatBytes(totalBytes) };
+  }
+
+  async function removeAll() {
+    for (const url of objectUrls.values()) {
+      try { URL.revokeObjectURL(url); } catch (_) {}
+    }
+    objectUrls.clear();
+    await runTransaction('readwrite', (store) => store.clear());
+    return true;
+  }
+
+  VM.localMedia = {
+    loadAll, importFiles, removeFile, removeAll, saveBlobTrack, getBlobById,
+    safeBlobFilename, formatBytes, getStorageSummary,
+  };
 })();

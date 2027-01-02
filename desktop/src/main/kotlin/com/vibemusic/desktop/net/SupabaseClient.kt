@@ -815,26 +815,82 @@ object ArtistVerificationGuard {
 /** Email typo / disposable / MX guard, mirroring the Android EmailDomainValidator. */
 object EmailDomainValidator {
     private val popular = mapOf(
-        "gmail.com" to "gmail.com", "yandex.ru" to "yandex.ru", "mail.ru" to "mail.ru",
-        "icloud.com" to "icloud.com", "outlook.com" to "outlook.com", "hotmail.com" to "hotmail.com",
-        "yahoo.com" to "yahoo.com", "proton.me" to "proton.me", "vk.com" to "vk.com"
+        "gmail.com" to "gmail.com", "googlemail.com" to "googlemail.com",
+        "yandex.ru" to "yandex.ru", "yandex.com" to "yandex.com", "ya.ru" to "ya.ru",
+        "mail.ru" to "mail.ru", "mail.com" to "mail.com",
+        "bk.ru" to "bk.ru", "list.ru" to "list.ru", "inbox.ru" to "inbox.ru",
+        "rambler.ru" to "rambler.ru", "icloud.com" to "icloud.com",
+        "outlook.com" to "outlook.com", "hotmail.com" to "hotmail.com",
+        "yahoo.com" to "yahoo.com", "proton.me" to "proton.me",
+        "protonmail.com" to "protonmail.com", "vk.com" to "vk.com"
     )
-    private val disposable = setOf(
-        "mailinator.com", "tempmail.com", "guerrillamail.com", "10minutemail.com",
-        "throwawaymail.com", "yopmail.com", "sharklasers.com", "getnada.com"
+    private val disposableRoots = setOf(
+        "tempmail", "temp-mail", "10minutemail", "guerrillamail", "mailinator", "yopmail",
+        "sharklasers", "trashmail", "dispostable", "fakeinbox", "getnada", "maildrop",
+        "mohmal", "emailondeck", "throwawaymail", "mintemail", "dropmail", "tempr",
+        "spambox", "mailnesia"
     )
     private val http = OkHttpClient.Builder().connectTimeout(6, TimeUnit.SECONDS).build()
     private val regex = Regex("^[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\\.[A-Za-z]{2,})$")
 
+    /**
+     * Pure offline syntax, disposable-root, and provider-typo check.
+     * Returns null when syntax/domain checks pass, or a user-facing Russian error message.
+     */
+    fun validateSyntaxAndDomain(email: String): String? {
+        val raw = email.trim()
+        if (raw.contains("..")) return "Введите корректный адрес почты (например, name@gmail.com)."
+        val domain = regex.find(raw)?.groupValues?.getOrNull(1)?.lowercase()
+            ?: return "Введите корректный адрес почты (например, name@gmail.com)."
+        val parts = domain.split('.')
+        val firstLabel = parts.firstOrNull().orEmpty()
+        if (parts.any { it.isBlank() } || firstLabel.isBlank()) {
+            return "Введите корректный адрес почты (например, name@gmail.com)."
+        }
+        val isDisposable = disposableRoots.any { root ->
+            firstLabel == root || firstLabel.startsWith("$root-") || domain == root || domain.startsWith("$root.")
+        }
+        if (isDisposable) return "Одноразовые и временные почты не поддерживаются."
+
+        if (domain in popular) return null
+        val tld = parts.lastOrNull().orEmpty()
+        val providerTypo = if (parts.size == 2) {
+            when (firstLabel) {
+                "gmail" -> "gmail.com"
+                "gamil", "gmial", "gmai", "gnail", "gmaill", "gimail", "gmsil", "gmal", "gmaiil" -> "gmail.com"
+                "googlemail" -> "googlemail.com"
+                "yandex" -> if (domain !in setOf("yandex.ru", "yandex.com", "yandex.by", "yandex.kz", "yandex.ua")) "yandex.ru" else null
+                "yande", "yadnex", "yndex", "yamdex" -> "yandex.ru"
+                "ya" -> "ya.ru"
+                "mail" -> if (domain !in setOf("mail.ru", "mail.com")) "mail.ru" else null
+                "maill", "mial", "mal" -> if (tld == "ru") "mail.ru" else null
+                "bk" -> "bk.ru"
+                "list" -> "list.ru"
+                "inbox" -> "inbox.ru"
+                "rambler" -> "rambler.ru"
+                "icloud" -> "icloud.com"
+                "outlook" -> "outlook.com"
+                "hotmail" -> "hotmail.com"
+                "proton" -> "proton.me"
+                "protonmail" -> "protonmail.com"
+                "vk" -> "vk.com"
+                else -> null
+            }
+        } else null
+        if (providerTypo != null) return "Похоже на опечатку: вы имели в виду @$providerTypo?"
+
+        val levenshteinTypo = popular.keys.firstOrNull { known ->
+            known != domain && levenshtein(known, domain) == 1
+        }
+        if (levenshteinTypo != null) return "Похоже на опечатку: вы имели в виду @$levenshteinTypo?"
+        return null
+    }
+
     suspend fun validate(email: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val domain = regex.find(email.trim())?.groupValues?.getOrNull(1)?.lowercase()
-                ?: error("Введите корректный email")
-            require(domain !in disposable) { "Одноразовые почты запрещены" }
-            val typo = popular.keys.firstOrNull { known ->
-                known != domain && levenshtein(known, domain) == 1
-            }
-            require(typo == null) { "Похоже на опечатку: вы имели в виду @$typo?" }
+            val offlineErr = validateSyntaxAndDomain(email)
+            require(offlineErr == null) { offlineErr ?: "Введите корректный email" }
+            val domain = regex.find(email.trim())!!.groupValues[1].lowercase()
             if (domain !in popular) {
                 val url = "https://cloudflare-dns.com/dns-query?name=${URLEncoder.encode(domain, "UTF-8")}&type=MX"
                 val req = Request.Builder().url(url).header("Accept", "application/dns-json").get().build()

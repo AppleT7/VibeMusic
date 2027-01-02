@@ -97,6 +97,99 @@ object DesktopM3uCodec {
     }
 }
 
+/**
+ * Pure JVM importer for Exportify/Spotify CSV playlists (UTF-8 BOM + RFC-4180 quotes)
+ * and numbered plain-text track lists, mirroring Android's PlaylistImporter.
+ */
+object DesktopPlaylistTextImporter {
+    private val LEADING_NUMBER = Regex("""^\d+\s*[.)\-:]\s*""")
+    private val DASH_SPLIT = Regex("""\s[-–—]\s""")
+
+    private fun parseCsvRow(line: String): List<String> {
+        val cells = mutableListOf<String>()
+        val cur = StringBuilder()
+        var inQuotes = false
+        var i = 0
+        while (i < line.length) {
+            val ch = line[i]
+            when {
+                ch == '"' -> {
+                    if (inQuotes && i + 1 < line.length && line[i + 1] == '"') {
+                        cur.append('"')
+                        i++
+                    } else {
+                        inQuotes = !inQuotes
+                    }
+                }
+                ch == ',' && !inQuotes -> {
+                    cells += cur.toString().trim()
+                    cur.clear()
+                }
+                else -> cur.append(ch)
+            }
+            i++
+        }
+        cells += cur.toString().trim()
+        return cells
+    }
+
+    fun parseTextOrCsv(raw: String, fallbackName: String): DesktopPlaylist {
+        val cleaned = raw.removePrefix("\uFEFF")
+        val lines = cleaned.lineSequence().map { it.trim().removePrefix("\uFEFF") }.filter { it.isNotBlank() }.toList()
+        val playlistName = fallbackName.trim().ifBlank { "Импортированный плейлист" }.take(80)
+        if (lines.isEmpty()) return DesktopPlaylist(id = DesktopLibraryIds.newUuid(), name = playlistName, tracks = emptyList())
+        if (lines.first().startsWith("#EXTM3U", ignoreCase = true)) {
+            return DesktopM3uCodec.importM3u8(cleaned, playlistName)
+        }
+
+        val header = parseCsvRow(lines.first()).map { it.lowercase() }
+        val titleIdx = header.indexOfFirst { it in setOf("track name", "title", "song", "название") }
+        val artistIdx = header.indexOfFirst { it in setOf("artist name(s)", "artist", "artists", "исполнитель") }
+        val durationIdx = header.indexOfFirst { it in setOf("duration (ms)", "duration_ms") }
+        val isCsv = titleIdx >= 0 && artistIdx >= 0
+        val start = if (isCsv) 1 else 0
+
+        val seen = HashSet<String>()
+        val tracks = mutableListOf<DesktopTrackRecord>()
+        for (i in start until lines.size) {
+            var title = ""
+            var artist = ""
+            var durationMs = 0L
+            if (isCsv) {
+                val row = parseCsvRow(lines[i])
+                title = row.getOrNull(titleIdx).orEmpty().trim()
+                artist = row.getOrNull(artistIdx).orEmpty().trim().replace(";", ", ")
+                durationMs = row.getOrNull(durationIdx)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+            } else {
+                val stripped = LEADING_NUMBER.replace(lines[i], "").trim()
+                if (stripped.isBlank() || stripped.startsWith("#")) continue
+                val sep = DASH_SPLIT.find(stripped)
+                if (sep != null && sep.range.first > 0) {
+                    artist = stripped.substring(0, sep.range.first).trim()
+                    title = stripped.substring(sep.range.last + 1).trim()
+                } else {
+                    artist = "Неизвестный исполнитель"
+                    title = stripped
+                }
+            }
+            if (title.isBlank()) continue
+            val cleanArtist = artist.ifBlank { "Неизвестный исполнитель" }
+            val key = "${cleanArtist.lowercase()}|${title.lowercase()}"
+            if (!seen.add(key)) continue
+            tracks += DesktopTrackRecord(
+                id = "import:${UUID.randomUUID()}",
+                title = title.take(300),
+                artist = cleanArtist.take(300),
+                durationMs = durationMs,
+                source = if (isCsv) "Импорт CSV" else "Импорт текста",
+                membershipId = UUID.randomUUID().toString(),
+                position = tracks.size.toLong()
+            )
+        }
+        return DesktopPlaylist(id = DesktopLibraryIds.newUuid(), name = playlistName, tracks = tracks)
+    }
+}
+
 object DesktopDuplicateFinder {
 
     private val samplePathMarkers = listOf(

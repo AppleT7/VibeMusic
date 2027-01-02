@@ -1,8 +1,24 @@
 # VibeMusic — Project State
 
-Updated: 2026-12-28
+Updated: 2027-01-02
 Canonical version: `1.4.1` (`release-version.txt`, releasing `v1.4.1` via `release.yml`)
 Repository: `AppleT7/VibeMusic` (`main`)
+
+## Post-v1.4.1 Hardening & Cross-Platform Parity Wave (2027-01-02)
+
+- **Playback, Sleep Timer & Queue Reliability (Android, Desktop, Web/PWA):**
+  - **Sleep Timer vs Crossfade Volume Harmony:** Separated sleep-timer fade multiplier from crossfade envelope across Android (`PlaybackVolumeEnvelope.kt`, `PlayerController.kt`, `PlaybackVolumeEnvelopeTest.kt`), Desktop (`DesktopAudioEngine.setSleepFadeFactor`, `DesktopSleepTimerPolicy.fadeFactor`/`applyFadeToVolume`, `AppController.kt` volume restore on cancel/cycle), and Web/PWA (`VM.computeEffectiveVolume`, `VM.setSleepFadeFactor`, `app.js` interval cleanup, `sleep-timer.test.cjs`) so progress ticks never clobber an active sleep-timer fade-out.
+  - **Queue Snapshot Index & Local-Blob Safety:** Fixed `DesktopQueuePersistence.load` (`DesktopSessionStore.kt`) to remap `queueIndex` when missing local files are dropped; fixed PWA `VM.saveQueueSnapshot`/`VM.restoreQueueSnapshot` (`web-pwa/js/music.js`) to exclude `localFileId`/`local-file:`/`blob:` tracks and remap `player.index` accurately across filtering and >80-item windows (`queue-and-homelayout.test.cjs`).
+  - **PWA Bugfixes:** Immediate DOM refresh of `#recent-search-chips` from `saveRecentSearch` (`views.js`, `app.js`), `update-notice.js` `lastSeenVersion` guard so `controllerchange` respects «Позже» dismissal, `theme-studio.js` `uniqueCopyName` 48-char truncation fix preserving ` (копия)`, strict numeric `im:id` validation in iTunes chart fallback (`discovery.test.cjs`), `listening-tools.js` (`piaterka`/`pyatorka` → `5opka`, Cyrillic `х`), `wave-engine.js` `generateDailyMixes` exact artist-key matching (no substring false positives like `Кино`/`Кинокартина`), and fixed `player-quote-card` action theme lookup (`el.dataset.theme`).
+- **Cross-Platform Validation, Semver & CI Parity (All 4 Platforms):**
+  - **Email `mail.com` & Disposable Parity:** Allowed `mail.com` on Desktop (`EmailDomainValidator.validateSyntaxAndDomain`), Web/PWA (`supa.js`), and iOS (`SupabaseService.swift`), matching Android; upgraded Desktop disposable check to 20-root prefix matching (`DesktopResilienceAndToolsTest.kt` 15/15 suites, `supa-auth.test.cjs`, `check_ios_parity_guards.py`).
+  - **Unified Strict Semver Comparator:** Aligned Android (`AppUpdateManager.compareSemver` + `AppUpdateManagerTest.kt`), Desktop (`DesktopVersionComparator` + removed `AppController` compiler warning), Web/PWA (`update-notice.js`), and iOS (`AppStore.isNewerAppVersion`) to normalize optional `v` prefixes, compare 2..4 numeric segments, and reject prerelease/malformed tags.
+  - **Portable Offline Smoke & Behavioral Security Tests:** Made `VIBEMUSIC_SMOKE_OFFLINE=1` portable in `SmokeTest.kt` and wired it into `.github/workflows/cross-platform-ci.yml`; added behavioral Node suites for `supa.js` (`supa-auth.test.cjs`) and `oauth-bridge.js` (`oauth-bridge.test.cjs`); expanded `scripts/run_fast_checks.py` `CI_CHECK_SCRIPTS` to cover all iOS static guards.
+- **Feature Parity Upgrades (Web/PWA, Desktop, iOS):**
+  - **Lyrics Translation to Russian (Desktop + Web/PWA):** Mirrored Android's batched `translateLinesToRussian` with line-count preservation, bounded 64-entry LRU cache, and clean Russian errors on Desktop (`LyricsClient.kt`, `AppController.kt`, `ScreensPlayer.kt` synced karaoke + plain lyrics toggle) and Web/PWA (`music.js`, `views.js`, `app.js`, `lyrics.test.cjs`).
+  - **PWA Collection Tools & Offline Storage Manager:** Added M3U8 + Exportify BOM CSV + numbered plain-text playlist import & safe M3U8 export, versioned Library JSON backup export/import (strictly stripping local/blob entries per `LIBRARY_SYNC_CONTRACT.md`), union-find safe duplicate finder/cleaner for Favorites, and IndexedDB storage summary + bulk «Удалить все» cleanup (`collection.js`, `local-media.js`, `collection-view.js`, `app.js`, `collection-tools.test.cjs`, `local-audio.test.cjs`).
+  - **Desktop Import & Test Parity:** Added Exportify BOM CSV + plain-text playlist import (`DesktopPlaylistTextImporter`, `ScreensLibraryCollection.kt`), extracted `YtDlpService.parseSearchJson` with multi-line/warning/Cyrillic/invalid-ID unit coverage (`DesktopSearchLyricsTest.kt`), and expanded `DesktopAmbientMixer` per-preset PCM/clamp/release tests (`DesktopParityToolsTest.kt`).
+  - **iOS UX Polish:** Added persisted recent search history chips (`vm_recent_searches_v1`, `AppStore.swift`, `HomeChartsSearchViews.swift`) and central `vmFriendlyError` replacing raw HTTP status / `localizedDescription` leaks (`SupabaseService.swift`, `ITunesAPI.swift`, `MusicDiscoveryAPI.swift`, `AppStore.swift`, `LibraryCollectionView.swift`, `CommunityView.swift`, `scripts/check_ios_clean_errors.py`).
 
 ## Recent Hardening & Parity Wave (2026-12-28)
 

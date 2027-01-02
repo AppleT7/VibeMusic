@@ -244,7 +244,7 @@ final class AppStore: ObservableObject {
                 )
             } catch {
                 librarySyncPending = librarySyncEngine.pendingCount(userId: userId)
-                showToast(error.localizedDescription, isError: true)
+                showToast(vmFriendlyError(error, fallback: "Не удалось синхронизировать библиотеку. Попробуйте позже."), isError: true)
             }
             librarySyncBusy = false
         }
@@ -329,7 +329,9 @@ final class AppStore: ObservableObject {
     @Published var searchLoading: Bool = false
     @Published var searchError: String = ""
     @Published var searchPerformed: Bool = false
+    @Published var recentSearches: [String] = []
     private var searchSeq = 0
+    private let recentSearchesKey = "vm_recent_searches_v1"
 
     // Community
     @Published var communityItems: [CommunityTrack] = []
@@ -373,6 +375,11 @@ final class AppStore: ObservableObject {
         favoriteTracks = Self.loadStored([VMTrack].self, key: "vm.favoriteTracks") ?? []
         playlists = Self.loadStored([VMPlaylist].self, key: "vm.playlists") ?? []
         playHistory = Self.loadStored([VMPlayHistoryEntry].self, key: "vm.playHistory") ?? []
+        recentSearches = (UserDefaults.standard.stringArray(forKey: recentSearchesKey) ?? [])
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { $0.count >= 2 }
+            .prefix(8)
+            .map { String($0.prefix(80)) }
         let savedLocalTracks = Self.loadStored([VMTrack].self, key: "vm.localAudioTracks") ?? []
         localAudioTracks = savedLocalTracks.filter { track in
             guard let url = URL(string: track.streamUrl), url.isFileURL else { return false }
@@ -476,18 +483,28 @@ final class AppStore: ObservableObject {
 
     private static func isNewerAppVersion(_ candidate: String, than current: String) -> Bool {
         func parts(_ value: String) -> [Int]? {
-            let components = value.split(separator: ".", omittingEmptySubsequences: false)
-            guard components.count == 3 else { return nil }
-            let values = components.compactMap { component -> Int? in
-                guard !component.isEmpty, component.allSatisfy(\.isNumber) else { return nil }
-                return Int(component)
+            var cleaned = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if cleaned.hasPrefix("v") || cleaned.hasPrefix("V") {
+                cleaned = String(cleaned.dropFirst())
             }
-            return values.count == 3 ? values : nil
+            let components = cleaned.split(separator: ".", omittingEmptySubsequences: false)
+            guard (2...4).contains(components.count) else { return nil }
+            var values: [Int] = []
+            for component in components {
+                guard !component.isEmpty, component.allSatisfy(\.isNumber), let num = Int(component), num >= 0 else {
+                    return nil
+                }
+                values.append(num)
+            }
+            return values
         }
 
         guard let next = parts(candidate), let installed = parts(current) else { return false }
-        for index in 0..<3 {
-            if next[index] != installed[index] { return next[index] > installed[index] }
+        let count = max(next.count, installed.count)
+        for index in 0..<count {
+            let a = index < next.count ? next[index] : 0
+            let b = index < installed.count ? installed[index] : 0
+            if a != b { return a > b }
         }
         return false
     }
@@ -719,13 +736,30 @@ final class AppStore: ObservableObject {
                     chartItems = fallback
                     chartsError = "Мульти-чарты временно недоступны; показан резервный чарт Apple Music."
                 } catch {
-                    chartsError = error.localizedDescription.isEmpty ? "Не удалось загрузить чарт" : error.localizedDescription
+                    chartsError = vmFriendlyError(error, fallback: "Не удалось загрузить чарт. Проверьте интернет и повторите.")
                 }
             } else {
-                chartsError = error.localizedDescription.isEmpty ? "Источник чартов временно недоступен" : error.localizedDescription
+                chartsError = vmFriendlyError(error, fallback: "Источник чартов временно недоступен. Попробуйте позже.")
             }
             chartsLoading = false
         }
+    }
+
+    func recordRecentSearch(_ raw: String) {
+        let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .prefix(80)
+        let normalized = String(clean)
+        guard normalized.count >= 2 else { return }
+        var next = recentSearches.filter { $0.caseInsensitiveCompare(normalized) != .orderedSame }
+        next.insert(normalized, at: 0)
+        recentSearches = Array(next.prefix(8))
+        UserDefaults.standard.set(recentSearches, forKey: recentSearchesKey)
+    }
+
+    func clearRecentSearches() {
+        recentSearches = []
+        UserDefaults.standard.removeObject(forKey: recentSearchesKey)
     }
 
     func runSearch() async {
@@ -740,6 +774,7 @@ final class AppStore: ObservableObject {
             searchPerformed = false
             return
         }
+        recordRecentSearch(q)
         searchPerformed = true
         searchLoading = true
         searchError = ""
@@ -761,12 +796,12 @@ final class AppStore: ObservableObject {
                 } catch {
                     searchItems = []
                     searchLoading = false
-                    searchError = error.localizedDescription
+                    searchError = vmFriendlyError(error, fallback: "Не удалось выполнить поиск. Проверьте интернет и повторите.")
                 }
             } else {
                 searchItems = []
                 searchLoading = false
-                searchError = error.localizedDescription
+                searchError = vmFriendlyError(error, fallback: "Источник поиска временно недоступен. Попробуйте другой источник.")
             }
         }
     }
@@ -783,7 +818,7 @@ final class AppStore: ObservableObject {
             do {
                 let (temporaryURL, response) = try await URLSession.shared.download(from: url)
                 if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                    throw vmError("Скачивание завершилось с HTTP \(http.statusCode)")
+                    throw vmError("Не удалось скачать трек. Попробуйте позже.")
                 }
                 let allowed = Set(["mp3", "m4a", "aac", "wav", "aif", "aiff", "caf", "flac"])
                 let responseExtension = response.suggestedFilename?

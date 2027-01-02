@@ -97,3 +97,17 @@ test('Wrapped splits collaborations so comma-joined artists are never duplicated
     { name: 'Кино', plays: 1 },
   ]);
 });
+
+test('Wrapped supports Cyrillic х collaboration separator and piaterka/pyatorka aliases', () => {
+  const now = 1_800_000_000_000;
+  const history = [
+    { id: 'a1', title: 'Song 1', artist: 'Piaterka х MellSher', playedAt: now - 1000, durationMs: 180000 },
+    { id: 'a2', title: 'Song 2', artist: 'Pyatorka', playedAt: now - 2000, durationMs: 180000 },
+    { id: 'a3', title: 'Song 3', artist: '5opka', playedAt: now - 3000, durationMs: 180000 },
+  ];
+  const wrapped = buildVibeWrapped(history, null, 30, now);
+  assert.equal(wrapped.topArtists.length, 2);
+  assert.equal(wrapped.topArtists[0].plays, 3);
+  assert.equal(wrapped.topArtists[1].name, 'MellSher');
+  assert.equal(wrapped.topArtists[1].plays, 1);
+});

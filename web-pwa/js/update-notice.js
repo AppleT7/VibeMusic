@@ -4,30 +4,35 @@
   const VM = (window.VM = window.VM || {});
   let attached = false;
   let dismissedVersion = '';
+  let lastSeenVersion = '';
 
   function isNewerVersion(candidate, current) {
     const parse = (value) => {
-      const parts = String(value || '').split('.');
-      if (parts.length !== 3) return null;
+      const cleaned = String(value == null ? '' : value).trim().replace(/^v/i, '');
+      if (!/^\d+(?:\.\d+){1,3}$/.test(cleaned)) return null;
+      const parts = cleaned.split('.');
       const numbers = parts.map((part) => Number(part));
-      if (!numbers.every((part, index) =>
-        Number.isSafeInteger(part) && part >= 0 && String(part) === parts[index]
-      )) return null;
+      if (!numbers.every((num) => Number.isSafeInteger(num) && num >= 0)) return null;
       return numbers;
     };
 
     const next = parse(candidate);
     const installed = parse(current);
     if (!next || !installed) return false;
-    for (let index = 0; index < 3; index += 1) {
-      if (next[index] !== installed[index]) return next[index] > installed[index];
+    const len = Math.max(next.length, installed.length);
+    for (let index = 0; index < len; index += 1) {
+      const a = next[index] || 0;
+      const b = installed[index] || 0;
+      if (a !== b) return a > b;
     }
     return false;
   }
 
   function showUpdateNotice(latestVersion = '') {
     if (!document.body || document.getElementById('vm-update-notice')) return;
-    if (latestVersion && latestVersion === dismissedVersion) return;
+    const effectiveVersion = String(latestVersion || lastSeenVersion || '').trim();
+    if (effectiveVersion && effectiveVersion === dismissedVersion) return;
+    if (!effectiveVersion && dismissedVersion === '__generic__') return;
 
     const notice = document.createElement('aside');
     notice.id = 'vm-update-notice';
@@ -62,7 +67,7 @@
     apply.textContent = 'Обновить';
 
     later.addEventListener('click', () => {
-      dismissedVersion = latestVersion;
+      dismissedVersion = String(latestVersion || lastSeenVersion || '').trim() || '__generic__';
       notice.remove();
     });
 
@@ -123,6 +128,7 @@
       const payload = await response.json();
       const latestVersion = typeof payload.version === 'string' ? payload.version.trim() : '';
       if (isNewerVersion(latestVersion, installedVersion)) {
+        lastSeenVersion = latestVersion;
         if (dismissedVersion && dismissedVersion !== latestVersion) {
           dismissedVersion = '';
         }

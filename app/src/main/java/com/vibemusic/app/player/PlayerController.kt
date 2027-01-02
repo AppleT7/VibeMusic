@@ -97,10 +97,24 @@ class PlayerController(
     private val _uiState = MutableStateFlow(PlaybackUiState())
     val uiState: StateFlow<PlaybackUiState> = _uiState.asStateFlow()
 
+    @Volatile
+    private var sleepVolumeFactor: Float = 1.0f
+
     val sleepTimer = SleepTimerManager(
         scope = scope,
         onVolumeFactor = { factor ->
-            controller?.volume = factor.coerceIn(0f, 1f)
+            sleepVolumeFactor = factor.coerceIn(0f, 1f)
+            val mc = controller ?: return@SleepTimerManager
+            val dur = resolveBestDuration(mc, _uiState.value.currentTrack)
+            val pos = resolvePositionWithSeekGrace(mc.currentPosition.coerceAtLeast(0L))
+            val targetVol = PlaybackVolumeEnvelope.effectiveVolume(
+                positionMs = pos,
+                durationMs = dur,
+                crossfadeSeconds = prefs.state.value.crossfadeSeconds,
+                hasNextItem = mc.hasNextMediaItem(),
+                sleepFadeFactor = sleepVolumeFactor
+            )
+            mc.volume = targetVol
         },
         onTimerFinished = {
             controller?.pause()
@@ -290,22 +304,16 @@ class PlayerController(
                         mc.seekTo(loopA)
                     }
 
-                    // 2. Smooth Crossfade volume envelope (fade-out before next track + fade-in at start)
-                    val cfSec = prefs.state.value.crossfadeSeconds
-                    if (cfSec > 0 && dur > (cfSec * 2500L)) {
-                        val cfMs = cfSec * 1000L
-                        val targetVol = when {
-                            mc.hasNextMediaItem() && dur - pos in 0..cfMs ->
-                                ((dur - pos).toFloat() / cfMs.toFloat()).coerceIn(0.08f, 1.0f)
-                            pos in 0..(cfMs / 2) ->
-                                (0.25f + 0.75f * (pos.toFloat() / (cfMs / 2f))).coerceIn(0.25f, 1.0f)
-                            else -> 1.0f
-                        }
-                        if (abs(mc.volume - targetVol) > 0.03f) {
-                            mc.volume = targetVol
-                        }
-                    } else if (mc.volume < 0.99f) {
-                        mc.volume = 1.0f
+                    // 2. Smooth Crossfade + Sleep Timer combined volume envelope
+                    val targetVol = PlaybackVolumeEnvelope.effectiveVolume(
+                        positionMs = pos,
+                        durationMs = dur,
+                        crossfadeSeconds = prefs.state.value.crossfadeSeconds,
+                        hasNextItem = mc.hasNextMediaItem(),
+                        sleepFadeFactor = sleepVolumeFactor
+                    )
+                    if (abs(mc.volume - targetVol) > 0.02f) {
+                        mc.volume = targetVol
                     }
 
                     _uiState.value = _uiState.value.copy(

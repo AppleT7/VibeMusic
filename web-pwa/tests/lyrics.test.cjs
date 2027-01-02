@@ -297,3 +297,34 @@ test('PWA lyrics cache stays bounded and evicts old entries', async () => {
   await VM.fetchLyrics('Song 0', 'Artist 0');
   assert.equal(requests.length, beforeRepeat + 1);
 });
+
+test('PWA lyrics translation batches lines, preserves line count, caches results, and handles errors in Russian', async () => {
+  const { VM, requests } = loadMusicModule(async (url) => {
+    if (url.startsWith('https://translate.googleapis.com/translate_a/single')) {
+      const q = new URL(url).searchParams.get('q') || '';
+      const lines = q.split('\n').map((l) => 'РУ:' + l);
+      return jsonResponse([lines.map((l, i) => [l + (i < lines.length - 1 ? '\n' : ''), ''])]);
+    }
+    return jsonResponse({}, false, 404);
+  });
+
+  const input = Array.from({ length: 22 }, (_, i) => (i === 5 ? '' : `Line ${i + 1}`));
+  const first = await VM.translateLinesToRussian(input);
+  assert.equal(first.length, 22, 'must preserve exact line count across chunks');
+  assert.equal(first[0], 'РУ:Line 1');
+  assert.equal(first[5], '', 'blank lines stay blank');
+  assert.equal(first[21], 'РУ:Line 22');
+  assert.equal(requests.length, 2, '22 lines should split into 2 chunks of <=18');
+
+  // Cached repeat should make 0 new network calls
+  const second = await VM.translateLinesToRussian(input);
+  assert.deepEqual(second, first);
+  assert.equal(requests.length, 2);
+
+  // Graceful Russian error on network failure
+  const failing = loadMusicModule(async () => { throw new Error('network down'); });
+  await assert.rejects(
+    () => failing.VM.translateLinesToRussian(['Hello world']),
+    /Не удалось перевести текст/
+  );
+});

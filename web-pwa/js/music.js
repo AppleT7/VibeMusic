@@ -138,11 +138,15 @@
             if (!preview && (String(attrs.type || '').startsWith('audio/') || /\.(m4a|mp3|aac)(\?|$)/i.test(href))) preview = href;
             if (!page && /music\.apple\.com/i.test(href)) page = href;
           }
-          const id = String(entry.id && entry.id.attributes && entry.id.attributes['im:id'] || index);
+          const rawImId = String(entry.id && entry.id.attributes && entry.id.attributes['im:id'] || '').trim();
+          const hasStableId = /^[1-9][0-9]*$/.test(rawImId);
+          const fallbackKey = hasStableId ? rawImId : ('row-' + index);
           return {
-            id: 'chart-fallback:' + id, rank: index + 1, title, artist, artworkUrl: upsampleArt(art),
+            id: 'chart-fallback:' + fallbackKey, rank: index + 1, title, artist, artworkUrl: upsampleArt(art),
             streamUrl: preview, durationMs: 30000, source: fallbackSource,
-            webpageUrl: page, isPreview: true, provider: 'itunes', providerTrackId: id,
+            webpageUrl: page, isPreview: true,
+            provider: hasStableId ? 'itunes' : '',
+            providerTrackId: hasStableId ? rawImId : '',
           };
         }).filter((item) => item.title && item.artist);
         if (fallback.length) return fallback;
@@ -228,7 +232,9 @@
     queue: [], index: -1, current: null, playing: false, shuffle: false, repeat: 'all',
     playAttempt: 0, selectionAttempt: 0, activeTrackId: null,
     loading: false, volume: 0.95, muted: false, speed: 1,
+    sleepFadeFactor: 1,
     lyricsOpen: false, lyricsLoading: false, lyricsText: '', lyricsError: '', lyricsTrackId: '',
+    lyricsTranslatedText: '', lyricsTranslationOpen: false, lyricsTranslating: false, lyricsTranslationError: '',
     queueOpen: false,
     audioFxMode: 'normal',
     crossfadeSec: (() => {
@@ -1520,7 +1526,104 @@
   VM.chooseBestLyricsCandidate = chooseBestLyricsCandidate;
   VM.parseLyricsOvhResponse = parseLyricsOvhResponse;
   VM.fetchLyrics = fetchLyrics;
-  VM.clearLyricsCache = () => lyricsCache.clear();
+  VM.clearLyricsCache = () => { lyricsCache.clear(); lyricsTranslationCache.clear(); };
+
+  const lyricsTranslationCache = new Map();
+  const TRANSLATION_CACHE_MAX = 64;
+  function translationCachePut(key, value) {
+    if (lyricsTranslationCache.has(key)) lyricsTranslationCache.delete(key);
+    lyricsTranslationCache.set(key, value);
+    while (lyricsTranslationCache.size > TRANSLATION_CACHE_MAX) {
+      const oldest = lyricsTranslationCache.keys().next().value;
+      if (oldest === undefined) break;
+      lyricsTranslationCache.delete(oldest);
+    }
+  }
+
+  async function translateLinesToRussian(lines) {
+    const input = Array.isArray(lines) ? lines.map((l) => String(l == null ? '' : l)) : [];
+    if (!input.length) return [];
+    const cacheKey = input.join('\n');
+    if (lyricsTranslationCache.has(cacheKey)) {
+      const cached = lyricsTranslationCache.get(cacheKey);
+      lyricsTranslationCache.delete(cacheKey);
+      lyricsTranslationCache.set(cacheKey, cached);
+      return cached.slice();
+    }
+    const out = new Array(input.length).fill('');
+    const chunkSize = 18;
+    for (let start = 0; start < input.length; start += chunkSize) {
+      const end = Math.min(start + chunkSize, input.length);
+      const slice = input.slice(start, end);
+      if (slice.every((line) => !line.trim())) continue;
+      const joined = slice.join('\n');
+      const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ru&dt=t&q=' + encodeURIComponent(joined);
+      let resp;
+      try {
+        resp = await fetch(url);
+      } catch (_) {
+        throw new Error('Не удалось перевести текст. Проверьте подключение к интернету.');
+      }
+      if (!resp || !resp.ok) {
+        throw new Error('Сервис перевода временно недоступен. Попробуйте позже.');
+      }
+      let arr;
+      try {
+        arr = await resp.json();
+      } catch (_) {
+        throw new Error('Не удалось обработать ответ переводчика.');
+      }
+      const sentences = Array.isArray(arr && arr[0]) ? arr[0] : [];
+      const translatedJoined = sentences.map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : '')).join('');
+      const split = translatedJoined.split('\n');
+      for (let offset = 0; offset < slice.length; offset += 1) {
+        out[start + offset] = slice[offset].trim() ? String(split[offset] || slice[offset]).trim() : '';
+      }
+    }
+    translationCachePut(cacheKey, out.slice());
+    return out;
+  }
+
+  VM.translateLinesToRussian = translateLinesToRussian;
+  VM.translateLyricsToRussian = async (rawText) => {
+    const lines = String(rawText || '').split(/\r?\n/);
+    const translated = await translateLinesToRussian(lines);
+    return translated.join('\n');
+  };
+
+  VM.toggleLyricsTranslation = async () => {
+    if (!player.lyricsText) {
+      VM.toast('Сначала загрузите текст песни', true);
+      return;
+    }
+    if (player.lyricsTranslationOpen) {
+      player.lyricsTranslationOpen = false;
+      emit();
+      return;
+    }
+    player.lyricsTranslationOpen = true;
+    if (player.lyricsTranslatedText) {
+      emit();
+      return;
+    }
+    const trackId = player.lyricsTrackId;
+    player.lyricsTranslating = true;
+    player.lyricsTranslationError = '';
+    emit();
+    try {
+      const translated = await VM.translateLyricsToRussian(player.lyricsText);
+      if (player.lyricsTrackId !== trackId) return;
+      player.lyricsTranslatedText = translated;
+    } catch (error) {
+      if (player.lyricsTrackId !== trackId) return;
+      player.lyricsTranslationError = (error && error.message) || 'Не удалось перевести текст песни.';
+    } finally {
+      if (player.lyricsTrackId === trackId) {
+        player.lyricsTranslating = false;
+        emit();
+      }
+    }
+  };
 
   VM.toggleLyrics = async () => {
     const track = player.current;
@@ -1537,6 +1640,10 @@
     player.lyricsTrackId = track.id;
     player.lyricsText = '';
     player.lyricsError = '';
+    player.lyricsTranslatedText = '';
+    player.lyricsTranslationOpen = false;
+    player.lyricsTranslating = false;
+    player.lyricsTranslationError = '';
     player.lyricsLoading = true;
     emit();
     try {
@@ -1814,20 +1921,62 @@
   };
 
   const QUEUE_STORAGE_KEY = 'vm_queue_snapshot_v1';
+  function isEphemeralLocalTrack(tr) {
+    if (!tr || typeof tr !== 'object') return true;
+    const provider = String(tr.provider || '').trim().toLowerCase();
+    const id = String(tr.id || '').trim();
+    const streamUrl = String(tr.streamUrl || '').trim();
+    if (provider === 'local_file') return true;
+    if (tr.localFileId) return true;
+    if (id.startsWith('local-file:')) return true;
+    if (/^blob:/i.test(streamUrl)) return true;
+    return false;
+  }
+
+  function filterAndRemapQueue(tracks, currentIndex, limit) {
+    const cap = Math.max(1, Number(limit) || 80);
+    const list = Array.isArray(tracks) ? tracks : [];
+    const targetOrigIdx = Number.isFinite(Number(currentIndex)) ? Math.floor(Number(currentIndex)) : -1;
+    const retained = [];
+    for (let i = 0; i < list.length; i += 1) {
+      const tr = list[i];
+      if (!tr || !tr.title || isEphemeralLocalTrack(tr)) continue;
+      retained.push({ origIndex: i, track: tr });
+    }
+    if (!retained.length) return { queue: [], index: -1 };
+    let mappedPos = -1;
+    if (targetOrigIdx >= 0) {
+      mappedPos = retained.findIndex((entry) => entry.origIndex === targetOrigIdx);
+      if (mappedPos < 0) mappedPos = retained.findIndex((entry) => entry.origIndex > targetOrigIdx);
+      if (mappedPos < 0) mappedPos = retained.length - 1;
+    } else {
+      mappedPos = 0;
+    }
+    // If retained exceeds cap, keep a window around the current track so it survives slicing.
+    let start = 0;
+    if (retained.length > cap) {
+      start = Math.max(0, Math.min(retained.length - cap, mappedPos - Math.floor(cap / 2)));
+    }
+    const sliced = retained.slice(start, start + cap);
+    const finalIndex = VM.clamp(mappedPos - start, 0, sliced.length - 1);
+    return {
+      queue: sliced.map((entry) => entry.track),
+      index: finalIndex,
+    };
+  }
+
   VM.saveQueueSnapshot = () => {
     try {
-      const safeQueue = (player.queue || [])
-        .filter((tr) => tr && tr.title && tr.provider !== 'local_file')
-        .slice(0, 80)
-        .map((tr) => ({
-          id: tr.id, title: tr.title, artist: tr.artist || '', album: tr.album || '',
-          artworkUrl: tr.artworkUrl || '', streamUrl: tr.streamUrl || '', webpageUrl: tr.webpageUrl || '',
-          source: tr.source || '', provider: tr.provider || '', providerTrackId: tr.providerTrackId || '',
-          durationMs: Number(tr.durationMs || 0), isPreview: Boolean(tr.isPreview),
-        }));
+      const remapped = filterAndRemapQueue(player.queue, player.index, 80);
+      const safeQueue = remapped.queue.map((tr) => ({
+        id: tr.id, title: tr.title, artist: tr.artist || '', album: tr.album || '',
+        artworkUrl: tr.artworkUrl || '', streamUrl: tr.streamUrl || '', webpageUrl: tr.webpageUrl || '',
+        source: tr.source || '', provider: tr.provider || '', providerTrackId: tr.providerTrackId || '',
+        durationMs: Number(tr.durationMs || 0), isPreview: Boolean(tr.isPreview),
+      }));
       localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify({
         queue: safeQueue,
-        index: safeQueue.length ? VM.clamp(player.index, 0, safeQueue.length - 1) : -1,
+        index: remapped.index,
         shuffle: Boolean(player.shuffle),
         repeat: player.repeat || 'all',
       }));
@@ -1841,15 +1990,39 @@
       if (!raw) return false;
       const parsed = JSON.parse(raw);
       if (!parsed || !Array.isArray(parsed.queue) || !parsed.queue.length) return false;
-      player.queue = parsed.queue.filter((tr) => tr && tr.title).slice(0, 80);
-      if (!player.queue.length) return false;
-      player.index = VM.clamp(Number(parsed.index) || 0, 0, player.queue.length - 1);
+      const remapped = filterAndRemapQueue(parsed.queue, parsed.index, 80);
+      if (!remapped.queue.length) return false;
+      player.queue = remapped.queue;
+      player.index = remapped.index;
       player.current = player.queue[player.index] || null;
       player.shuffle = Boolean(parsed.shuffle);
       if (['off', 'all', 'one'].includes(parsed.repeat)) player.repeat = parsed.repeat;
       emit();
       return true;
     } catch (_) { return false; }
+  };
+
+  VM.computeEffectiveVolume = (baseVolume, pos, dur, crossfadeSec, sleepFadeFactor) => {
+    const base = VM.clamp(Number(baseVolume) || 0, 0, 1);
+    const sleep = VM.clamp(sleepFadeFactor == null ? 1 : Number(sleepFadeFactor), 0, 1);
+    const cf = Number(crossfadeSec) || 0;
+    let cfFactor = 1;
+    if (cf > 0 && isFinite(dur) && dur >= cf * 2 + 4 && isFinite(pos)) {
+      const clampedPos = Math.max(0, pos);
+      const rem = Math.max(0, dur - clampedPos);
+      if (clampedPos < cf) cfFactor = 0.2 + 0.8 * (clampedPos / cf);
+      else if (rem < cf) cfFactor = 0.12 + 0.88 * (rem / cf);
+    }
+    return VM.clamp(base * cfFactor * sleep, 0, 1);
+  };
+
+  VM.setSleepFadeFactor = (factor) => {
+    player.sleepFadeFactor = VM.clamp(factor == null ? 1 : Number(factor), 0, 1);
+    const a = VM.getAudio();
+    if (a && !player.muted) {
+      applyCrossfadeEnvelope(a);
+    }
+    return player.sleepFadeFactor;
   };
 
   VM.cycleCrossfade = () => {
@@ -1859,7 +2032,9 @@
     try { localStorage.setItem('vm_crossfade_sec', String(player.crossfadeSec)); } catch (_) {}
     if (player.crossfadeSec === 0) {
       const a = VM.getAudio();
-      if (a && !player.muted) { try { a.volume = player.volume; } catch (_) {} }
+      if (a && !player.muted) {
+        try { a.volume = VM.clamp(player.volume * (player.sleepFadeFactor == null ? 1 : player.sleepFadeFactor), 0, 1); } catch (_) {}
+      }
     }
     VM.toast(player.crossfadeSec ? 'Кроссфейд: ' + player.crossfadeSec + ' сек' : 'Кроссфейд выключен');
     emit();
@@ -1868,21 +2043,18 @@
 
   function applyCrossfadeEnvelope(a) {
     if (!a || player.muted) return;
-    const cf = Number(player.crossfadeSec) || 0;
-    const dur = Number(a.duration);
-    const pos = Number(a.currentTime);
-    if (!cf || !isFinite(dur) || dur < cf * 2 + 4 || !isFinite(pos)) {
-      if (Math.abs((a.volume || 0) - player.volume) > 0.02) {
-        try { a.volume = player.volume; } catch (_) {}
-      }
-      return;
+    const target = VM.computeEffectiveVolume(
+      player.volume,
+      Number(a.currentTime),
+      Number(a.duration),
+      player.crossfadeSec,
+      player.sleepFadeFactor
+    );
+    if (Math.abs((a.volume || 0) - target) > 0.005) {
+      try { a.volume = target; } catch (_) {}
     }
-    const rem = Math.max(0, dur - pos);
-    let factor = 1;
-    if (pos < cf) factor = 0.2 + 0.8 * (pos / cf);
-    else if (rem < cf) factor = 0.12 + 0.88 * (rem / cf);
-    try { a.volume = VM.clamp(player.volume * factor, 0, 1); } catch (_) {}
   }
+  VM.applyCrossfadeEnvelope = applyCrossfadeEnvelope;
 
   VM.cycleSpeed = () => {
     const a = VM.getAudio();
@@ -1910,9 +2082,10 @@
     player.volume = VM.clamp(Number(v) || 0, 0, 1);
     player.muted = player.volume === 0;
     const a = VM.getAudio();
-    a.volume = player.volume; a.muted = player.muted;
+    const eff = player.muted ? 0 : VM.clamp(player.volume * (player.sleepFadeFactor == null ? 1 : player.sleepFadeFactor), 0, 1);
+    a.volume = eff; a.muted = player.muted;
     const other = a === localAudioEl ? audioEl : localAudioEl;
-    if (other) { other.volume = player.volume; other.muted = player.muted; }
+    if (other) { other.volume = eff; other.muted = player.muted; }
   };
 
   VM.shareTrackPayload = () => {

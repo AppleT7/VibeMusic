@@ -226,3 +226,31 @@ test('disliking the current wave track removes it from the active queue', async 
   assert.equal(player.queue.length, originalCount - 1);
   assert.notEqual(player.current && player.current.id, disliked.id);
 });
+
+test('generateDailyMixes splits collaborations and avoids substring artist false positives', () => {
+  const { generateDailyMixes } = require('../js/wave-engine.js');
+  const now = 1_800_000_000_000;
+  const mixes = generateDailyMixes({
+    library: [
+      track('k1', 'Группа крови', 'Кино'),
+      track('k2', 'Чужая песня', 'Кинокартина'),
+      track('p1', 'Алмазы', 'Пятёрка х MellSher'),
+      track('p2', 'Соло', '5opka'),
+    ],
+    history: [
+      { id: 'k1', title: 'Группа крови', artist: 'Кино', playedAt: now - 1000 },
+      { id: 'k1', title: 'Группа крови', artist: 'Кино', playedAt: now - 2000 },
+      { id: 'k1', title: 'Группа крови', artist: 'Кино', playedAt: now - 3000 },
+      { id: 'p1', title: 'Алмазы', artist: 'Пятёрка feat. MellSher', playedAt: now - 4000 },
+    ],
+    now,
+    hour: 14,
+    random: () => 0.1,
+  });
+  const artistMix = mixes.find((m) => m.id === 'mix_artist');
+  assert.ok(artistMix, 'expected mix_artist');
+  const ids = artistMix.tracks.map((t) => t.id);
+  assert.ok(ids.includes('k1'), 'Кино must be included');
+  assert.ok(!ids.includes('k2'), 'Кинокартина must NOT match Кино via substring');
+  assert.ok(ids.includes('p1') && ids.includes('p2'), 'Пятёрка and 5opka aliases must match together');
+});

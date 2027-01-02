@@ -80,6 +80,7 @@ jobs:
           set -euo pipefail
           gradle -p desktop compileKotlin --no-daemon
           gradle -p desktop collectionTest --no-daemon
+          VIBEMUSIC_SMOKE_OFFLINE=1 gradle -p desktop smokeTest --no-daemon
           gradle -p desktop -PvibemusicStaging=true compileKotlin --no-daemon
           gradle -p desktop -PvibemusicStaging=true collectionTest --no-daemon
 

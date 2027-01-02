@@ -37,7 +37,11 @@ enum MusicDiscoveryAPI {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         guard (200...299).contains(status) else {
-            throw vmError(object["error"] as? String ?? "Поиск VibeMusic недоступен (HTTP \(status)).")
+            let serverMsg = (object["error"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let safeMsg = serverMsg.isEmpty || serverMsg.lowercased().contains("http ")
+                ? "Поиск VibeMusic временно недоступен. Попробуйте позже."
+                : serverMsg
+            throw vmError(safeMsg)
         }
         return object
     }

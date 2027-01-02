@@ -90,7 +90,7 @@ struct LibraryCollectionView: View {
             case .success(let urls):
                 Task { await store.importLocalAudioFiles(urls) }
             case .failure(let error):
-                store.showToast("Не удалось открыть файлы: \(error.localizedDescription)", isError: true)
+                store.showToast(vmFriendlyError(error, fallback: "Не удалось открыть выбранные аудиофайлы."), isError: true)
             }
         }
     }

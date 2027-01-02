@@ -193,7 +193,7 @@ fun CollectionScreen(c: AppController, pal: VibePalette) {
                             SectionTitle("Мои плейлисты", pal)
                             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 ActionButton("Импорт", pal) {
-                                    chooseFileDialog("Импортировать плейлист .m3u8", listOf("m3u8", "m3u"))?.let(c::importPlaylistM3u8)
+                                    chooseFileDialog("Импортировать плейлист (.m3u8, .csv, .txt)", listOf("m3u8", "m3u", "csv", "txt"))?.let(c::importPlaylistM3u8)
                                 }
                                 ActionButton("+ Создать", pal, primary = true) {
                                     playlistName = ""

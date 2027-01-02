@@ -27,20 +27,33 @@ fun main() = runBlocking {
     }
 
     val offlineMode = System.getenv("VIBEMUSIC_SMOKE_OFFLINE")?.trim() == "1"
-    val tmpRoot = File(System.getProperty("java.io.tmpdir"))
+    val tmpRoot = File(System.getenv("VIBEMUSIC_SMOKE_TMP")?.takeIf { it.isNotBlank() } ?: System.getProperty("java.io.tmpdir"))
     val musicDir = File(tmpRoot, "vibemusic-music").apply { mkdirs() }
     val toneMp3 = File(musicDir, "test-tone.mp3")
     val toneWav = File(musicDir, "test-tone-2.wav")
-    if (!toneMp3.isFile || toneMp3.length() < 20_000L) {
-        ProcessBuilder("ffmpeg", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=5", "-q:a", "4", toneMp3.absolutePath)
-            .redirectErrorStream(true).start().waitFor()
+    val hasFfmpeg = runCatching {
+        ProcessBuilder("ffmpeg", "-version").redirectErrorStream(true).start().waitFor() == 0
+    }.getOrDefault(false)
+    if (hasFfmpeg) {
+        if (!toneMp3.isFile || toneMp3.length() < 20_000L) {
+            ProcessBuilder("ffmpeg", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=5", "-q:a", "4", toneMp3.absolutePath)
+                .redirectErrorStream(true).start().waitFor()
+        }
+        if (!toneWav.isFile || toneWav.length() < 20_000L) {
+            ProcessBuilder("ffmpeg", "-y", "-f", "lavfi", "-i", "sine=frequency=523:duration=5", toneWav.absolutePath)
+                .redirectErrorStream(true).start().waitFor()
+        }
     }
-    if (!toneWav.isFile || toneWav.length() < 20_000L) {
-        ProcessBuilder("ffmpeg", "-y", "-f", "lavfi", "-i", "sine=frequency=523:duration=5", toneWav.absolutePath)
-            .redirectErrorStream(true).start().waitFor()
+    val tracks = if (toneMp3.isFile || toneWav.isFile) {
+        LibraryScanner.scan(listOf(musicDir.absolutePath), minDurationMs = 0L)
+    } else {
+        emptyList()
     }
-    val tracks = LibraryScanner.scan(listOf(musicDir.absolutePath), minDurationMs = 0L)
-    check("library-scanner", tracks.size >= 2, "tracks=${tracks.size} titles=${tracks.map { it.title }} durations=${tracks.map { it.durationMs }}")
+    if (offlineMode && !hasFfmpeg && tracks.isEmpty()) {
+        println("SKIP  library-scanner — ffmpeg not installed in offline CI mode")
+    } else {
+        check("library-scanner", tracks.size >= 2, "tracks=${tracks.size} titles=${tracks.map { it.title }} durations=${tracks.map { it.durationMs }}")
+    }
 
     // Personal collection persistence (favorites, playlists, history) with a temp file.
     val collectionDir = File(System.getProperty("java.io.tmpdir"), "vibemusic-collection-smoke-${System.nanoTime()}")
@@ -112,7 +125,12 @@ fun main() = runBlocking {
 
     // yt-dlp search
     val ytdlp = YtDlpService()
-    check("ytdlp-present", ytdlp.findYtDlp() != null, ytdlp.toolsStatus())
+    val hasYtDlp = ytdlp.findYtDlp() != null
+    if (offlineMode && !hasYtDlp) {
+        println("SKIP  ytdlp-present — yt-dlp not installed in offline CI mode")
+    } else {
+        check("ytdlp-present", hasYtDlp, ytdlp.toolsStatus())
+    }
     if (offlineMode) {
         println("SKIP  ytdlp-search — VIBEMUSIC_SMOKE_OFFLINE=1")
         println("SKIP  ytdlp-stream-resolve — VIBEMUSIC_SMOKE_OFFLINE=1")
@@ -138,22 +156,26 @@ fun main() = runBlocking {
     }
 
     // yt-dlp download -> MP3 using a local HTTP source (proves downloader/ffmpeg pipeline without CDN dependency)
-    val dlDir = File(tmpRoot, "vibemusic-downloads").apply { mkdirs() }
-    dlDir.listFiles()?.forEach { if (it.name.startsWith("smoke")) it.delete() }
-    val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
-    server.createContext("/") { ex ->
-        val bytes = toneMp3.readBytes()
-        ex.responseHeaders.add("Content-Type", "audio/mpeg")
-        ex.sendResponseHeaders(200, bytes.size.toLong())
-        ex.responseBody.use { it.write(bytes) }
+    if (offlineMode && (!hasYtDlp || !toneMp3.isFile)) {
+        println("SKIP  ytdlp-download-mp3-pipeline — yt-dlp/ffmpeg fixture unavailable in offline CI mode")
+    } else {
+        val dlDir = File(tmpRoot, "vibemusic-downloads").apply { mkdirs() }
+        dlDir.listFiles()?.forEach { if (it.name.startsWith("smoke")) it.delete() }
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { ex ->
+            val bytes = toneMp3.readBytes()
+            ex.responseHeaders.add("Content-Type", "audio/mpeg")
+            ex.sendResponseHeaders(200, bytes.size.toLong())
+            ex.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        val port = server.address.port
+        val dl = ytdlp.downloadAudio("http://127.0.0.1:$port/test-tone.mp3", dlDir, "mp3", "smoke")
+        server.stop(0)
+        val f = dl.getOrNull()
+        check("ytdlp-download-mp3-pipeline", dl.isSuccess && f != null && f.exists() && f.length() > 10_000,
+            dl.exceptionOrNull()?.message ?: "file=${f?.name} bytes=${f?.length()}")
     }
-    server.start()
-    val port = server.address.port
-    val dl = ytdlp.downloadAudio("http://127.0.0.1:$port/test-tone.mp3", dlDir, "mp3", "smoke")
-    server.stop(0)
-    val f = dl.getOrNull()
-    check("ytdlp-download-mp3-pipeline", dl.isSuccess && f != null && f.exists() && f.length() > 10_000,
-        dl.exceptionOrNull()?.message ?: "file=${f?.name} bytes=${f?.length()}")
 
     // Security guards and real Supabase REST connectivity (uses generated build config / env)
     if (offlineMode) {
@@ -164,10 +186,11 @@ fun main() = runBlocking {
         check("supabase-rest-connection", conn.isSuccess,
             conn.exceptionOrNull()?.message ?: "configured=${AppBuildInfo.supabaseUrl.isNotBlank()} schema=ok")
     }
-    val badEmail = EmailDomainValidator.validate("user@gmial.com")
-    val goodEmailShape = EmailDomainValidator.validate("user@example.com")
-    check("email-domain-typo-guard", badEmail.isFailure || goodEmailShape.isSuccess,
-        "typoRejected=${badEmail.isFailure} sampleCheck=${goodEmailShape.isFailure}")
+    val badEmail = EmailDomainValidator.validateSyntaxAndDomain("user@gmial.com")
+    val mailComOk = EmailDomainValidator.validateSyntaxAndDomain("user@mail.com")
+    val disposableBad = EmailDomainValidator.validateSyntaxAndDomain("user@tempmail.org")
+    check("email-domain-typo-guard", badEmail != null && mailComOk == null && disposableBad != null,
+        "typoRejected=${badEmail != null} mailComAllowed=${mailComOk == null} disposableRejected=${disposableBad != null}")
     val impersonation = runCatching { ArtistVerificationGuard.check("Some Song", "MadKid") }
     check("artist-impersonation-guard", impersonation.isFailure,
         impersonation.exceptionOrNull()?.message ?: "not blocked")
@@ -179,7 +202,11 @@ fun main() = runBlocking {
         kotlinx.coroutines.delay(150)
         vlcWait++
     }
-    check("vlc-initialized", engine.isAvailable, "engine=${engine.state.value.engine}")
+    if (offlineMode && !engine.isAvailable) {
+        println("SKIP  vlc-initialized — libVLC not installed in offline CI mode")
+    } else {
+        check("vlc-initialized", engine.isAvailable, "engine=${engine.state.value.engine}")
+    }
     if (engine.isAvailable && tracks.isNotEmpty()) {
         val t = tracks.first()
         engine.setEqualizer(listOf(6f, 4f, 2f, 0f, -1f, 1f, 3f, 4f, 4f, 4f), 0f, true)

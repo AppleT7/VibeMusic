@@ -290,3 +290,54 @@ test('PWA wires offline save and file download actions on tracks and player', ()
   assert.match(app, /case 'player-download-file'/);
   assert.match(app, /case 'export-local-file'/);
 });
+
+test('iTunes chart fallback only emits provider metadata for valid numeric im:id values', async () => {
+  const context = {
+    URL,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    fetch: async (url) => {
+      assert.match(String(url), /itunes\.apple\.com\/ru\/rss\/topsongs/);
+      return {
+        ok: true,
+        json: async () => ({
+          feed: {
+            entry: [
+              {
+                'im:name': { label: 'Valid Track' },
+                'im:artist': { label: 'Artist 1' },
+                'im:image': [{ label: 'https://img.example/100x100bb.jpg' }],
+                id: { attributes: { 'im:id': '123456789' } },
+                link: [{ attributes: { type: 'audio/x-m4a', href: 'https://cdn.example/1.m4a' } }],
+              },
+              {
+                'im:name': { label: 'Missing Id Track' },
+                'im:artist': { label: 'Artist 2' },
+                'im:image': [{ label: 'https://img.example/100x100bb.jpg' }],
+                id: { attributes: {} },
+                link: [{ attributes: { type: 'audio/x-m4a', href: 'https://cdn.example/2.m4a' } }],
+              },
+            ],
+          },
+        }),
+      };
+    },
+    window: {
+      VM: {
+        clamp: (v, a, b) => Math.min(Math.max(v, a), b),
+        isConfigured: () => true,
+        api: async () => { throw new Error('edge down'); },
+      },
+    },
+  };
+  vm.runInNewContext(music, context, { filename: 'music.js' });
+  const items = await context.window.VM.fetchChart('США', 'yandex');
+  assert.equal(items.length, 2);
+  assert.equal(items[0].provider, 'itunes');
+  assert.equal(items[0].providerTrackId, '123456789');
+  assert.equal(items[0].source, 'Чарт РФ · резерв');
+  assert.equal(items[1].provider, '');
+  assert.equal(items[1].providerTrackId, '');
+  assert.equal(items[1].id, 'chart-fallback:row-1');
+});

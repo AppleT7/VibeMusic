@@ -166,20 +166,41 @@ fun main() {
         tmpDir.deleteRecursively()
     }
 
-    // 4. Procedural Ambient Mixer offline PCM check
+    // 4. Procedural Ambient Mixer offline PCM check (every preset independently + edge cases)
     val (silentL, silentR) = DesktopAmbientMixer.generateStereoFrame(256, emptyMap())
     assertTrue(silentL.all { it == 0f } && silentR.all { it == 0f }, "silent when all volumes zero")
-    val (rainL, rainR) = DesktopAmbientMixer.generateStereoFrame(
-        512,
-        mapOf(
-            AmbientSound.RAIN to 0.7f,
-            AmbientSound.VINYL to 0.4f,
-            AmbientSound.FIREPLACE to 0.5f,
-            AmbientSound.WIND to 0.6f
-        )
-    )
-    assertTrue(rainL.any { it != 0f } && rainR.any { it != 0f }, "non-silent synthesized audio")
-    assertTrue(rainL.all { it in -1f..1f } && rainR.all { it in -1f..1f }, "clamped within [-1, 1]")
+    for (sound in AmbientSound.entries) {
+        val (sl, sr) = DesktopAmbientMixer.generateStereoFrame(1024, mapOf(sound to 0.7f))
+        assertTrue(sl.any { it != 0f } && sr.any { it != 0f }, "${sound.name} must produce non-silent stereo PCM")
+        assertTrue(sl.all { it in -1f..1f } && sr.all { it in -1f..1f }, "${sound.name} must stay bounded in [-1, 1]")
+        val (subThreshL, subThreshR) = DesktopAmbientMixer.generateStereoFrame(256, mapOf(sound to 0.01f))
+        assertTrue(subThreshL.all { it == 0f } && subThreshR.all { it == 0f }, "${sound.name} at <=0.01 must remain silent")
+    }
+    val mixerInst = DesktopAmbientMixer()
+    mixerInst.setVolume(AmbientSound.RAIN, 2.5f)
+    assertEquals(1.0f, mixerInst.getVolume(AmbientSound.RAIN), "volume clamped to 1.0")
+    mixerInst.setVolume(AmbientSound.RAIN, -0.5f)
+    assertEquals(0.0f, mixerInst.getVolume(AmbientSound.RAIN), "volume clamped to 0.0")
+    mixerInst.setVolume(AmbientSound.WIND, 0.5f)
+    assertTrue(mixerInst.isActive(), "mixer active when volume > 0.01")
+    mixerInst.stopAll()
+    assertTrue(!mixerInst.isActive(), "stopAll silences mixer")
+    mixerInst.release()
+    mixerInst.setVolume(AmbientSound.RAIN, 0.8f)
+    assertTrue(!mixerInst.isActive(), "release prevents restart")
+
+    // 4b. Exportify BOM CSV & plain-text playlist import
+    val csv = "\uFEFFTrack Name,Artist Name(s),Duration (ms)\r\n" +
+        "\"Blinding Lights\",\"The Weeknd\",200040\r\n" +
+        "\"Hello, World\",\"Artist A;Artist B\",180000\r\n" +
+        "\"blinding lights\",\"the weeknd\",200040\r\n"
+    val csvPl = DesktopPlaylistTextImporter.parseTextOrCsv(csv, "Exportify Mix")
+    assertEquals("Exportify Mix", csvPl.name, "CSV playlist name")
+    assertEquals(2, csvPl.tracks.size, "CSV deduplicates case-insensitively")
+    assertEquals("Artist A, Artist B", csvPl.tracks[1].artist, "CSV normalizes semicolon artists")
+    val txtPl = DesktopPlaylistTextImporter.parseTextOrCsv("1. Кино — Группа крови\n2) 5opka - Алмазы\n", "Txt Mix")
+    assertEquals(2, txtPl.tracks.size, "Plain-text playlist track count")
+    assertEquals("Кино", txtPl.tracks[0].artist, "Plain-text strips leading numbering")
 
     // 5. Clean download filenames, URL guards & yt-dlp friendly error messages
     assertEquals(

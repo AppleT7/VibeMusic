@@ -66,6 +66,40 @@ class LyricsClient {
             size > CACHE_MAX_ENTRIES
     }
 
+    private val translationCache = object : LinkedHashMap<String, List<String>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<String>>?): Boolean =
+            size > 64
+    }
+
+    suspend fun translateLinesToRussian(lines: List<String>): Result<List<String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (lines.isEmpty()) return@runCatching emptyList()
+            val cacheKey = lines.joinToString("\n")
+            synchronized(translationCache) { translationCache[cacheKey] }?.let { return@runCatching it }
+            val out = MutableList(lines.size) { "" }
+            val chunkSize = 18
+            for (start in lines.indices step chunkSize) {
+                val end = minOf(start + chunkSize, lines.size)
+                val slice = lines.subList(start, end)
+                if (slice.all { it.isBlank() }) continue
+                val joined = slice.joinToString("\n")
+                val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ru&dt=t&q=${enc(joined)}"
+                val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0").build()
+                val translatedJoined = client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) error("Сервис перевода временно недоступен.")
+                    parseGoogleTranslateResponse(resp.body?.string().orEmpty()) ?: joined
+                }
+                val split = translatedJoined.split("\n")
+                for (offset in slice.indices) {
+                    out[start + offset] = if (slice[offset].isBlank()) "" else split.getOrNull(offset)?.trim().orEmpty().ifBlank { slice[offset].trim() }
+                }
+            }
+            val result = out.toList()
+            synchronized(translationCache) { translationCache[cacheKey] = result }
+            result
+        }
+    }
+
     suspend fun fetchLyrics(title: String, artist: String, durationMs: Long = 0L): Result<String> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -520,6 +554,18 @@ class LyricsClient {
 
         fun encPath(value: String): String =
             URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+
+        fun parseGoogleTranslateResponse(body: String): String? = runCatching {
+            val root = lyricsJson.parseToJsonElement(body) as? JsonArray ?: return@runCatching null
+            val sentences = root.getOrNull(0) as? JsonArray ?: return@runCatching null
+            buildString {
+                for (seg in sentences) {
+                    val part = (seg as? JsonArray)?.getOrNull(0) as? JsonPrimitive
+                    val text = part?.contentOrNull.orEmpty()
+                    append(text)
+                }
+            }.takeIf { it.isNotEmpty() }
+        }.getOrNull()
 
         fun activeLineIndex(lines: List<SyncedLyricLine>, positionMs: Long): Int =
             lines.indexOfLast { it.timeMs <= positionMs.coerceAtLeast(0L) }

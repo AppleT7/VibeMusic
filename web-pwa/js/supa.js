@@ -145,7 +145,7 @@
       case 'yandex': return !['yandex.ru', 'yandex.com', 'yandex.by', 'yandex.kz', 'yandex.ua'].includes(domain) ? 'yandex.ru' : null;
       case 'yande': case 'yadnex': case 'yndex': case 'yamdex': return 'yandex.ru';
       case 'ya': return domain !== 'ya.ru' ? 'ya.ru' : null;
-      case 'mail': return domain !== 'mail.ru' ? 'mail.ru' : null;
+      case 'mail': return !['mail.ru', 'mail.com'].includes(domain) ? 'mail.ru' : null;
       case 'maill': case 'mial': case 'mal': return tld === 'ru' ? 'mail.ru' : null;
       case 'bk': return domain !== 'bk.ru' ? 'bk.ru' : null;
       case 'list': return domain !== 'list.ru' ? 'list.ru' : null;

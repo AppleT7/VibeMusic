@@ -5,6 +5,33 @@ func vmError(_ message: String, code: Int = 1) -> NSError {
     NSError(domain: "VibeMusic", code: code, userInfo: [NSLocalizedDescriptionKey: message])
 }
 
+/// Converts raw Foundation/URLError/HTTP/JWT errors into concise natural Russian UI copy.
+func vmFriendlyError(_ error: Error, fallback: String) -> String {
+    if let urlErr = error as? URLError {
+        switch urlErr.code {
+        case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed:
+            return "Нет подключения к интернету. Проверьте сеть и повторите."
+        case .timedOut:
+            return "Сервер не ответил вовремя. Попробуйте ещё раз."
+        case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
+            return "Не удалось подключиться к серверу. Попробуйте позже."
+        default:
+            return fallback
+        }
+    }
+    let ns = error as NSError
+    let raw = ns.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+    if ns.domain == "VibeMusic", !raw.isEmpty {
+        let low = raw.lowercased()
+        let hasLeak = low.contains("http ") || low.contains("eyj") || low.contains("jwt") ||
+            low.contains("nsurlerrordomain") || low.contains("cfnetwork") || low.contains("bearer ")
+        if !hasLeak {
+            return raw
+        }
+    }
+    return fallback
+}
+
 /// Supabase REST/Auth/Storage client.
 /// Security contract: `apikey` header is always sent; `Authorization: Bearer` is used with a
 /// real user access token and NEVER with a `sb_publishable_...` key for anonymous requests.
@@ -99,7 +126,9 @@ final class SupabaseService {
                 }
             }
         }
-        if text.isEmpty { text = raw.isEmpty ? "HTTP \(status)" : String(raw.prefix(220)) }
+        if text.isEmpty {
+            text = status >= 500 ? "Сервис временно недоступен. Попробуйте позже." : "Не удалось выполнить запрос. Попробуйте ещё раз."
+        }
         if let range = text.range(of: "ARTIST_IMPERSONATION:") {
             text = String(text[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -223,7 +252,7 @@ final class SupabaseService {
         case "yandex": return !["yandex.ru", "yandex.com", "yandex.by", "yandex.kz", "yandex.ua"].contains(domain) ? "yandex.ru" : nil
         case "yande", "yadnex", "yndex", "yamdex": return "yandex.ru"
         case "ya": return domain != "ya.ru" ? "ya.ru" : nil
-        case "mail": return domain != "mail.ru" ? "mail.ru" : nil
+        case "mail": return !["mail.ru", "mail.com"].contains(domain) ? "mail.ru" : nil
         case "maill", "mial", "mal": return tld == "ru" ? "mail.ru" : nil
         case "bk": return domain != "bk.ru" ? "bk.ru" : nil
         case "list": return domain != "list.ru" ? "list.ru" : nil

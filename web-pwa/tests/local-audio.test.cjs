@@ -18,7 +18,7 @@ test('PWA local audio is stored as blobs in IndexedDB and restored as object URL
   assert.match(localMedia, /blob: file/);
   assert.match(localMedia, /URL\.createObjectURL\(record\.blob\)/);
   assert.match(localMedia, /async function loadAll\(\)/);
-  assert.match(localMedia, /VM\.localMedia = \{ loadAll, importFiles, removeFile, saveBlobTrack, getBlobById/);
+  assert.match(localMedia, /VM\.localMedia = \{[\s\S]*loadAll, importFiles, removeFile, removeAll, saveBlobTrack, getBlobById/);
 });
 
 test('local audio storage does not call cloud APIs or upload audio bytes', () => {
@@ -74,5 +74,84 @@ test('local audio IDs survive favorites and playlist snapshots without blob URLs
   assert.match(syncSource, /mutation\.track\.localFileId/);
   assert.match(syncSource, /mutation\.item\.localFileId/);
   assert.match(syncSource, /mutation\.event\.localFileId/);
+});
+
+test('localMedia formats storage summary, revokes URLs on removeAll, and validates blobs', async () => {
+  const vm = require('node:vm');
+  const records = new Map();
+  const revoked = [];
+  let urlSeq = 0;
+  const fakeDb = {
+    objectStoreNames: { contains: () => true },
+    transaction(_name, _mode) {
+      const tx = {
+        oncomplete: null, onerror: null, onabort: null,
+        objectStore() {
+          return {
+            getAll() {
+              const req = { result: Array.from(records.values()) };
+              queueMicrotask(() => tx.oncomplete && tx.oncomplete());
+              return req;
+            },
+            get(key) {
+              const req = { result: records.get(key) };
+              queueMicrotask(() => tx.oncomplete && tx.oncomplete());
+              return req;
+            },
+            put(rec) {
+              records.set(rec.id, rec);
+              queueMicrotask(() => tx.oncomplete && tx.oncomplete());
+              return {};
+            },
+            delete(key) {
+              records.delete(key);
+              queueMicrotask(() => tx.oncomplete && tx.oncomplete());
+              return {};
+            },
+            clear() {
+              records.clear();
+              queueMicrotask(() => tx.oncomplete && tx.oncomplete());
+              return {};
+            },
+          };
+        },
+      };
+      return tx;
+    },
+  };
+  const context = {
+    Blob, URL: {
+      createObjectURL: () => 'blob:vm-' + (++urlSeq),
+      revokeObjectURL: (u) => revoked.push(u),
+    },
+    indexedDB: {
+      open() {
+        const req = { result: fakeDb, onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null };
+        queueMicrotask(() => req.onsuccess && req.onsuccess());
+        return req;
+      },
+    },
+    window: null,
+    VM: {},
+    Date, Math, Number, String, Boolean, Array, Object, Set, Map, Promise, Error, Uint8Array,
+  };
+  context.window = context;
+  vm.createContext(context);
+  vm.runInContext(localMedia, context, { filename: 'local-media.js' });
+
+  const lm = context.VM.localMedia;
+  assert.equal(lm.formatBytes(512), '512 Б');
+  assert.equal(lm.formatBytes(2 * 1024 * 1024), '2.0 МБ');
+  await assert.rejects(() => lm.saveBlobTrack({ id: 't1', title: 'Empty' }, new Blob([])), /Пустой аудиофайл/);
+
+  const t1 = await lm.saveBlobTrack({ id: 'src:1', title: 'One', artist: 'A' }, new Blob(['aaaa']), 'mp3');
+  const t2 = await lm.saveBlobTrack({ id: 'src:2', title: 'Two', artist: 'B' }, new Blob(['bbbbbbbb']), 'm4a');
+  const summary = lm.getStorageSummary([t1, t2]);
+  assert.equal(summary.count, 2);
+  assert.equal(summary.totalBytes, 12);
+
+  await lm.removeAll();
+  assert.equal(records.size, 0);
+  assert.equal(revoked.length, 2);
 });
 

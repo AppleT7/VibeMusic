@@ -270,4 +270,28 @@ private fun testLyricsParsing() {
     check(candidates[1].hasPlainLyrics && !candidates[1].hasSyncedLyrics)
     check(candidates[1].bestLyrics() == "Plain text")
     check(LyricsClient.parseLrclibSearchResponse("not json").isEmpty())
+
+    // Google Translate response parser (used by Desktop lyrics Russian translation)
+    val trJson = """[[["Первая строка\n","First line\n",null,null,10],["Вторая строка","Second line",null,null,10]],null,"en"]"""
+    check(LyricsClient.parseGoogleTranslateResponse(trJson) == "Первая строка\nВторая строка")
+    check(LyricsClient.parseGoogleTranslateResponse("bad json") == null)
+
+    // yt-dlp --dump-single-json pure parser (warnings prefix, Cyrillic UTF-8, invalid IDs, malformed entries)
+    val ytdlpOut = """
+        WARNING: [youtube] Falling back to generic extractor
+        {"entries":[
+          {"id":"dQw4w9WgXcQ","title":"Кино — Группа крови","channel":"Кино Official","duration":285,"webpage_url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
+          {"id":"bad_id","title":"Short ID Track","uploader":"Indie","duration":120,"url":"https://example.com/v"},
+          "malformed-entry",
+          {"id":"abcdefghijk","title":"","channel":"No Title"},
+          {"id":"12345678901","title":"Valid Two","uploader":"5opka","duration":180}
+        ]}
+    """.trimIndent()
+    val parsedYt = YtDlpService.parseSearchJson(ytdlpOut, 10)
+    check(parsedYt.size == 3) { "Expected 3 valid yt-dlp entries, got ${parsedYt.size}" }
+    check(parsedYt[0].title == "Кино — Группа крови" && parsedYt[0].provider == "youtube" && parsedYt[0].providerTrackId == "dQw4w9WgXcQ")
+    check(parsedYt[1].provider == null && parsedYt[1].providerTrackId == null) { "Non-11-char ID must not emit youtube provider metadata" }
+    check(parsedYt[2].webpageUrl == "https://www.youtube.com/watch?v=12345678901" && parsedYt[2].providerTrackId == "12345678901")
+    check(YtDlpService.parseSearchJson("""{"no_entries":true}""").isEmpty())
+    check(YtDlpService.parseSearchJson("not json").isEmpty())
 }

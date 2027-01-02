@@ -118,3 +118,18 @@ test('invalid local data is ignored and preset count is bounded', () => {
   for (let i = 0; i < bounded.maxPresets; i += 1) assert.equal(bounded.save('Preset ' + i, { preset: 'VIBEMUSIC' }).ok, true);
   assert.equal(bounded.save('Too many', { preset: 'VIBEMUSIC' }).reason, 'limit');
 });
+
+test('duplicating a 48-char preset preserves the (копия) marker within the 48-char limit', () => {
+  const { studio } = createStudio();
+  const longName = 'А'.repeat(48);
+  const first = studio.save(longName, { preset: 'VIBEMUSIC' });
+  assert.equal(first.ok, true);
+  const dup1 = studio.duplicate(first.preset.id);
+  assert.equal(dup1.ok, true);
+  assert.ok(dup1.preset.name.length <= 48);
+  assert.ok(dup1.preset.name.endsWith(' (копия)'), `got: ${dup1.preset.name}`);
+  const dup2 = studio.duplicate(first.preset.id);
+  assert.equal(dup2.ok, true);
+  assert.ok(dup2.preset.name.length <= 48);
+  assert.ok(dup2.preset.name.endsWith(' (копия 2)'), `got: ${dup2.preset.name}`);
+});

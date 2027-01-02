@@ -35,6 +35,21 @@ object DesktopSleepTimerPolicy {
         current: DesktopSleepTimerState,
         scheduledMinutes: Int
     ): Boolean = !current.stopAtEndOfTrack && scheduledMinutes > 0 && current.minutes == scheduledMinutes
+
+    /**
+     * Pure sleep-fade multiplier for step [step] of [totalSteps] (step 0 -> 1.0f, final step -> 0.0f).
+     */
+    fun fadeFactor(step: Int, totalSteps: Int): Float {
+        if (totalSteps <= 0) return 1f
+        val clampedStep = step.coerceIn(0, totalSteps)
+        return ((totalSteps - clampedStep).toFloat() / totalSteps.toFloat()).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Combines crossfade output volume with active sleep-timer fade factor without losing base volume.
+     */
+    fun applyFadeToVolume(crossfadeVolume: Int, sleepFadeFactor: Float): Int =
+        (crossfadeVolume.coerceIn(0, 100) * sleepFadeFactor.coerceIn(0f, 1f)).toInt().coerceIn(0, 100)
 }
 
 /**
@@ -50,5 +65,30 @@ object DesktopShortcutRouter {
         if (!isCtrlPressed) return false
         if (isTextInputFocused) return false
         return actionKey in setOf("P", "LEFT", "RIGHT", "UP", "DOWN", "M", "L", "F")
+    }
+}
+
+/**
+ * Unified strict semantic version comparator shared with Android, PWA, and iOS.
+ * Accepts optional leading 'v'/'V' and 2..4 numeric dot-separated segments; rejects prereleases/garbage.
+ */
+object DesktopVersionComparator {
+    private val STRICT_SEMVER = Regex("^v?(\\d+(?:\\.\\d+){1,3})$", RegexOption.IGNORE_CASE)
+
+    fun parse(raw: String?): List<Long>? {
+        val match = STRICT_SEMVER.matchEntire(raw?.trim().orEmpty()) ?: return null
+        val nums = match.groupValues[1].split('.').mapNotNull { it.toLongOrNull() }
+        return if (nums.size in 2..4) nums else null
+    }
+
+    fun isNewerVersion(candidate: String?, current: String?): Boolean {
+        val next = parse(candidate) ?: return false
+        val installed = parse(current) ?: return false
+        for (i in 0 until maxOf(next.size, installed.size)) {
+            val a = next.getOrElse(i) { 0L }
+            val b = installed.getOrElse(i) { 0L }
+            if (a != b) return a > b
+        }
+        return false
     }
 }

@@ -127,10 +127,17 @@ object AppUpdateManager {
         return actual.equals(expectedSha256, ignoreCase = true)
     }
 
-    private fun isNewerVersion(candidate: String, current: String): Boolean {
-        val candidateParts = Regex("\\d+").findAll(candidate).mapNotNull { it.value.toLongOrNull() }.toList()
-        val currentParts = Regex("\\d+").findAll(current).mapNotNull { it.value.toLongOrNull() }.toList()
-        if (candidateParts.isEmpty() || currentParts.isEmpty()) return false
+    private val STRICT_SEMVER = Regex("^v?(\\d+(?:\\.\\d+){1,3})$", RegexOption.IGNORE_CASE)
+
+    internal fun isNewerVersion(candidate: String, current: String): Boolean =
+        compareSemver(candidate, current)
+
+    fun compareSemver(candidate: String?, current: String?): Boolean {
+        val nextMatch = STRICT_SEMVER.matchEntire(candidate?.trim().orEmpty()) ?: return false
+        val curMatch = STRICT_SEMVER.matchEntire(current?.trim().orEmpty()) ?: return false
+        val candidateParts = nextMatch.groupValues[1].split('.').mapNotNull { it.toLongOrNull() }
+        val currentParts = curMatch.groupValues[1].split('.').mapNotNull { it.toLongOrNull() }
+        if (candidateParts.size !in 2..4 || currentParts.size !in 2..4) return false
 
         for (index in 0 until maxOf(candidateParts.size, currentParts.size)) {
             val next = candidateParts.getOrElse(index) { 0L }

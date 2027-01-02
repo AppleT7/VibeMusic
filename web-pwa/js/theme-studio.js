@@ -52,11 +52,14 @@
     return entries.some((entry) => entry.id !== exceptId && entry.name.toLocaleLowerCase() === normalized);
   }
   function uniqueCopyName(name, entries) {
-    const base = cleanName(name + ' (копия)') || 'Новый вариант';
+    const copySuffix = ' (копия)';
+    const trimmedSource = cleanName(name).slice(0, MAX_NAME_LENGTH - copySuffix.length).trimEnd();
+    const base = cleanName((trimmedSource || 'Новый вариант') + copySuffix) || 'Новый вариант';
     if (!nameTaken(base, entries)) return base;
     for (let index = 2; index < 1000; index += 1) {
-      const suffix = ' ' + index;
-      const candidate = cleanName(base.slice(0, MAX_NAME_LENGTH - suffix.length) + suffix);
+      const suffix = ' (копия ' + index + ')';
+      const stem = cleanName(name).slice(0, MAX_NAME_LENGTH - suffix.length).trimEnd() || 'Новый вариант';
+      const candidate = cleanName(stem + suffix);
       if (!nameTaken(candidate, entries)) return candidate;
     }
     return cleanName('Новый вариант ' + Date.now());

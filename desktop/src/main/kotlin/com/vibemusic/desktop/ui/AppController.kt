@@ -250,6 +250,10 @@ class AppController {
     var lyricsTrackArtist by mutableStateOf("")
     var lyricsSyncedLines by mutableStateOf<List<SyncedLyricLine>>(emptyList())
     var lyricsTrackId by mutableStateOf("")
+    var lyricsShowTranslation by mutableStateOf(false)
+    var lyricsTranslating by mutableStateOf(false)
+    var lyricsTranslatedLines by mutableStateOf<List<String>>(emptyList())
+    var lyricsTranslationError by mutableStateOf("")
     var currentPeerView by mutableStateOf(emptyList<CommunityTrack>())
 
     private var toastJob: Job? = null
@@ -367,7 +371,6 @@ class AppController {
                             }
                             json.parseToJsonElement(response.body?.string().orEmpty()).jsonObject
                         }
-                        if (root == null) return@withContext null
                         if (root["draft"]?.jsonPrimitive?.contentOrNull == "true" ||
                             root["prerelease"]?.jsonPrimitive?.contentOrNull == "true"
                         ) return@withContext null
@@ -420,17 +423,8 @@ class AppController {
         }
     }
 
-    private fun isNewerVersion(candidate: String, current: String): Boolean {
-        val next = Regex("\\d+").findAll(candidate).mapNotNull { it.value.toLongOrNull() }.toList()
-        val installed = Regex("\\d+").findAll(current).mapNotNull { it.value.toLongOrNull() }.toList()
-        if (next.isEmpty() || installed.isEmpty()) return false
-        for (index in 0 until maxOf(next.size, installed.size)) {
-            val a = next.getOrElse(index) { 0L }
-            val b = installed.getOrElse(index) { 0L }
-            if (a != b) return a > b
-        }
-        return false
-    }
+    private fun isNewerVersion(candidate: String, current: String): Boolean =
+        com.vibemusic.desktop.core.DesktopVersionComparator.isNewerVersion(candidate, current)
 
     fun dismissUpdateNotice() {
         updateInfo = null
@@ -1136,7 +1130,12 @@ class AppController {
             runCatching {
                 withContext(Dispatchers.IO) {
                     val raw = sourceFile.readText(StandardCharsets.UTF_8)
-                    DesktopM3uCodec.importM3u8(raw, sourceFile.nameWithoutExtension, baseDir = sourceFile.parentFile)
+                    val ext = sourceFile.extension.lowercase()
+                    if (ext == "csv" || ext == "txt") {
+                        com.vibemusic.desktop.core.DesktopPlaylistTextImporter.parseTextOrCsv(raw, sourceFile.nameWithoutExtension)
+                    } else {
+                        DesktopM3uCodec.importM3u8(raw, sourceFile.nameWithoutExtension, baseDir = sourceFile.parentFile)
+                    }
                 }
             }.onSuccess { imported ->
                 if (imported.tracks.isEmpty()) {
@@ -2385,6 +2384,10 @@ class AppController {
         lyricsSyncedLines = emptyList()
         lyricsText = ""
         lyricsError = ""
+        lyricsShowTranslation = false
+        lyricsTranslating = false
+        lyricsTranslatedLines = emptyList()
+        lyricsTranslationError = ""
         lyricsLoading = true
 
         scope.launch {
@@ -2724,6 +2727,37 @@ class AppController {
         }
     }
 
+    fun toggleLyricsTranslation() {
+        val sourceLines = if (lyricsSyncedLines.isNotEmpty()) {
+            lyricsSyncedLines.map { it.text }
+        } else {
+            lyricsText.lines().map { it.trim() }.filter { it.isNotBlank() }
+        }
+        if (sourceLines.isEmpty()) {
+            notify("Сначала загрузите текст песни", true)
+            return
+        }
+        if (lyricsShowTranslation) {
+            lyricsShowTranslation = false
+            return
+        }
+        lyricsShowTranslation = true
+        if (lyricsTranslatedLines.size == sourceLines.size) return
+        val activeTrackId = lyricsTrackId
+        lyricsTranslating = true
+        lyricsTranslationError = ""
+        scope.launch {
+            val res = lyrics.translateLinesToRussian(sourceLines)
+            if (lyricsTrackId != activeTrackId) return@launch
+            lyricsTranslating = false
+            res.onSuccess { translated ->
+                lyricsTranslatedLines = translated
+            }.onFailure {
+                lyricsTranslationError = "Не удалось перевести текст. Проверьте подключение к интернету."
+            }
+        }
+    }
+
     fun togglePlay() = audio.togglePlayPause()
 
     private fun handleTrackFinished() {
@@ -2776,6 +2810,7 @@ class AppController {
 
         sleepTimerJob?.cancel()
         sleepTimerJob = null
+        audio.setSleepFadeFactor(1f)
         sleepTimerStopAtEndOfTrack = nextState.stopAtEndOfTrack
         sleepTimerMinutes = nextState.minutes
         if (nextState.stopAtEndOfTrack) {
@@ -2790,30 +2825,30 @@ class AppController {
         val scheduled = nextState.minutes
         notify("Таймер сна: $scheduled мин (плавное затухание)")
         sleepTimerJob = scope.launch {
-            val fadeMs = 8_000L
-            val totalMs = scheduled * 60_000L
-            delay((totalMs - fadeMs).coerceAtLeast(0L))
-            val activePreFade = DesktopSleepTimerState(sleepTimerMinutes, sleepTimerStopAtEndOfTrack)
-            if (!DesktopSleepTimerPolicy.shouldPauseOnCountdownExpiry(activePreFade, scheduled)) return@launch
-            val savedVol = settings.volume.coerceIn(0, 100)
-            val steps = 16
-            for (step in 1..steps) {
-                val activeNow = DesktopSleepTimerState(sleepTimerMinutes, sleepTimerStopAtEndOfTrack)
-                if (!DesktopSleepTimerPolicy.shouldPauseOnCountdownExpiry(activeNow, scheduled)) {
-                    audio.setVolume(savedVol)
-                    return@launch
+            try {
+                val fadeMs = 8_000L
+                val totalMs = scheduled * 60_000L
+                delay((totalMs - fadeMs).coerceAtLeast(0L))
+                val activePreFade = DesktopSleepTimerState(sleepTimerMinutes, sleepTimerStopAtEndOfTrack)
+                if (!DesktopSleepTimerPolicy.shouldPauseOnCountdownExpiry(activePreFade, scheduled)) return@launch
+                val steps = 16
+                for (step in 1..steps) {
+                    val activeNow = DesktopSleepTimerState(sleepTimerMinutes, sleepTimerStopAtEndOfTrack)
+                    if (!DesktopSleepTimerPolicy.shouldPauseOnCountdownExpiry(activeNow, scheduled)) {
+                        return@launch
+                    }
+                    audio.setSleepFadeFactor(DesktopSleepTimerPolicy.fadeFactor(step, steps))
+                    delay(fadeMs / steps)
                 }
-                val v = ((savedVol * (steps - step)) / steps).coerceAtLeast(0)
-                audio.setVolume(v)
-                delay(fadeMs / steps)
-            }
-            val activeEnd = DesktopSleepTimerState(sleepTimerMinutes, sleepTimerStopAtEndOfTrack)
-            if (DesktopSleepTimerPolicy.shouldPauseOnCountdownExpiry(activeEnd, scheduled)) {
-                audio.pause()
-                audio.setVolume(savedVol)
-                sleepTimerMinutes = 0
-                sleepTimerJob = null
-                notify("Таймер сна: воспроизведение плавно остановлено")
+                val activeEnd = DesktopSleepTimerState(sleepTimerMinutes, sleepTimerStopAtEndOfTrack)
+                if (DesktopSleepTimerPolicy.shouldPauseOnCountdownExpiry(activeEnd, scheduled)) {
+                    audio.pause()
+                    sleepTimerMinutes = 0
+                    sleepTimerJob = null
+                    notify("Таймер сна: воспроизведение плавно остановлено")
+                }
+            } finally {
+                audio.setSleepFadeFactor(1f)
             }
         }
     }
@@ -2823,6 +2858,7 @@ class AppController {
         sleepTimerJob = null
         sleepTimerMinutes = 0
         sleepTimerStopAtEndOfTrack = false
+        audio.setSleepFadeFactor(1f)
     }
 
     fun next() {
